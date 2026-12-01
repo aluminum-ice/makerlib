@@ -1,0 +1,198 @@
+"""
+Screw holes, slotted holes and nut traps, sized from one table, the bolt length for a grip
+(bolt_length), and whether a screw's head goes down a bore (head_fits).
+
+A screw hole is a cutting tool. Its entry surface is z = 0 and the screw points down (-Z):
+the head pocket sits just below z = 0 and the shank runs to z = -depth. Cutters overshoot the
+surfaces they cut through so no paper-thin skins are left. Rotate/translate the tool into place
+and subtract it.
+
+    part - screw_hole("M3", depth=6, head="counterbore").translate([10, 10, 6])
+
+teardrop="-y" (or "+x", "-x", "+y") gives the shank and the head's pocket a 45 degree point toward
+that side of the tool, so a screw hole lying down prints without support: name the side that
+will face up once the tool is turned into place.
+
+    part - screw_hole("#12", 57, head_h=47, teardrop="-y").rotate([-90, 0, 0])   # -y turns to +z
+
+fit chooses the shank hole:
+    "free"   the screw enters without resistance or grip   (your 1.50 mm radius for M3)
+    "grip"   self-tapping into the plastic, it holds          (your 1.35 mm radius for M3)
+    "insert" a heat-set insert bore (insert_d x insert_depth), then the free hole below it
+"""
+from __future__ import annotations
+import copy
+import math
+from solid2 import cylinder, translate, hull, union
+
+from .fit import EPS, OVERSHOOT, clearance
+from .shapes import TEARDROP_POINTS, teardrop_rod as _rod
+
+# All diameters in mm. "src" says where the numbers come from: "yours" = measured from your
+# designs (see the survey), "std" = standard/datasheet values you have not printed yet.
+_SCREWS_DEFAULT = {
+    "M2":   dict(free_d=2.4, grip_d=1.8, head_d=4.2, head_h=2.0, csk_d=4.4, nut_af=4.0, nut_h=1.6,
+                 insert_d=3.2, insert_depth=4.0, src="std"),
+    "M2.5": dict(free_d=2.8, grip_d=2.4, head_d=5.5, head_h=3.0, csk_d=5.5, nut_af=5.0, nut_h=2.0,
+                 insert_d=3.6, insert_depth=5.0,
+                 src="yours: free r1.40 (Pi cases), grip r1.20 (pwnagotchi), head r2.75 (pi_bottom_v2)"),
+    "M3":   dict(free_d=3.0, grip_d=2.7, head_d=6.1, head_h=3.25, csk_d=6.0, nut_af=5.5, nut_h=2.4,
+                 insert_d=4.0, insert_depth=5.7,
+                 src="yours: 1.50 no grip / 1.35 grip (Rack Connector v2.scad:39-40), head r3.05 x 3.25 (15 files)"),
+    "M4":   dict(free_d=4.4, grip_d=3.6, head_d=7.5, head_h=4.0, csk_d=7.5, nut_af=7.0, nut_h=3.2,
+                 insert_d=5.6, insert_depth=8.1, src="std; countersink 7.5 from your slide rail"),
+    "M5":   dict(free_d=5.5, grip_d=4.6, head_d=9.5, head_h=5.0, csk_d=10.5, nut_af=8.0, nut_h=4.0,
+                 insert_d=6.4, insert_depth=9.5, src="yours: shank r2.75, head r4.75 (solar)"),
+    "#8":   dict(free_d=4.0, grip_d=3.2, head_d=9.0, head_h=3.5, csk_d=7.5, nut_af=8.7, nut_h=3.2,
+                 insert_d=5.6, insert_depth=8.1,
+                 src="yours: wood screw r2.0, countersink r3.75 x 3.25 (container_store_mounts rail)"),
+    # wood and wall-anchor screws (nut and insert values are for the matching machine screw)
+    "#10":  dict(free_d=5.3, grip_d=4.0, head_d=10.0, head_h=4.0, csk_d=9.8, nut_af=9.5, nut_h=3.2,
+                 insert_d=6.4, insert_depth=9.5, src="std"),
+    "#12":  dict(free_d=6.0, grip_d=4.6, head_d=11.0, head_h=4.5, csk_d=11.1, nut_af=11.1, nut_h=4.0,
+                 insert_d=7.1, insert_depth=9.5,
+                 src="yours: shank hole 6.0, head 11.0 (bike_rack, into a plastic wall anchor); rest std"),
+}
+SCREWS = copy.deepcopy(_SCREWS_DEFAULT)
+
+HEADS = ("counterbore", "countersink", "none")
+FITS = ("free", "grip", "insert")
+
+
+
+def _apply_profile(overrides: dict):
+    global SCREWS
+    SCREWS = copy.deepcopy(_SCREWS_DEFAULT)
+    for size, vals in (overrides or {}).items():
+        if size not in SCREWS:
+            raise ValueError(f"fit profile: unknown screw size {size!r}")
+        bad = set(vals) - set(SCREWS[size])
+        if bad:
+            raise ValueError(f"fit profile: unknown fields for {size}: {sorted(bad)}")
+        SCREWS[size].update(vals)
+        SCREWS[size]["src"] = "fit profile"
+
+
+def screw(size: str) -> dict:
+    """Dimensions for a screw size (after any fit profile)."""
+    try:
+        return dict(SCREWS[size])
+    except KeyError:
+        raise ValueError(f"unknown screw size {size!r}; known: {', '.join(SCREWS)}") from None
+
+
+def shank_d(size: str, fit: str = "free") -> float:
+    s = screw(size)
+    if fit == "free":
+        return s["free_d"]
+    if fit == "grip":
+        return s["grip_d"]
+    if fit == "insert":
+        return s["insert_d"]
+    raise ValueError(f"fit must be one of {FITS}")
+
+
+def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=None):
+    s = screw(size)
+    if teardrop is not None and teardrop not in TEARDROP_POINTS:
+        raise ValueError(f"teardrop must be None or one of {tuple(TEARDROP_POINTS)}")
+    if teardrop is not None and head == "countersink":
+        raise ValueError("a countersink is for a hole facing up or down, not a teardrop")
+    bottom = -depth - (OVERSHOOT if through else 0.0)
+    if d is None:
+        d = s["free_d"] if fit == "insert" else shank_d(size, fit)
+    shank = [translate([0, 0, bottom])(_rod(d, -bottom + OVERSHOOT, teardrop))]
+    pocket = []
+    if fit == "insert":
+        depth_i = s["insert_depth"]
+        pocket.append(translate([0, 0, -depth_i])(_rod(s["insert_d"], depth_i + OVERSHOOT, teardrop)))
+    if head == "counterbore":
+        hd = s["head_d"] if head_d is None else head_d
+        hh = s["head_h"] if head_h is None else head_h
+        pocket.append(translate([0, 0, -hh])(_rod(hd, hh + OVERSHOOT, teardrop)))
+    elif head == "countersink":
+        csk = s["csk_d"] if head_d is None else head_d
+        cone_h = (csk - d) / 2 if head_h is None else head_h  # 90 degrees unless a depth is given
+        pocket.append(translate([0, 0, -cone_h])(cylinder(d1=d, d2=csk, h=cone_h)))
+        pocket.append(translate([0, 0, -EPS])(cylinder(d=csk, h=OVERSHOOT + EPS)))
+    elif head != "none":
+        raise ValueError(f"head must be one of {HEADS}")
+    return shank, pocket
+
+
+def screw_hole(size: str = "M3", depth: float = 10.0, fit: str = "free", head: str = "counterbore",
+               head_d: float | None = None, head_h: float | None = None, through: bool = True,
+               d: float | None = None, teardrop: str | None = None):
+    """Cutting tool for one screw. depth = material thickness the shank passes through (from z = 0
+    down). through=False stops the shank at -depth (blind hole for a self-tapping screw).
+    head_d / head_h override the table: counterbore diameter and depth, or countersink diameter and
+    cone depth (default: a 90 degree cone). d overrides the shank hole diameter. teardrop points
+    the hole (and a counterbore or insert pocket) toward that side, for a hole printed lying down."""
+    if fit not in FITS:
+        raise ValueError(f"fit must be one of {FITS}")
+    shank, pocket = _parts(size, depth, fit, head, head_d, head_h, through, d, teardrop)
+    return union()(*shank, *pocket)
+
+
+def screw_slot(size: str = "M3", length: float = 10.0, depth: float = 10.0, fit: str = "free",
+               head: str = "counterbore", head_d: float | None = None, head_h: float | None = None,
+               through: bool = True):
+    """Slotted (adjustable) screw hole along +X: the first hole at the origin, the last at x = length."""
+    s0, p0 = _parts(size, depth, fit, head, head_d, head_h, through)
+    pieces = [hull()(a, translate([length, 0, 0])(a)) for a in s0 + p0]
+    return union()(*pieces)
+
+
+def nut_trap(size: str = "M3", depth: float | None = None, fit: str | float = "slide",
+             slot_to: float = 0.0):
+    """Hexagonal nut pocket from z = 0 down to -depth (default: the nut height), flats parallel to X.
+    slot_to > 0 extends it along +X by that distance so the nut can be slid in from the side."""
+    s = screw(size)
+    depth = s["nut_h"] + clearance(fit) if depth is None else depth
+    af = s["nut_af"] + clearance(fit)
+    r = af / math.sqrt(3)                                   # circumradius of the hexagon
+    hexagon = translate([0, 0, -depth])(cylinder(r=r, h=depth + OVERSHOOT, _fn=6))
+    if slot_to > 0:
+        return hull()(hexagon, translate([slot_to, 0, 0])(hexagon))
+    return hexagon
+
+
+# the lengths machine screws and bolts are sold in (mm)
+BOLT_LENGTHS = (6, 8, 10, 12, 14, 16, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 90, 100, 110, 120,
+                130, 140, 150)
+
+
+def bolt_length(size: str, grip: float, nut: bool = True, extra: float = 1.5) -> int:
+    """The shortest standard length (BOLT_LENGTHS) of a `size` bolt that clamps `grip` mm of parts:
+    the grip, a nut (the table's nut_h) when nut=True, and `extra` mm of thread past it.
+
+        bolt_length("M5", 30)        # 30 + 4 + 1.5 -> 40: an M5 x 40 with a nut
+    """
+    if grip <= 0:
+        raise ValueError("grip must be > 0")
+    need = grip + (screw(size)["nut_h"] if nut else 0.0) + extra
+    for n in BOLT_LENGTHS:
+        if n >= need - 1e-9:
+            return n
+    raise ValueError(f"no standard {size} bolt is {need:.1f} mm long (the longest is {BOLT_LENGTHS[-1]})")
+
+
+def head_fits(size: str, bore: float, head: str = "counterbore", margin: float = 1.0) -> bool:
+    """True when a `size` screw's head (and so the driver behind it) goes down a bore of diameter
+    `bore` with `margin` mm to spare: for a part screwed down from inside a cup or a socket.
+    head="countersink" checks the countersunk head's diameter instead.
+
+        r.rule(lambda p: head_fits(p.screw, p.bore), "the screw's head doesn't fit down the cup")
+    """
+    if head not in HEADS:
+        raise ValueError(f"head must be one of {HEADS}")
+    s = screw(size)
+    return (s["csk_d"] if head == "countersink" else s["head_d"]) + margin <= bore + 1e-9
+
+
+def screw_interface(size: str, fit: str, head: str) -> dict:
+    """Metadata describing the fastener a part expects (for design.yaml / build.json)."""
+    s = screw(size)
+    return {"size": size, "fit": fit, "head": head, "hole_d": shank_d(size, fit),
+            **({"head_d": s["head_d"], "head_h": s["head_h"]} if head == "counterbore" else {}),
+            **({"csk_d": s["csk_d"]} if head == "countersink" else {})}

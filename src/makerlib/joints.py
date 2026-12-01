@@ -1,0 +1,237 @@
+"""
+Joints between parts of an enclosure. Each joint is an object holding the shared numbers, with
+methods that make the matching geometry for EACH side, so the two parts cannot drift apart.
+
+  PanelGroove     a rectangular groove ring in a base; panels stand in it   (your inky / Pi Zero cases)
+  WallScrews      screws through the side wall(s) into a panel or an inner shell   (inky, pwnagotchi)
+  LipJoint        stepped lip between the two halves of a box   (battery_box)
+  TongueGroove    a tongue on one half's rim in a groove round the other's, with an optional
+                  printed gasket: a dust and splash proof seal   (rugged_box)
+  mate            a part and the hole it goes into, from one 2D outline   (phomemo rod and walls)
+
+    groove = PanelGroove(outer=(68.85, 33.85), panel_t=1.35, depth=6)        # width = 1.35 + groove fit
+    base  -= groove.cutter().translate([1.25, 1.25, 1.5])
+    panel  = groove.panel(68.5, 28)
+"""
+from __future__ import annotations
+from dataclasses import dataclass, field
+from solid2 import cube, translate, rotate, offset, linear_extrude, union, cylinder, polygon
+
+from .fit import EPS, OVERSHOOT, clearance, slot
+from .screws import screw_hole, shank_d
+from .shapes import sweep_outline
+
+
+# ---------------------------------------------------------------- panel groove
+def groove_width(panel_t: float, fit: str | float = "groove") -> float:
+    return slot(panel_t, fit)
+
+
+def panel_thickness(groove_w: float, fit: str | float = "groove") -> float:
+    return groove_w - clearance(fit)
+
+
+def groove_ring(outer, width: float, depth: float):
+    """Rectangular ring cutter (corner-anchored at the outer corner) from z = 0 up to depth + OVERSHOOT."""
+    x, y = outer
+    h = depth + OVERSHOOT
+    a, b = cube([x, width, h]), cube([width, y, h])
+    return a + b + translate([0, y - width, 0])(a) + translate([x - width, 0, 0])(b)
+
+
+@dataclass
+class PanelGroove:
+    outer: tuple                 # outer size of the groove ring (x, y)
+    panel_t: float = 1.35        # thickness of the panels that stand in it
+    depth: float = 6.0           # groove depth
+    fit: str | float = "groove"  # clearance between panel and groove (total)
+    width: float | None = None   # groove width; default panel_t + clearance
+
+    def __post_init__(self):
+        if self.width is None:
+            self.width = groove_width(self.panel_t, self.fit)
+
+    def cutter(self):
+        return groove_ring(self.outer, self.width, self.depth)
+
+    def panel(self, length: float, height: float):
+        """A flat panel (printed flat: length along X, height along Y, thickness along Z)."""
+        return cube([length, height, self.panel_t])
+
+    def interface(self, id="panel-groove", origin=(0.0, 0.0, 0.0)) -> dict:
+        return {"id": id, "type": "panel-groove", "gender": "female", "outer_mm": list(self.outer),
+                "width_mm": round(self.width, 3), "depth_mm": self.depth, "panel_t_mm": self.panel_t,
+                "origin_mm": list(origin)}
+
+
+# ---------------------------------------------------------------- screws through a wall
+@dataclass
+class WallScrews:
+    """Horizontal screws through a wall along Y, at positions xs (along the wall) and height z.
+    Positions are in the BASE part's frame; panels convert them with panel_holes(seat)."""
+    xs: list
+    z: float
+    size: str = "M2.5"
+    fit: str = "grip"
+    d: float | None = None             # override the hole diameter (your inky case uses 2.5)
+    head: str = "none"
+    meta: dict = field(default_factory=dict)
+
+    @staticmethod
+    def spaced(start: float, end: float, z: float, n: int = 2, inset: float = 10.0, **kw) -> "WallScrews":
+        """n screws evenly spaced between start + inset and end - inset (your default inset is 10)."""
+        a, b = start + inset, end - inset
+        xs = [a + (b - a) * i / (n - 1) for i in range(n)] if n > 1 else [(a + b) / 2]
+        return WallScrews(xs, z, **kw)
+
+    @property
+    def hole_d(self):
+        return self.d if self.d is not None else shank_d(self.size, self.fit)
+
+    def cutter(self, y0: float, length: float, direction: int = +1):
+        """Holes entering the wall face at y = y0 and running `length` into the part (+Y or -Y)."""
+        tool = screw_hole(self.size, depth=length, fit=self.fit, head=self.head, d=self.d, through=False)
+        tool = rotate([90, 0, 0])(tool) if direction > 0 else rotate([-90, 0, 0])(tool)
+        return union()(*[translate([x, y0, self.z])(tool) for x in self.xs])
+
+    def panel_holes(self, t: float, seat=(0.0, 0.0), y_from_top: float | None = None):
+        """Through-holes in a flat panel (thickness t) whose bottom-left corner sits at seat = (x, z)
+        in the base frame. y_from_top also drills the same pattern measured from the panel's top
+        edge (for a lid screwed to the panel's other edge)."""
+        sx, sz = seat
+        hole = translate([0, 0, -OVERSHOOT])(cylinder(d=self.hole_d, h=t + 2 * OVERSHOOT))
+        pts = [(x - sx, self.z - sz) for x in self.xs]
+        if y_from_top is not None:
+            pts += [(x - sx, y_from_top - (self.z - sz)) for x in self.xs]
+        return union()(*[translate([u, v, 0])(hole) for u, v in pts])
+
+    def positions(self):
+        return [[round(x, 3), round(self.z, 3)] for x in self.xs]
+
+    def interface(self, id="wall-screws", **extra) -> dict:
+        return {"id": id, "type": "wall-screws", "size": self.size, "hole_d_mm": self.hole_d,
+                "positions_xz_mm": self.positions(), **extra}
+
+
+# ---------------------------------------------------------------- lip joint
+@dataclass
+class LipJoint:
+    """Stepped lip between a box's lower and upper halves (battery_box: lip 4, 0.95 / 0.75).
+    The upper half carries a ring of thickness ring_t that slips over a recess in the lower half;
+    the recess is ring_t + clearance/2 deep, so the total clearance across the joint is `fit`."""
+    outline: object              # 2D outer outline of the box (solid2 2D object)
+    lip_h: float = 4.0
+    ring_t: float = 0.75
+    fit: str | float = "groove"  # 0.40 total = 0.20 per side, your battery_box values
+
+    @property
+    def recess_t(self):
+        return self.ring_t + clearance(self.fit) / 2
+
+    def recess(self, z_top: float):
+        """Cutter for the lower half: removes an outer band recess_t wide, lip_h deep, below z_top."""
+        band = offset(delta=OVERSHOOT)(self.outline) - offset(delta=-self.recess_t)(self.outline)
+        return translate([0, 0, z_top - self.lip_h])(linear_extrude(self.lip_h + OVERSHOOT)(band))
+
+    def ring(self, z0: float, hanging: bool = False):
+        """Solid ring for the upper half. Default: stands on z0 (the upper half modelled open side
+        up, as printed) and overlaps EPS down into it. hanging=True: hangs down from z0 (the upper
+        half in its assembled position) and overlaps EPS up into it."""
+        band = self.outline - offset(delta=-self.ring_t)(self.outline)
+        if hanging:
+            return translate([0, 0, z0 - self.lip_h])(linear_extrude(self.lip_h + EPS)(band))
+        return translate([0, 0, z0 - EPS])(linear_extrude(self.lip_h + EPS)(band))
+
+    def interface(self, id="lip-joint") -> dict:
+        return {"id": id, "type": "lip-joint", "lip_h_mm": self.lip_h, "ring_t_mm": self.ring_t,
+                "recess_t_mm": round(self.recess_t, 3), "clearance_total_mm": clearance(self.fit)}
+
+
+# ---------------------------------------------------------------- part and hole from one outline
+MATE_SIDES = ("hole", "part", "both")
+
+
+def mate(profile2d, fit: str | float = "slide", clear: str = "hole"):
+    """(part, hole): the 2D outlines of a part and the hole it goes into, from the one nominal
+    outline they share (a square bar in a square hole, a double-D shaft in its socket, a key in
+    its slot). The fit's total clearance goes on one side:
+
+      clear="hole"  the hole grows by it, the part is the nominal outline (makerlib's usual way)
+      clear="part"  the part shrinks by it, the hole is nominal (a part tuned to existing holes)
+      clear="both"  half each
+
+    Outlines are moved by offset(delta=...), so straight sides stay straight and corners square:
+    a 8.0 x 7.6 bar with clear="part" and snug (0.20) is 7.8 x 7.4.
+
+        rod_end, socket = mate(flatted_circle(7.6, 6.0), "groove", clear="part")
+    """
+    if clear not in MATE_SIDES:
+        raise ValueError(f"clear must be one of {', '.join(MATE_SIDES)}")
+    c = clearance(fit)
+    shrink, grow = {"hole": (0.0, c / 2), "part": (c / 2, 0.0), "both": (c / 4, c / 4)}[clear]
+    part = offset(delta=-shrink)(profile2d) if shrink else profile2d
+    hole = offset(delta=grow)(profile2d) if grow else profile2d
+    return part, hole
+
+
+# ---------------------------------------------------------------- tongue and groove seal
+@dataclass
+class TongueGroove:
+    """A seal between the rims of a box's two halves: a groove round one rim, a tongue round the
+    other that drops into it, and, optionally, a gasket printed in TPU that lies in the groove's
+    bottom for the tongue to press into (dust and splash proof). All three follow a centred
+    rounded-rectangle outline, the groove's centre line: `size` and corner radius `r`.
+
+    Each piece is made at the rim, z = 0: the groove cuts down from it, the tongue stands up
+    from it, and the gasket lies flat on z = 0 as it prints. The tongue tapers (tongue_w at its
+    foot, tongue_top at its top) so it finds the groove; the gasket fills the groove's width
+    less the fit and stands `squeeze` above where the tongue reaches.
+
+        seal = TongueGroove()                       # 2.33 x 3 groove, 1.6 high tongue (a rugged case's)
+        base -= seal.groove(size, r).translate([0, 0, rim_z])
+        lid += seal.tongue(size, r).translate([0, 0, lid_rim_z])
+        gasket = seal.gasket(size, r)
+    """
+    groove_w: float = 2.33
+    groove_d: float = 3.0
+    tongue_w: float = 1.6
+    tongue_top: float = 0.6
+    tongue_h: float = 1.6
+    squeeze: float = 0.4
+    fit: str | float = "slide"
+
+    def __post_init__(self):
+        if not 0 < self.tongue_top <= self.tongue_w < self.groove_w:
+            raise ValueError("the tongue must be narrower than the groove (0 < tongue_top <= tongue_w < groove_w)")
+        if not 0 < self.tongue_h < self.groove_d:
+            raise ValueError("the tongue must be shorter than the groove is deep")
+        if self.gasket_w <= 0 or self.gasket_h <= 0:
+            raise ValueError("no room for a gasket: a wider or deeper groove, or a shorter tongue")
+
+    @property
+    def gasket_w(self) -> float:
+        return self.groove_w - clearance(self.fit)
+
+    @property
+    def gasket_h(self) -> float:
+        return self.groove_d - self.tongue_h + self.squeeze
+
+    def groove(self, size, r: float):
+        a = self.groove_w / 2
+        prof = polygon([(-a, -self.groove_d), (a, -self.groove_d), (a, OVERSHOOT), (-a, OVERSHOOT)])
+        return sweep_outline(size, r, prof)
+
+    def tongue(self, size, r: float):
+        a, b = self.tongue_w / 2, self.tongue_top / 2
+        prof = polygon([(-a, -EPS), (a, -EPS), (b, self.tongue_h), (-b, self.tongue_h)])
+        return sweep_outline(size, r, prof)
+
+    def gasket(self, size, r: float):
+        a = self.gasket_w / 2
+        return sweep_outline(size, r, polygon([(-a, 0), (a, 0), (a, self.gasket_h), (-a, self.gasket_h)]))
+
+    def interface(self, id="tongue-groove") -> dict:
+        return {"id": id, "type": "tongue-groove", "groove_mm": [self.groove_w, self.groove_d],
+                "tongue_mm": [self.tongue_w, self.tongue_top, self.tongue_h],
+                "gasket_mm": [round(self.gasket_w, 3), round(self.gasket_h, 3)],
+                "room_each_side_mm": round((self.groove_w - self.tongue_w) / 2, 3)}

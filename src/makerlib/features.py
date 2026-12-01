@@ -1,0 +1,273 @@
+"""
+Cut-out features: connector windows, rounded cut-out boxes, vent slots, bores, recesses, text labels,
+slots round a tube (ring_slot) and a dial's numbers (arc_scale).
+
+Window cutters are centred on the origin in X and Z and run through a wall along +Y, from
+y = -OVERSHOOT to y = wall + OVERSHOOT. Rotate them for other faces. rounded_cutout is
+corner-anchored like cube(), for designs that place their cut-outs as boxes.
+
+recess and label work on a top surface, like the screw and magnet tools: the surface is z = 0,
+a cutter goes down from it (overshooting above), a raised label stands up from it. Translate
+them to the surface and subtract (or add) them.
+
+    plate - recess(hole(80, "free"), depth=3, thickness=5).translate([0, 0, 5])
+    plate + label("8oz", size=7, height=2).translate([40, 40, 5])
+"""
+from __future__ import annotations
+import math
+from solid2 import circle, cube, cylinder, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
+
+from .fit import EPS, OVERSHOOT, clearance
+from .shapes import corner_radii, prism, rounded_rect, stadium_2d
+from .shapes import teardrop as _teardrop
+from .layout import line
+
+# Connector openings (width x height, corner radius), the sizes you converged on.
+# Measured values in the survey vary by ~0.5 mm between files; these are the most common ones,
+# and the clearance is applied on top (default "slide").
+PORTS = {
+    "micro_usb":  dict(size=(8.75, 3.25), r=0.75, src="9.0x3.75 / 9.0x3.25 / 8.25x3.25 in your cases"),
+    "usb_c":      dict(size=(9.5, 4.25),  r=1.6,  src="pwnagotchi 9.75x4.5"),
+    "mini_hdmi":  dict(size=(12.0, 3.75), r=0.5,  src="12.0-12.75 x 4.0-4.5"),
+    "micro_hdmi": dict(size=(7.75, 4.25), r=0.5,  src="Pi 4B side cover 8.0x4.5"),
+    "usb_a":      dict(size=(14.25, 6.75), r=0.5, src="14.5x7.0 / 14.0x6.5"),
+    "usb_a_x2":   dict(size=(15.25, 16.0), r=0.5, src="Pi double stack 15.5x16.25"),
+    "rj45":       dict(size=(16.0, 13.5), r=0.5,  src="16.1x13.75 / 16.0x12.5"),
+    "micro_sd":   dict(size=(12.25, 1.5), r=0.0,  src="Pi 3B bottom 14.25x1.75, inky 12.5x2.5"),
+    "audio_3_5":  dict(size=(6.25, 6.25), r=3.125, src="r3.1-3.5"),
+}
+
+
+def port_size(kind: str, fit: str | float = "slide"):
+    if kind not in PORTS:
+        raise ValueError(f"unknown port {kind!r}; known: {', '.join(PORTS)}")
+    (w, h), c = PORTS[kind]["size"], clearance(fit)
+    return w + c, h + c
+
+
+def port_cutout(kind: str, wall: float, fit: str | float = "slide"):
+    """Cutter for a named connector opening through a wall of thickness `wall` (along +Y)."""
+    w, h = port_size(kind, fit)
+    r = min(PORTS[kind]["r"] + clearance(fit) / 2, min(w, h) / 2) if PORTS[kind]["r"] else 0.0
+    return window(w, h, wall, r)
+
+
+def window(w: float, h: float, wall: float, r: float = 0.0):
+    """Plain rectangular opening (w along X, h along Z) through a wall along +Y."""
+    prof = rounded_rect([w, h], r, center=True)
+    return rotate([-90, 0, 0])(translate([0, 0, -OVERSHOOT])(linear_extrude(wall + 2 * OVERSHOOT)(prof)))
+
+
+def tube_window(d: float, w: float, h: float, z: float = 0.0, sides: int = 2, angle: float = 0.0,
+                r: float = 0.0):
+    """Cutter for rectangular windows through the wall of a tube standing on z (outer diameter d):
+    w wide, h tall from z up, on the +x side (angle turns it round the axis). sides=2 cuts straight
+    across through both walls: the catches a snap clip's two tabs spring into, a strap's slot, a
+    drain. r rounds the window's corners.
+
+        cup - tube_window(18, 8.5, 6.5, z=3.5)          # both sides, from the floor up
+    """
+    if sides not in (1, 2):
+        raise ValueError("sides must be 1 or 2")
+    if w <= 0 or h <= 0 or w >= d:
+        raise ValueError("tube_window needs 0 < w < d and h > 0")
+    reach = d / 2 + OVERSHOOT
+    x0 = -reach if sides == 2 else 0.0
+    prof = translate([0, z + h / 2])(rounded_rect([w, h], r, center=True))
+    return rotate([0, 0, angle])(translate([x0, 0, 0])(prism(prof, reach - x0, "x")))
+
+
+def rounded_cutout(size, r=0.0, axis: str = "y", corners="all", span=None):
+    """Box cutter, corner-anchored like cube(size), whose edges along `axis` are rounded: the
+    opening it cuts through a wall facing `axis` has rounded corners.
+
+    r        one radius, or four (bottom-left, bottom-right, top-right, top-left) for a different
+             rounding at each corner of the opening; 0 keeps a corner square
+    corners  which corners get r when r is one number: "all", "top", "bottom", "left", "right"
+             or a list of names (see shapes.corner_radii). "top"/"bottom" are the high/low z
+             for axis x or y, and the high/low y for axis z; "left"/"right" are the low/high
+             of the other coordinate (y for axis x, x for axis y or z)
+    span     (start, end) along `axis`, measured from the box's start: only that stretch is
+             rounded and the rest stays square, e.g. round the opening through a wall but keep
+             the pocket behind it square where a connector's square body sits
+
+    Each radius is capped at half the opening's smaller side (a narrow slot gets round ends);
+    r = 0 gives the plain cube. A corner where the part fits flush (a connector sitting on the
+    bottom of its opening) must stay square or have r <= the gap beside the part; elsewhere the
+    part's corner must lie inside the rounding.
+    """
+    x, y, z = map(float, size)
+    if axis not in ("x", "y", "z"):
+        raise ValueError("axis must be x, y or z")
+    w, h, length = {"x": (y, z, x), "y": (x, z, y), "z": (x, y, z)}[axis]
+    radii = corner_radii(r, corners)
+    if any(v < 0 for v in radii):
+        raise ValueError("r must be >= 0")
+    if not any(radii):
+        return cube([x, y, z])
+    cap = min(w, h) / 2
+    radii = tuple(min(v, cap) for v in radii)
+    a, b = (0.0, length) if span is None else (max(0.0, float(span[0])), min(length, float(span[1])))
+    if b <= a:
+        return cube([x, y, z])
+    shift = {"x": [1, 0, 0], "y": [0, 1, 0], "z": [0, 0, 1]}[axis]
+    out = translate([c * a for c in shift])(prism(rounded_rect([w, h], radii), b - a, axis))
+    for lo, hi in ((0.0, a), (b, length)):             # the square stretches either side of the span
+        if hi > lo:
+            sq = [x, y, z]
+            sq["xyz".index(axis)] = hi - lo
+            out += translate([c * lo for c in shift])(cube(sq))
+    return out
+
+
+def vent_slots(n: int, length: float = 20.0, width: float = 1.5, pitch: float = 3.0,
+               depth: float = 3.0, rounded: bool = False):
+    """n parallel slots, each `length` along X and `width` along Y, spaced `pitch` along Y,
+    cutting from z = -OVERSHOOT up through a plate of thickness `depth`. Corner-anchored at the first slot."""
+    prof = stadium_2d(length, width) if rounded else rounded_rect([length, width], 0)
+    one = translate([0, 0, -OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(prof))
+    return union()(*[translate([x, y, 0])(one) for x, y in line(n, pitch, "y")])
+
+
+def bore(d: float, length: float, axis: str = "x", fit: str | float | None = None, teardrop: bool = False):
+    """Cutter for a round hole right through a part along x, y or z: a cylinder on that axis
+    from 0 to `length`, overshooting both ends. fit adds a clearance to d (hole(d, fit)); None
+    cuts d exactly. Translate it so the axis runs through the hole's centre.
+
+        part - bore(6, 40, "y").translate([20, 0, 8])         # a side hole through a 40 mm wall
+        part - bore(32, 53, "y").translate([25.5, 0, 57])     # a half-round saddle in the top face
+
+    teardrop=True (axis x or y) gives the hole a 45 degree point on top (+z), so a hole lying
+    down prints without support (shapes.teardrop).
+    """
+    if d <= 0 or length <= 0:
+        raise ValueError("bore d and length must be > 0")
+    if teardrop and axis == "z":
+        raise ValueError("a teardrop bore lies down: axis x or y")
+    dd = d + (clearance(fit) if fit is not None else 0.0)
+    shift = [0.0, 0.0, 0.0]
+    shift["xyz".index(axis)] = -OVERSHOOT
+    section = _teardrop(dd) if teardrop else circle(d=dd)
+    return translate(shift)(prism(section, length + 2 * OVERSHOOT, axis))
+
+
+def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 0.0, segments: int = 48):
+    """Cutter for a recess going down from a top surface at z = 0: a pocket `depth` deep, with
+    the outline shape2d (a 2D shape, or a number = the diameter of a round recess). It
+    overshoots above the surface so the opening is clean. Given the part's `thickness` below the
+    surface, a depth >= thickness becomes a through-cut that also overshoots below the bottom.
+
+    dome > 0 (round recesses only) gives it a spherical floor, `dome` deeper in the middle than at
+    the wall: a cradle for a domed object (an AirTag's back, a domed coin, a watch). The floor is
+    an exact arc in `segments` steps, revolved, so a shallow dome on a big sphere stays smooth.
+
+        plate - recess(hole(40, "free"), depth=5, thickness=5).translate([0, 0, 5])   # through
+        body - recess(25.72, depth=1.4, dome=0.9).translate([0, 0, 8.2])              # a cradle
+    """
+    if depth <= 0:
+        raise ValueError("recess depth must be > 0")
+    if dome:
+        if not isinstance(shape2d, (int, float)):
+            raise ValueError("a domed recess must be round: give its diameter")
+        if dome < 0:
+            raise ValueError("dome must be >= 0")
+        if thickness is not None and depth + dome >= thickness - EPS:
+            raise ValueError("a domed recess must leave a floor: depth + dome < thickness")
+        return dome_cutter(float(shape2d) / 2, depth, dome, segments)
+    prof = circle(d=float(shape2d)) if isinstance(shape2d, (int, float)) else shape2d
+    through = thickness is not None and depth >= thickness - EPS
+    bottom = thickness + OVERSHOOT if through else depth
+    return translate([0, 0, -bottom])(linear_extrude(bottom + OVERSHOOT)(prof))
+
+
+def dome_cutter(a: float, depth: float, dome: float, segments: int = 48):
+    """A round pocket of radius a, `depth` deep at its wall, whose floor is a spherical cap
+    `dome` deeper at the centre (sphere radius (a^2 + dome^2) / (2 dome)), overshooting above
+    z = 0. Revolved from its exact profile."""
+    big_r = (a * a + dome * dome) / (2 * dome)
+    centre = -depth - dome + big_r                       # the sphere's centre, on the axis
+    arc = [(a * i / segments, centre - math.sqrt(max(0.0, big_r ** 2 - (a * i / segments) ** 2)))
+           for i in range(segments + 1)]
+    profile = polygon([(0.0, OVERSHOOT), *arc, (a, OVERSHOOT)])
+    return rotate_extrude()(profile)
+
+
+LABEL_FONT = "Liberation Sans"      # ships with OpenSCAD on every platform; metric twin of Helvetica/Arial
+LABEL_STYLES = ("raised", "engraved")
+
+
+def label(txt: str, size: float = 5.0, height: float = 1.0, style: str = "raised", font: str = LABEL_FONT,
+          halign: str = "center", valign: str = "center", spacing: float = 1.0):
+    """Text on a top surface at z = 0, centred on the origin by default (halign/valign as in
+    OpenSCAD's text()). size is OpenSCAD's text size (about the height of a capital letter).
+
+    raised    a solid `height` tall standing on the surface (it reaches EPS into it, so it fuses
+              into one body): add it. In a multi-filament slicer, a height-range modifier from
+              the surface up colours it.
+    engraved  a cutter `height` deep (overshooting above): subtract it.
+
+    Keep strokes at least 2 nozzle widths wide: about size >= 4 for a 0.4 mm nozzle.
+    """
+    if style not in LABEL_STYLES:
+        raise ValueError(f"label style must be one of {', '.join(LABEL_STYLES)}")
+    if not txt:
+        raise ValueError("label text is empty")
+    if size <= 0 or height <= 0:
+        raise ValueError("label size and height must be > 0")
+    glyphs = text(txt, size=size, font=font, halign=halign, valign=valign, spacing=spacing)
+    if style == "raised":
+        return translate([0, 0, -EPS])(linear_extrude(height + EPS)(glyphs))
+    return translate([0, 0, -height])(linear_extrude(height + OVERSHOOT)(glyphs))
+
+
+def ring_slot(r_in: float, r_out: float, a0: float, a1: float, width: float):
+    """Cutter for a slot round a tube's wall: through the wall from r_in to r_out (overshooting
+    both), from angle a0 to a1 about the z axis (degrees, counter-clockwise from +x), `width`
+    tall along z and centred on z = 0, with round ends. A bolt through a pole in two of them lets
+    the tube turn on the pole between the ends (a pole mount's heading); one slot, a bayonet's
+    track. Translate it to the slot's height on the tube's axis.
+
+        cup - ring_slot(16.2, 20.2, -45, 45, 5.5).translate([0, 0, 15])
+    """
+    if not 0 < r_in < r_out:
+        raise ValueError("ring_slot needs 0 < r_in < r_out")
+    if width <= 0 or a1 <= a0 or a1 - a0 >= 360:
+        raise ValueError("ring_slot needs width > 0 and a0 < a1 < a0 + 360")
+    lo, hi = max(r_in - OVERSHOOT, EPS), r_out + OVERSHOOT
+    band = rotate([0, 0, a0])(rotate_extrude(angle=a1 - a0)(translate([lo, -width / 2])(square([hi - lo, width]))))
+    ends = [rotate([0, 0, a])(translate([lo, 0, 0])(rotate([0, 90, 0])(cylinder(d=width, h=hi - lo)))) for a in (a0, a1)]
+    return union()(band, *ends)
+
+
+def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 3.0, height: float = 0.6,
+              style: str = "engraved", ticks: tuple[float, float] | None = None, tick_w: float = 0.6,
+              every: int = 1, fmt: str = "{:g}", font: str = LABEL_FONT):
+    """A dial's marks on a top surface at z = 0, every `step` degrees from a0 to a1 (counter-
+    clockwise from +x about the origin): a number on every `every`-th mark, the angle itself (fmt
+    formats it), centred at radius r and reading outward along its radius (turned over past 90 and
+    270 so it never reads upside down), and, with ticks=(r0, r1), a radial tick from r0 to r1 on
+    every mark. style as in label(): an engraved cutter or raised text. Turn it onto a face with
+    rotate/mirror: mirrored in y, it reads right from the other side with the same angles (the
+    other cheek of a fork).
+
+    Neighbouring numbers need room: a digit is about `size` tall across the radius, so keep
+    (r - half a number's length) * radians(step * every) above size + 0.5.
+
+        cheek - arc_scale(12.5, 5, 85, 10, every=2, ticks=(15.25, 16.75)).rotate([90, 0, 0])   # a -y face
+    """
+    if step <= 0 or a1 < a0 or every < 1:
+        raise ValueError("arc_scale needs step > 0, a1 >= a0 and every >= 1")
+    n = int(math.floor((a1 - a0) / step + 1e-9))
+    marks = []
+    for i in range(n + 1):
+        a = a0 + i * step
+        if i % every == 0:
+            turn = a + 180 if 90 < a % 360 < 270 else a
+            marks.append(rotate([0, 0, a])(translate([r, 0, 0])(rotate([0, 0, turn - a])(
+                label(fmt.format(a), size=size, height=height, style=style, font=font)))))
+        if ticks:
+            r0, r1 = ticks
+            bar = translate([r0, -tick_w / 2])(square([r1 - r0, tick_w]))
+            z0, h = (-height, height + OVERSHOOT) if style == "engraved" else (-EPS, height + EPS)
+            marks.append(rotate([0, 0, a])(translate([0, 0, z0])(linear_extrude(h)(bar))))
+    return union()(*marks)

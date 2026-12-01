@@ -1,0 +1,28 @@
+name: Lint
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: docker
+    container:
+      image: python:3.13-bookworm
+
+    steps:
+    - name: Checkout repository
+      run: |
+        git init -q .
+        git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+        git -c http.extraheader="Authorization: token $TOKEN" \
+          fetch -q --depth 1 origin "$GITHUB_SHA"
+        git checkout -q FETCH_HEAD
+      env:
+        TOKEN: ${{ github.token }}
+
+    - name: Install ruff
+      run: python -m pip install "ruff==0.14.1"
+
+    - name: Lint
+      run: make lint
