@@ -27,7 +27,7 @@ build-backend = "poetry.core.masonry.api"
 packages = [{include = "makerlib", from = "src"}]
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.0"
+pytest = "^9.0"
 trimesh = "^4.0"
 manifold3d = "^3.0"
 networkx = "^3.0"
