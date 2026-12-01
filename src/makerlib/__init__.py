@@ -17,7 +17,7 @@ Modules
   threads   Thread: a threaded rod and the hole it screws into, with lead-in chamfers (no BOSL2)
   devices   sizes of the things designs hold (AirTags)
   rails     slide_rail (C-channel under-shelf rail), rail_interface
-  joints    PanelGroove, WallScrews, LipJoint, TongueGroove, mate (each makes both sides of the joint)
+  joints    PanelGroove, WallScrews, LipJoint, TongueGroove, SnapPeg, mate (each makes both sides of the joint)
   clips     u_clip, round_clip, clip_interface, pole_bore, pole_interface (sockets on a pole)
   hinges    SnapPivot (a tapered peg and its slotted socket, for pinless hinges and latches), orient,
             lug_profile, hinge_pin, pin_hole (pinned hinges and latches with printed pins), TiltJoint (a
@@ -26,7 +26,7 @@ Modules
   interfaces  check_mate: do two parts' interface records agree?
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance
 """
-__version__ = "0.18.0"
+__version__ = "0.19.0"
 
 from .fit import EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadium, shell, slab,
@@ -45,7 +45,7 @@ from .devices import AIRTAGS, airtag
 from .magnets import magnet_pocket, magnet_pocket_size, magnet_size, magnet_interface, MAGNETS
 from .recipe import Recipe, Params, render, mesh_report, stl_fingerprint
 from .rails import slide_rail, rail_geometry, rail_interface
-from .joints import PanelGroove, WallScrews, LipJoint, TongueGroove, groove_ring, groove_width, panel_thickness, mate
+from .joints import PanelGroove, WallScrews, LipJoint, TongueGroove, SnapPeg, groove_ring, groove_width, panel_thickness, mate
 from .clips import u_clip, round_clip, clip_interface, opening_for, pole_bore, pole_interface, POLE_ENDS
 from .hinges import SnapPivot, TiltJoint, orient, lug_profile, hinge_pin, pin_hole
 from .interfaces import check_mate
