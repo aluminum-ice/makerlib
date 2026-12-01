@@ -235,3 +235,86 @@ class TongueGroove:
                 "tongue_mm": [self.tongue_w, self.tongue_top, self.tongue_h],
                 "gasket_mm": [round(self.gasket_w, 3), round(self.gasket_h, 3)],
                 "room_each_side_mm": round((self.groove_w - self.tongue_w) / 2, 3)}
+
+
+@dataclass
+class SnapPeg:
+    """A split peg that snaps into its socket and holds: parts that stack (trays in a rack, a lid
+    on a box) stay together when you pick them up, and come apart again with a firm pull.
+
+    The peg is a cylinder d across and h tall with a slit down its middle, so its tip is two
+    prongs. Near the tip a barb stands `barb` proud all round; it meets the socket's neck on a 45
+    degree lead-in, the prongs flex in, and it springs out into the socket's groove. `release` is
+    the barb's back face, from the peg's axis: 45 degrees comes apart with a firm pull, 90 is a
+    flat shoulder that doesn't.
+
+        sp = SnapPeg(d=5, h=9)
+        tray = posts + sp.peg().translate([x, y, top]) - sp.socket().translate([x, y, 0])
+
+    peg() stands on z = 0, its tip at h; socket() is the cutting tool, its mouth at z = 0 going up
+    (with a lead-in, running OVERSHOOT below). Both print upright without support: the barb's and
+    the groove's faces are 45 degrees or steeper. The prongs' bending strain as the barb passes
+    the neck is checked against max_strain (2 %, safe for PLA): a short, fat peg with a big barb
+    would crack, so it's refused."""
+    d: float = 5.0
+    h: float = 9.0
+    barb: float = 0.3
+    slit: float = 1.2
+    slit_h: float | None = None
+    release: float = 45.0
+    fit: str | float = "snug"
+    max_strain: float = 0.02
+    tip: float = 0.5
+
+    def __post_init__(self):
+        if self.slit_h is None:
+            self.slit_h = 0.75 * self.h
+        if not 0 < self.barb < self.d / 4 or not 0 < self.slit < self.d / 2:
+            raise ValueError("SnapPeg needs 0 < barb < d/4 and 0 < slit < d/2")
+        if self.slit < 2 * self.barb + 0.2:
+            raise ValueError(f"the slit ({self.slit}) must be wider than both prongs' travel, 2 x barb + 0.2")
+        if not 30 <= self.release <= 90:
+            raise ValueError("release is the barb's back face from the axis: 30 to 90 degrees")
+        if self.barb_z() < 1.0 or self.slit_h > self.h - 1.0:
+            raise ValueError("the peg is too short for its barb and slit")
+        if self.strain() > self.max_strain:
+            raise ValueError(f"the prongs would bend {100 * self.strain():.1f} % passing the neck (over "
+                             f"{100 * self.max_strain:.0f} %): make the peg longer or the barb smaller")
+
+    def strain(self) -> float:
+        """The prongs' peak bending strain as the barb passes the neck (a cantilever bent by `barb`
+        at its tip)."""
+        t = self.d / 2 - self.slit / 2
+        return 1.5 * t * self.barb / self.slit_h ** 2
+
+    def _rise(self) -> float:
+        import math
+        return 0.0 if self.release >= 90 else self.barb / math.tan(math.radians(self.release))
+
+    def barb_z(self) -> float:
+        """Where the barb's back face starts: the socket's neck ends here."""
+        return self.h - (self.barb + self.tip) - 0.6 - self._rise()
+
+    def _profile(self, grow: float = 0.0, top: float = 0.0):
+        r0, zc = self.d / 2 + grow, self.barb_z()
+        rb = r0 + self.barb
+        return [(r0, zc), (rb, zc + self._rise()), (rb, zc + self._rise() + 0.6), (r0 - self.tip, self.h),
+                (r0 - self.tip, self.h + top)]
+
+    def peg(self):
+        from .shapes import lathe
+        r0 = self.d / 2
+        body = lathe([(0, 0), (r0, 0), *self._profile(), (0, self.h)])
+        cut = translate([-self.slit / 2, -self.d, self.h - self.slit_h])(cube([self.slit, 2 * self.d, self.slit_h + OVERSHOOT]))
+        return body - cut
+
+    def socket(self):
+        from .shapes import lathe
+        g = clearance(self.fit) / 2
+        r0, lead, o = self.d / 2 + g, 0.6, OVERSHOOT
+        mouth = [(0, -o), (r0 + lead + o, -o), (r0, lead)]
+        return lathe(mouth + self._profile(g, top=0.5) + [(0, self.h + 0.5)])
+
+    def interface(self, id: str = "snap-peg") -> dict:
+        return {"id": id, "type": "snap-peg", "d_mm": self.d, "h_mm": self.h, "barb_mm": self.barb,
+                "release_deg": self.release, "fit": self.fit, "strain": round(self.strain(), 4)}

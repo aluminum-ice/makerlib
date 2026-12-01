@@ -2,7 +2,7 @@
 import math
 import numpy as np
 import pytest
-from solid2 import cube, translate
+from solid2 import cube, cylinder, translate
 import makerlib as ml
 
 
@@ -128,3 +128,28 @@ def test_check_mate():
     probs = ml.check_mate(a, ml.WallScrews([10, 60.4], z=5).interface("s"))
     assert len(probs) == 1 and "0.400" in probs[0]
     assert ml.check_mate(a, {"type": "panel-groove"})[0].startswith("different")
+
+
+def test_snap_peg(render):
+    """A SnapPeg sits in its socket without touching it; its barb is wider than the socket's neck
+    (so it catches), the slit gives its prongs room to pass it, and a peg whose prongs would bend
+    too far is refused."""
+    import makerlib as ml
+    from makerlib.testing import manifold
+    sp = ml.SnapPeg(d=5, h=9)
+    assert sp.strain() == pytest.approx(1.5 * (2.5 - 0.6) * 0.3 / 6.75 ** 2) and sp.strain() < 0.02
+    peg = render(sp.peg(), "peg", fn=96)
+    block = render(cube([12, 12, 12], center=True).translate([0, 0, 6]) - sp.socket(), "block", fn=96)
+    assert peg.is_watertight and block.is_watertight
+    assert peg.bounds[1][2] == pytest.approx(9) and peg.extents[0] == pytest.approx(5 + 2 * 0.3, abs=0.02)
+    P, B = manifold(peg), manifold(block)
+    assert (P ^ B).volume() < 0.01                                     # seated: clear all round
+    neck = render(cube([12, 12, 12], center=True).translate([0, 0, 6]) - cylinder(d=5 + ml.clearance("snug"), h=20).translate([0, 0, -1]), "neck", fn=96)
+    assert (P ^ manifold(neck)).volume() > 1                            # the barb is wider than the neck: it catches
+    flat = ml.SnapPeg(d=5, h=9, release=90)
+    assert flat.barb_z() > sp.barb_z()                                  # a flat shoulder: no rise
+    assert ml.SnapPeg(d=5, h=9).interface("stack")["strain"] < 0.02
+    with pytest.raises(ValueError, match="bend"):
+        ml.SnapPeg(d=5, h=6, barb=0.4, slit=1.2)                         # short and fat: it would crack
+    with pytest.raises(ValueError, match="slit"):
+        ml.SnapPeg(d=5, h=9, barb=0.6, slit=1.0)
