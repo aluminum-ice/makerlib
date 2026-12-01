@@ -1,0 +1,36 @@
+name: Test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    # Any Docker-capable Forgejo runner. Debian's openscad renders the geometry tests.
+    runs-on: docker
+    container:
+      image: python:3.13-bookworm
+
+    steps:
+    # Plain git instead of actions/checkout: that action needs Node in the job image.
+    - name: Checkout repository
+      run: |
+        git init -q .
+        git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+        git -c http.extraheader="Authorization: token $TOKEN" \
+          fetch -q --depth 1 origin "$GITHUB_SHA"
+        git checkout -q FETCH_HEAD
+      env:
+        TOKEN: ${{ github.token }}
+
+    - name: Install OpenSCAD
+      run: |
+        apt-get update -q
+        apt-get install -y -q --no-install-recommends openscad
+        openscad --version
+
+    - name: Install makerlib and the test tools
+      run: python -m pip install -e ".[mesh]" pytest
+
+    - name: Test
+      run: make test

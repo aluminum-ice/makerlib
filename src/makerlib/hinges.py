@@ -1,0 +1,297 @@
+"""
+Hinges and pivots printed without hardware, and the pieces of pinned ones.
+
+  SnapPivot     a tapered peg and the socket it drops into (no pin at all)          (minilock)
+  lug_profile   the side view of a lug or knuckle standing out of a wall round a pin's axis,
+                with a 45 degree underside so it prints without support         (rugged_box)
+  hinge_pin     a printed pin with a flat to lie on, chamfered ends                 (rugged_box)
+  pin_hole      its hole: a sliding fit, gripping it over the last few mm           (rugged_box)
+  TiltJoint     a tongue in a fork on a pivot bolt, locked at an angle by a bolt in an arc
+                slot, with an engraved scale of the tilt                              (starlink)
+
+Snap pivots:
+
+The peg is a cone frustum standing out of one part's face; the socket in the other part is the
+same cone grown by the fit's clearance, with an entry slot of the cone's cross-section running
+out of the part, so the peg slides in sideways and seats in the cone. The taper centres the
+peg and takes up play; a slot narrowed by `snap` makes it click past the slot's mouth.
+
+    pv = SnapPivot(d=5.1, length=2.3, fit="free")
+    lid += translate(axis_point)(pv.peg("+x"))                       # the peg points along +x
+    base -= translate(axis_point)(pv.socket("+x", slot="-z", slot_len=6))   # enters from below
+
+Both come in the same frame: the peg's root face at 0 along its axis, the socket cut into the
+other part, whose face is anywhere between 0 and the peg's length (leave a gap between parts).
+"""
+from __future__ import annotations
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from solid2 import (circle, cylinder, hull, linear_extrude, mirror, multmatrix, offset, polygon, rotate, rotate_extrude,
+                    square, translate)
+
+from .fit import EPS, OVERSHOOT, clearance
+from .features import arc_scale
+from .shapes import arc_slot, prism
+from .shapes import teardrop as _teardrop
+
+_AXES = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
+
+
+def _vec(name: str):
+    if name not in _AXES:
+        raise ValueError(f"direction must be one of {', '.join(_AXES)}")
+    return np.array(_AXES[name], dtype=float)
+
+
+def orient(obj, axis: str = "+z", slot: str = "-y"):
+    """Turn a part modelled along +z (with its slot along -y) so +z points along `axis` and -y
+    along `slot` (directions "+x", "-z", ...; they must be perpendicular)."""
+    a, s = _vec(axis), _vec(slot)
+    if abs(a @ s) > 1e-9:
+        raise ValueError("axis and slot must be perpendicular")
+    ey, ez = -s, a
+    ex = np.cross(ey, ez)
+    m = np.eye(4)
+    m[:3, 0], m[:3, 1], m[:3, 2] = ex, ey, ez
+    return multmatrix(m.tolist())(obj)
+
+
+@dataclass(frozen=True)
+class SnapPivot:
+    d: float = 5.0             # peg diameter at its root face
+    length: float = 2.3        # how far the peg stands out of its face
+    taper: float = 35.0        # half-angle of the cone, from its axis (0: a plain pin)
+    fit: str | float = "free"  # total clearance between the peg and its socket
+    snap: float = 0.0          # how much narrower the entry slot is than the socket (0: no click)
+
+    def __post_init__(self):
+        if self.d <= 0 or self.length <= 0 or not 0 <= self.taper < 80:
+            raise ValueError("SnapPivot needs d > 0, length > 0 and 0 <= taper < 80")
+        if self.tip_d <= 0:
+            raise ValueError(f"a {self.taper} degree taper over {self.length} closes the peg: shorten it")
+        if not 0 <= self.snap < self.tip_d:
+            raise ValueError("snap must be >= 0 and narrower than the peg's tip")
+
+    @property
+    def tip_d(self) -> float:
+        return self.d - 2 * self.length * math.tan(math.radians(self.taper))
+
+    @property
+    def clearance(self) -> float:
+        return clearance(self.fit)
+
+    def _section(self):
+        """The peg's full section through its axis, in (x, z): a trapezoid, root at z = 0."""
+        r0, r1, h = self.d / 2, self.tip_d / 2, self.length
+        return [(-r0, -OVERSHOOT), (r0, -OVERSHOOT), (r0, 0.0), (r1, h), (-r1, h), (-r0, 0.0)]
+
+    def peg(self, axis: str = "+z"):
+        """The peg: from EPS inside its face (so it fuses) out to `length` along `axis`."""
+        r0, r1, h = self.d / 2, self.tip_d / 2, self.length
+        body = rotate_extrude()(polygon([(0, -EPS), (r0, -EPS), (r0, 0.0), (r1, h), (0, h)]))
+        return orient(body, axis, _perpendicular(axis))
+
+    def socket(self, axis: str = "+z", slot: str | None = None, slot_len: float = 0.0):
+        """Cutter for the socket: the peg's cone grown by the clearance (from OVERSHOOT outside the
+        face), and, with `slot`, the entry slot running slot_len from the axis in that direction
+        (run it out of the part), narrowed by `snap`."""
+        grown = offset(delta=self.clearance / 2)(polygon(self._section()))
+        half = grown * translate([0, -2 * OVERSHOOT])(square([self.d + 2 * OVERSHOOT, self.length + 4 * OVERSHOOT]))
+        cut = rotate_extrude()(half)
+        if slot is not None and slot_len > 0:
+            sec = offset(delta=-self.snap / 2)(grown) if self.snap else grown
+            # extrude the section along -y: (x, z) of the section -> (x, -t, z)
+            cut = cut + rotate([90, 0, 0])(linear_extrude(slot_len)(sec))
+        return orient(cut, axis, slot or _perpendicular(axis))
+
+    def interface(self, id: str = "snap-pivot") -> dict:
+        return {"id": id, "type": "snap-pivot", "peg_d_mm": self.d, "peg_tip_d_mm": round(self.tip_d, 3),
+                "length_mm": self.length, "taper_deg": self.taper, "clearance_total_mm": self.clearance,
+                "snap_mm": self.snap}
+
+
+def _perpendicular(axis: str) -> str:
+    return "-y" if axis[1] != "y" else "-z"
+
+
+# ---------------------------------------------------------------- pinned hinges and latches
+def lug_profile(axis, r: float, top: float | None = None, drop: float | None = None, angle: float = 45.0):
+    """Side view, in (u, v), of a lug or knuckle standing out of a wall: the wall's face is u = 0
+    (the wall is at u < 0, the lug overlaps it by EPS), v runs along the wall. The lug holds a pin
+    at `axis` = (u, v), with `r` of material round it:
+
+      top=None   a round knuckle: above the axis it is only the circle r round it, so it turns
+                 past the other half's rim (a hinge knuckle)
+      top=v      a flat top at v (a rim), its outer corner rounded by r round (u, top - r)
+
+    Its outer face, at u + r, runs `drop` (default r) below the axis; from there the underside
+    slopes back to the wall at `angle` from the wall's normal (45 degrees: prints without support,
+    with the wall standing on the bed). Extrude it along the pin with prism(..., "x").
+
+        block = prism(lug_profile((11, 0), 5, drop=7), 15.4, "x")          # a rugged case's hinge block
+    """
+    au, av = map(float, axis)
+    if r <= 0 or au - r < -1e-9:
+        raise ValueError("lug_profile needs r > 0 and the pin's material clear of the wall (u - r >= 0)")
+    drop = r if drop is None else float(drop)
+    face = au + r
+    low = av - drop - face * math.tan(math.radians(90.0 - angle)) if angle < 90 else av - drop
+    pts = [(-EPS, low), (0.0, low), (face, av - drop), (face, av)]
+    if top is None:              # above the axis, only the knuckle's circle: it turns past the other half
+        return polygon(pts + [(-EPS, av)]) + translate([au, av])(circle(r=r))
+    else:
+        if top < av + 1e-9:
+            raise ValueError("the top must be above the axis")
+        end = translate([au, top - r])(circle(r=r)) if top - r > av else translate([au, av])(circle(r=r))
+        pts += [(face, top - r), (-EPS, top)]
+    return hull()(polygon(pts), end)
+
+
+def hinge_pin(d: float, length: float, flat: float = 0.3, chamfer: float = 0.4):
+    """A pin to print, lying along x from 0 to length on its flat (the flat, `flat` deep, faces
+    -z, at z = flat - d/2: translate it up by d/2 - flat to stand it on the bed). Its ends are
+    chamfered so it finds the hole. A metric screw of the same diameter can take its place."""
+    if not 0 <= flat < d / 2 or chamfer < 0 or length <= 2 * chamfer:
+        raise ValueError("hinge_pin needs 0 <= flat < d/2 and a length over twice the chamfer")
+    a = d / 2
+    body = rotate([0, 90, 0])(rotate_extrude()(polygon([(0, 0), (a - chamfer, 0), (a, chamfer), (a, length - chamfer),
+                                                       (a - chamfer, length), (0, length)])))
+    if not flat:
+        return body
+    cut = translate([-1, -d, -a - 1])(linear_extrude(1 + flat)(square([length + 2, 2 * d])))
+    return body - cut
+
+
+def pin_hole(d: float, length: float, fit: str | float = "slide", grip: float = 0.0, grip_fit: str | float = "snug",
+             teardrop: bool = False):
+    """Cutter for a pin's hole along x, from 0 to length (and OVERSHOOT past both ends): the pin's
+    diameter plus the fit, and, over the last `grip` mm (the far end, where the pin goes in last),
+    the tighter grip_fit, so the pin slides in easily and locks over its last few mm.
+    teardrop=True gives it a 45 degree point toward +z, for a hole printed lying down."""
+    if not 0 <= grip <= length:
+        raise ValueError("grip must be between 0 and the hole's length")
+
+    def rod(dd, h):               # a fresh node each time: a solid2 node collects every child it is called on
+        if teardrop:
+            return prism(_teardrop(dd), h, "x")
+        return rotate([0, 90, 0])(cylinder(d=dd, h=h))
+    slide_end = length - grip if grip else length + OVERSHOOT
+    out = translate([-OVERSHOOT, 0, 0])(rod(d + clearance(fit), slide_end + OVERSHOOT))
+    if grip:
+        out += translate([length - grip - EPS, 0, 0])(rod(d + clearance(grip_fit), grip + OVERSHOOT + EPS))
+    return out
+
+
+_UP = {"+z": 0, "-x": 90, "-z": 180, "+x": -90}       # turn a teardrop (point +v) so it points that way in (x, z)
+
+
+@dataclass(frozen=True)
+class TiltJoint:
+    """A tilting bracket: a tongue (an arm) between the two cheeks of a fork, turning on a pivot
+    bolt, and held at an angle by a lock bolt through the tongue that runs in an arc slot in the
+    cheeks. A dish or a panel on a pole, a camera on an arm, a solar panel's stand.
+
+    The joint's frame: the pivot bolt along y through the origin, the fork's cheeks either side of
+    the tongue (inner faces at y = +/-gap/2), angles in the xz plane, counter-clockwise from +x
+    toward +z. The lock bolt sits at lock_r from the pivot and the slot lets it run from a0 to a1.
+
+    The tongue is modelled in its own frame, pointing along +x (the lock bolt at (lock_r, 0)):
+    at(angle, tongue) turns it to that tilt.
+
+        tj = TiltJoint(tongue_t=19.5, lock_r=20, a0=5, a1=85, bolt="M5")
+        head = tj.cheeks(cheek_profile) - tj.cheek_cuts() - tj.scale()
+        arm  = arm_shape - tj.tongue_holes(up="-x")          # the arm prints standing on its far end
+    """
+    tongue_t: float = 19.5           # the tongue's thickness, along the bolts
+    cheek_t: float = 5.0             # each cheek
+    lock_r: float = 20.0             # from the pivot to the lock bolt
+    a0: float = 5.0                  # the slot's ends: the tilt range, degrees
+    a1: float = 85.0
+    bolt: str = "M5"                 # both bolts (screws table: their holes are its free_d)
+    fit: str | float = "free"        # the tongue in the fork: total clearance
+    teardrop: bool = True            # the cheeks' pivot hole gets a point toward +z (printed fork up)
+
+    def __post_init__(self):
+        if self.tongue_t <= 0 or self.cheek_t <= 0:
+            raise ValueError("TiltJoint needs tongue_t > 0 and cheek_t > 0")
+        if not self.a0 < self.a1 < self.a0 + 360:
+            raise ValueError("TiltJoint needs a0 < a1 < a0 + 360")
+        if self.lock_r < self.hole_d * 1.5:
+            raise ValueError("the lock bolt is too close to the pivot: lock_r must be at least 1.5 holes")
+
+    @property
+    def hole_d(self) -> float:
+        from .screws import screw
+        return screw(self.bolt)["free_d"]
+
+    @property
+    def gap(self) -> float:
+        """Between the cheeks' inner faces."""
+        return self.tongue_t + clearance(self.fit)
+
+    @property
+    def width(self) -> float:
+        """Across both cheeks: the bolts' grip."""
+        return self.gap + 2 * self.cheek_t
+
+    def bolt_length(self) -> int:
+        from .screws import bolt_length
+        return bolt_length(self.bolt, self.width)
+
+    def _through(self, section, span):
+        return translate([0, -span / 2 - OVERSHOOT, 0])(prism(section, span + 2 * OVERSHOOT, "y"))
+
+    def cheeks(self, profile2d):
+        """Both cheeks from one side view in (x, z): the profile extruded cheek_t thick either side
+        of the gap."""
+        one = translate([0, self.gap / 2, 0])(prism(profile2d, self.cheek_t, "y"))
+        return one + mirror([0, 1, 0])(translate([0, self.gap / 2, 0])(prism(profile2d, self.cheek_t, "y")))
+
+    def cheek_cuts(self):
+        """Cutter for the fork: the pivot hole and the lock bolt's arc slot through both cheeks."""
+        pivot = _teardrop(self.hole_d) if self.teardrop else circle(d=self.hole_d)
+        return (self._through(pivot, self.width) +
+                self._through(arc_slot(self.lock_r, self.a0, self.a1, self.hole_d), self.width))
+
+    def tongue_holes(self, up: str | None = None):
+        """Cutter for the tongue, in its own frame: the pivot hole at the origin and the lock hole at
+        (lock_r, 0), along y through tongue_t. up="+z", "-z", "+x" or "-x" points them as
+        teardrops that way (the direction that is up as the tongue prints)."""
+        if up is not None and up not in _UP:
+            raise ValueError(f"up must be one of {', '.join(_UP)}")
+        out = []
+        for x in (0.0, self.lock_r):        # a fresh section each time
+            sec = rotate(_UP[up])(_teardrop(self.hole_d)) if up else circle(d=self.hole_d)
+            out.append(translate([x, 0, 0])(self._through(sec, self.tongue_t)))
+        return out[0] + out[1]
+
+    def at(self, angle: float, obj):
+        """Turn something in the tongue's frame to `angle` (where its lock bolt sits in the slot)."""
+        return rotate([0, -angle, 0])(obj)
+
+    def lock_point(self, angle: float) -> tuple[float, float]:
+        """Where the lock bolt's axis crosses the xz plane at that tilt."""
+        a = math.radians(angle)
+        return (self.lock_r * math.cos(a), self.lock_r * math.sin(a))
+
+    def scale(self, step: float = 10.0, every: int = 2, r: float | None = None, size: float = 3.0,
+              depth: float = 0.6, ticks: bool = True):
+        """Cutter for a scale of the tilt, engraved `depth` into both cheeks' outer faces: a tick
+        pointing at the lock bolt's position every `step` degrees from a0, just inside the slot, and
+        a number on every `every`-th one, centred at radius r (default: just inside the ticks)."""
+        inner = self.lock_r - self.hole_d / 2
+        r = inner - 2.0 - 0.6 - 0.75 * size if r is None else r
+        tk = (inner - 2.0, inner - 0.5) if ticks else None
+
+        def face():                  # a fresh node each time
+            return rotate([90, 0, 0])(arc_scale(r, self.a0, self.a1, step, size=size, height=depth, ticks=tk,
+                                                every=every))
+        one = translate([0, -self.width / 2, 0])(face())                  # the -y face, read from -y
+        return one + mirror([0, 1, 0])(translate([0, -self.width / 2, 0])(face()))
+
+    def interface(self, id: str = "tilt-joint") -> dict:
+        return {"id": id, "type": "tilt-joint", "bolt": self.bolt, "hole_d_mm": self.hole_d,
+                "tongue_t_mm": self.tongue_t, "gap_mm": round(self.gap, 3), "lock_r_mm": self.lock_r,
+                "tilt_deg": [self.a0, self.a1], "bolt_length_mm": self.bolt_length()}
