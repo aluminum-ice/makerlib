@@ -31,6 +31,18 @@ from .shapes import TEARDROP_POINTS, teardrop_rod as _rod
 # All diameters in mm. "src" says where the numbers come from: "yours" = measured from your
 # designs (see the survey), "std" = standard/datasheet values you have not printed yet.
 _SCREWS_DEFAULT = {
+    # miniature screws (electronics: dev boards, small cases). free_d: ISO 273 medium clearance;
+    # grip_d: a pilot about 0.8 d for a self-tapper; head_d / head_h: a cheese head's pocket (DIN 84 /
+    # ISO 1207 head d + 0.4, height + 0.5); csk_d: a 90 degree countersunk head (DIN 963 / ISO 2009,
+    # d + 0.4); nut: ISO 4032 / DIN 934. No heat-set inserts are sold this small: insert_d is None.
+    "M1":   dict(free_d=1.2, grip_d=0.8, head_d=2.3, head_h=1.2, csk_d=2.3, nut_af=2.5, nut_h=0.8,
+                 insert_d=None, insert_depth=None, src="std"),
+    "M1.2": dict(free_d=1.4, grip_d=0.95, head_d=2.7, head_h=1.3, csk_d=2.7, nut_af=3.0, nut_h=1.0,
+                 insert_d=None, insert_depth=None, src="std"),
+    "M1.4": dict(free_d=1.6, grip_d=1.1, head_d=3.0, head_h=1.4, csk_d=3.0, nut_af=3.0, nut_h=1.2,
+                 insert_d=None, insert_depth=None, src="std"),
+    "M1.6": dict(free_d=1.8, grip_d=1.3, head_d=3.4, head_h=1.6, csk_d=3.4, nut_af=3.2, nut_h=1.3,
+                 insert_d=None, insert_depth=None, src="std"),
     "M2":   dict(free_d=2.4, grip_d=1.8, head_d=4.2, head_h=2.0, csk_d=4.4, nut_af=4.0, nut_h=1.6,
                  insert_d=3.2, insert_depth=4.0, src="std"),
     "M2.5": dict(free_d=2.8, grip_d=2.4, head_d=5.5, head_h=3.0, csk_d=5.5, nut_af=5.0, nut_h=2.0,
@@ -88,6 +100,8 @@ def shank_d(size: str, fit: str = "free") -> float:
     if fit == "grip":
         return s["grip_d"]
     if fit == "insert":
+        if s["insert_d"] is None:
+            raise ValueError(f"no heat-set insert is listed for {size}: use fit='grip' (self-tapping) or 'free'")
         return s["insert_d"]
     raise ValueError(f"fit must be one of {FITS}")
 
@@ -99,6 +113,8 @@ def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=Non
     if teardrop is not None and head == "countersink":
         raise ValueError("a countersink is for a hole facing up or down, not a teardrop")
     bottom = -depth - (OVERSHOOT if through else 0.0)
+    if fit == "insert":
+        shank_d(size, fit)                                   # refuses a size with no insert
     if d is None:
         d = s["free_d"] if fit == "insert" else shank_d(size, fit)
     shank = [translate([0, 0, bottom])(_rod(d, -bottom + OVERSHOOT, teardrop))]
