@@ -530,3 +530,168 @@ def lathe(points):
     if min(x for x, _ in pts) < -1e-9:
         raise ValueError("a lathe profile cannot cross the axis (radius < 0)")
     return rotate_extrude()(polygon([(max(0.0, x), z) for x, z in pts]))
+
+
+# ---------- edge profiles on any extruded outline ----------
+
+_EDGE_KINDS = ("chamfer", "round")
+
+
+def _edge(spec):
+    """Parse an edge profile: None, a number c (a 45 degree chamfer c), ("chamfer", c),
+    ("chamfer", dx, dz), ("round", r) or ("round", dx, dz). Returns (kind, dx, dz) or None."""
+    if spec is None:
+        return None
+    if isinstance(spec, (int, float)):
+        spec = ("chamfer", spec)
+    if not isinstance(spec, (tuple, list)) or not spec or spec[0] not in _EDGE_KINDS or len(spec) not in (2, 3):
+        raise ValueError(f"an edge profile is a number, or ('chamfer' | 'round', size) or (kind, dx, dz): got {spec!r}")
+    kind, dx = spec[0], float(spec[1])
+    dz = float(spec[2]) if len(spec) == 3 else abs(dx)
+    if dx == 0 or dz <= 0:
+        raise ValueError(f"edge profile {spec!r}: its size must be non-zero and its height dz > 0")
+    return kind, dx, dz
+
+
+def _edge_levels(kind, dx, dz, steps):
+    """(t, inset) pairs from the face (t = 0, inset dx) to the end of the profile (t = dz, inset 0).
+    A rounding is sampled at equal angles, so its steps are thin where it is nearly flat."""
+    if kind == "chamfer":
+        return [(dz * k / steps, dx * (1 - k / steps)) for k in range(steps + 1)]
+    out = []
+    for k in range(steps + 1):
+        phi = math.pi / 2 * (1 - k / steps)
+        out.append((dz * (1 - math.sin(phi)), dx * (1 - math.cos(phi))))
+    return out
+
+
+def _grow(shape2d, kind, amount):
+    """The outline grown by `amount` (shrunk when negative): a mitred (delta) offset for a chamfer,
+    so its faces stay flat, a round one for a rounding."""
+    if abs(amount) < 1e-12:
+        return shape2d
+    return offset(delta=amount)(shape2d) if kind == "chamfer" else offset(r=amount)(shape2d)
+
+
+def _edge_stack(shape2d, face_z, direction, edge, steps, convex):
+    """The solid of one profiled edge band: from the face at face_z, `direction` (+1 up, -1 down)
+    into the part, dz deep; the outline is moved in by the profile's inset (out when negative)."""
+    kind, dx, dz = edge
+    n = steps if steps else (1 if convex and kind == "chamfer" else
+                             max(2, min(24, math.ceil(dz / (0.25 if convex else 0.2)))))
+    levels = _edge_levels(kind, dx, dz, n)
+    pieces = []
+    for (t0, i0), (t1, i1) in zip(levels, levels[1:]):
+        za, zb = sorted((face_z + direction * t0, face_z + direction * t1))
+        if zb - za < 1e-9:
+            continue
+        if convex:          # exact frustum between two slices of a convex outline
+            lo, hi = (i0, i1) if direction > 0 else (i1, i0)        # the insets at za and zb
+            e = min(1e-3, (zb - za) / 4)
+            pieces.append(hull()(translate([0, 0, za])(linear_extrude(e)(_grow(shape2d, kind, -lo))),
+                                 translate([0, 0, zb - e])(linear_extrude(e)(_grow(shape2d, kind, -hi)))))
+        else:               # a step at the inset halfway through the layer
+            if kind == "chamfer":
+                mid = (i0 + i1) / 2
+            else:
+                tm = (t0 + t1) / 2
+                f = 1 - tm / dz
+                mid = dx * (1 - math.sqrt(max(0.0, 1 - f * f)))
+            pieces.append(translate([0, 0, za])(linear_extrude(zb - za)(_grow(shape2d, kind, -mid))))
+    return pieces
+
+
+def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None = None, convex: bool = False):
+    """Extrude ANY 2D outline (concave, with holes and open slots) from z = 0 to h with its top
+    and/or bottom edges given a profile all round, inner edges (holes, slots) included:
+
+      None                no profile (a square edge)
+      c or ("chamfer", c) a 45 degree chamfer c wide and c tall
+      ("chamfer", dx, dz) a bevel dx in over dz of height
+      ("round", r)        a quarter-round of radius r; ("round", dx, dz): a quarter ellipse
+
+    A negative size flares the outline OUT toward that face instead: a fillet or a 45 degree foot
+    where a wall meets a floor, or, on a cutter, the lead-in of an opening (see profiled_cutter,
+    which also adds the overshoot).
+
+    It is built from stacked offset() slices, not a hull, so concave outlines keep their shape:
+    each profile is `steps` layers (default: about 0.2 mm each, like print layers), each the
+    outline offset by the profile's inset halfway through it. convex=True (only for convex
+    outlines: circles, rounded rectangles, octagons) makes each step a hull between two slices, so
+    a chamfer is exact in one step and a rounding is a smooth polyline. An inset larger than half
+    a bar's width removes that bar near the face. Frame: the outline's own xy, z = 0 to h.
+
+        plate = profiled_extrude(molle_outline, 3, top=0.6, bottom=0.6)      # every edge 0.6 x 45
+        cover = profiled_extrude(circle(d=40), 2, top=("round", 1), convex=True)
+    """
+    t, b = _edge(top), _edge(bottom)
+    dzt = t[2] if t else 0.0
+    dzb = b[2] if b else 0.0
+    if h <= 0 or dzt + dzb > h + 1e-9:
+        raise ValueError(f"the edge profiles ({dzb:g} at the bottom, {dzt:g} at the top) must fit the height {h:g}")
+    if steps is not None and steps < 1:
+        raise ValueError("steps must be >= 1")
+    pieces = []
+    if b:
+        pieces += _edge_stack(shape2d, 0.0, 1, b, steps, convex)
+    if h - dzt - dzb > 1e-9:
+        pieces.append(translate([0, 0, dzb])(linear_extrude(h - dzt - dzb)(shape2d)))
+    if t:
+        pieces += _edge_stack(shape2d, float(h), -1, t, steps, convex)
+    return pieces[0] if len(pieces) == 1 else union()(*pieces)
+
+
+def _flip(edge):
+    return None if edge is None else (edge[0], -edge[1], edge[2])
+
+
+def profiled_cutter(shape2d, depth: float, mouth=None, floor=None, through: bool = False,
+                    steps: int | None = None, convex: bool = False):
+    """Cutter for an opening with any 2D outline (a slot, a cavity, an octagon drawer bay), with
+    its edges profiled as profiled_extrude's top/bottom (a number is a 45 degree chamfer):
+
+      mouth    the edge where the opening meets the face: ("chamfer", 1) is a 1 mm 45 degree
+               lead-in (the outline grows toward the face), ("round", r) a rounded edge
+      floor    through=False: where the cavity's floor meets its walls (a chamfer or fillet left
+               in the corner, so a pocket's floor prints without a sharp overhang);
+               through=True: the edge on the far face, like mouth
+
+    Frame: entry face at z = 0, going down to z = -depth (and OVERSHOOT past the far face when
+    through=True); it runs OVERSHOOT above z = 0 at the mouth's full size. Translate it to the face
+    and subtract it.
+
+        base - profiled_cutter(chamfer_corners_2d([41, 41], 5.293), 80, mouth=1).translate([0, 0, 80])
+    """
+    m, f = _edge(mouth), _edge(floor)
+    if depth <= 0:
+        raise ValueError("depth must be > 0")
+    bottom = _flip(f) if through else f
+    body = profiled_extrude(shape2d, depth, top=_flip(m), bottom=bottom, steps=steps, convex=convex)
+    pieces = [translate([0, 0, -depth])(body)]
+    pieces.append(translate([0, 0, -EPS])(linear_extrude(OVERSHOOT + EPS)(_grow(shape2d, m[0], m[1]) if m else shape2d)))
+    if through:
+        far = _grow(shape2d, bottom[0], -bottom[1]) if bottom else shape2d
+        pieces.append(translate([0, 0, -depth - OVERSHOOT])(linear_extrude(OVERSHOOT + EPS)(far)))
+    return union()(*pieces)
+
+
+def hole_fillet(d: float, r: float, t: float, both: bool = True, segments: int = 16):
+    """Cutter for a round hole d across through a plate t thick, with its edge rounded by r on the
+    entry face (and on the far face too when both=True): a finger hole, a hanging loop. Exact (a
+    lathe profile), so faster and smoother than a profiled_cutter of a circle.
+    Frame: the hole's axis is z; entry face at z = 0, far face at z = -t; it runs OVERSHOOT past
+    both faces.
+
+        stop - hole_fillet(40, 3.5, 30).translate([96.5, 25, 30])
+    """
+    R, o = d / 2, OVERSHOOT
+    if d <= 0 or r <= 0:
+        raise ValueError("hole_fillet needs d > 0 and r > 0")
+    if (2 * r if both else r) > t + 1e-9:
+        raise ValueError(f"the roundings ({r:g}{' each side' if both else ''}) don't fit a {t:g} plate")
+    prof = [(0.0, o), (R + r, o)] + arc_points(R + r, -r, r, 90, 180, segments)
+    if both:
+        prof += arc_points(R + r, -t + r, r, 180, 270, segments) + [(R + r, -t - o)]
+    else:
+        prof += [(R, -t - o)]
+    return lathe(_dedupe(prof + [(0.0, -t - o)]))
