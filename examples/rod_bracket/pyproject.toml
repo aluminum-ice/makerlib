@@ -1,0 +1,18 @@
+# A design project: copy this folder to start your own (see makerlib's README, "Your first design").
+[project]
+name = "rod-bracket"
+version = "1.0.0"
+description = "A wall bracket that holds a rod, screwed on from the front"
+requires-python = ">=3.10"
+dependencies = [
+    "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.19.0",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "trimesh>=4.0", "manifold3d>=3.0", "networkx>=3.0"]
+
+[tool.poetry]
+package-mode = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

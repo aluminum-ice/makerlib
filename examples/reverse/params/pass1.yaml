@@ -1,0 +1,15 @@
+# First pass: the obvious readings. The plate from the bounding box and the slice at z = 2.5
+# (64 x 32, corner r 7.0, Ø4.4 holes 48 apart: M4); its thickness from the step at z = 5; the
+# countersink from the slice at z = 4.6 (Ø6.7 there, so Ø7.5 at the top: M4's); the ridge from
+# the steady band above the plate (744 mm² / 32 mm = 23.25 wide); the rod's hole Ø16.25 (a 16 mm
+# rod with a slide fit). The rod's height: the middle of the hole's bounding box, 20.68.
+plate_w: 64
+plate_d: 32
+plate_t: 5
+corner_r: 7
+screw: M4
+screw_dx: 24
+rod_d: 16
+rod_fit: slide
+wall: 3.5
+rod_z: 20.68

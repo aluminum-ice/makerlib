@@ -1,0 +1,13 @@
+# Second pass: the hole is a teardrop (its point is 11.49 above the round part's centre: 45 degrees),
+# so the middle of its bounding box is too high. The circle fitted to its round part puts the
+# centre at 19.0. Everything else as in pass 1.
+plate_w: 64
+plate_d: 32
+plate_t: 5
+corner_r: 7
+screw: M4
+screw_dx: 24
+rod_d: 16
+rod_fit: slide
+wall: 3.5
+rod_z: 19

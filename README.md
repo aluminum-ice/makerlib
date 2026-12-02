@@ -1,56 +1,501 @@
 # makerlib
 
-Reusable building blocks for parametric 3D-printed parts, in Python + solid2 (rendered by OpenSCAD).
-Distilled from a collection of printed designs: the shapes, fasteners, joints and fits that were
-copy-pasted between them, with the values those prints actually used as defaults. Every design is a
-short **recipe**: named parameters with units and ranges, rules, parts, tests and a build record
-for every STL.
+**Parametric 3D-printed parts as short Python programs.** You describe a part as a *recipe*:
+named sizes with units and limits, rules that refuse sizes that won't work, and the part built
+from tested building blocks (rounded boxes, screw holes, threads, snap joints, hinges and more).
+makerlib turns the recipe into a command-line tool, renders it to an STL or 3MF with OpenSCAD,
+checks the mesh, and writes a record of exactly how each file was made.
+
+It also works the other way: starting from an STL or 3MF someone else made, you can measure it,
+recognise the blocks it's made of, and write a recipe that rebuilds it, then prove the rebuild
+matches by subtracting one from the other. [That's below](#working-backward-from-an-stl-or-3mf),
+with a complete example.
+
+![A rod bracket built from four blocks: a plate, a ridge, two countersunk screw holes and a teardrop bore, and the same recipe with other numbers](docs/images/bracket-steps.png)
 
 Written about in the [makerlib series](https://www.3ntropy.io/tag/makerlib/) on 3ntropy.io.
 
-```python
-from makerlib import Recipe, rounded_box, hole_pattern
+- [Setting up](#setting-up)
+- [Your first design](#your-first-design)
+- [How it works](#how-it-works)
+- [The building blocks](#the-building-blocks)
+- [Putting blocks together](#putting-blocks-together)
+- [Working backward from an STL or 3MF](#working-backward-from-an-stl-or-3mf)
+- [Using makerlib in your designs, and releasing it](#using-makerlib-in-your-designs-and-releasing-it)
+- [Module reference](#modules), [conventions](#conventions), [fit profiles](#fit-profiles)
+- [Development](#development)
 
-r = Recipe(__file__, "Fan plate")
-r.param("size", 40.0, "mm", "plate", "plate size", 30, 120)
-r.param("t", 2.0, "mm", "plate", "thickness", 1, 6)
-r.param("fit", "grip", "", "screws", "screw fit", choices=["free", "grip", "insert"])
+## Setting up
 
-def fan(p):
-    return hole_pattern("fan_30").at(p.size / 2, p.size / 2)
+You need three things:
 
-r.interface(lambda p: fan(p).interface("fan-30", fit=p.fit))
+| What | Why | Install | Check |
+| --- | --- | --- | --- |
+| Python 3.10 or newer | makerlib and your recipes | your OS's package manager or python.org | `python3 --version` |
+| [OpenSCAD](https://openscad.org/downloads.html) 2021.01 or newer | turns the geometry into an STL or 3MF | Debian/Ubuntu `sudo apt install openscad`; macOS `brew install --cask openscad`; Windows: the installer | `openscad --version` |
+| git | pip installs makerlib from this repository | | `git --version` |
 
-@r.model
-def plate(p):
-    return rounded_box([p.size, p.size, p.t], r=3) - fan(p).holes(depth=p.t, fit=p.fit, z=p.t)
+On macOS, if `openscad` isn't found after installing the app, link it onto your PATH:
+`ln -s /Applications/OpenSCAD.app/Contents/MacOS/OpenSCAD /usr/local/bin/openscad`.
 
-if __name__ == "__main__":
-    r.main()          # poetry run python fan_plate.py --size 50 --fit grip --stl
+makerlib isn't on PyPI: you install a tagged release straight from this repository, into the
+virtual environment of each design. The `mesh` extra adds the mesh checks (size, volume,
+watertight) to build records and the helpers your tests use:
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.19.0"
 ```
 
-## Installing
-makerlib isn't on PyPI. Install a tagged release from this repository:
+The same repository is mirrored on GitHub (`https://github.com/aluminum-ice/makerlib`), if that's
+easier to reach.
+
+## Your first design
+
+[`examples/rod_bracket/`](examples/rod_bracket) is a complete design project: copy it to start
+your own. It's a wall bracket that holds a rod.
+
+```
+rod_bracket/
+  pyproject.toml        the project: its name, and makerlib pinned to a release
+  bracket.py            the recipe
+  params/standard.yaml  a named set of sizes (a "variant")
+  tests/test_bracket.py its tests
+  stl/                  what it builds: the STLs, each with a .build.json record
+```
+
+```bash
+cp -r examples/rod_bracket ~/my-bracket && cd ~/my-bracket
+python3 -m venv .venv
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.19.0" pytest
+
+.venv/bin/python bracket.py --stl                 # stl/bracket.stl and stl/bracket.build.json
+.venv/bin/python bracket.py --rod-d 16 --rod-z 18 --wall 3.5 --stl   # a bigger rod
+.venv/bin/python bracket.py --help                # every size, with its unit, default and range
+.venv/bin/python bracket.py --all --stl           # every params/*.yaml: stl/standard.stl ...
+.venv/bin/python -m pytest                        # its tests
+```
+
+Open the STL in your slicer (Bambu Studio, PrusaSlicer, Cura) and print it. To look at the model
+while you change it, open `scad/bracket.scad` in OpenSCAD and turn on **Design → Automatic Reload
+and Preview**: every run of the recipe rewrites that file, and OpenSCAD redraws it.
+
+Ask for sizes that can't work and the recipe says why instead of making a broken part:
+
+```
+$ python bracket.py --rod-z 8
+bracket.py: error: the rod's hole cuts into the plate (--rod-z)
+```
+
+The recipe itself is about 60 lines. Its heart:
+
+```python
+from makerlib import Recipe, bore, clearance, prism, rounded_rect, screw_hole, screw
+from solid2 import circle, linear_extrude, square, translate, union
+
+r = Recipe(__file__, "Rod bracket", fn=96)
+P = r.param
+P("plate_w", 50.0, "mm", "plate", "the plate's width (x)", 30, 140)
+P("rod_d", 12.0, "mm", "rod", "the rod's diameter", 3, 40)
+P("rod_fit", "slide", "", "rod", "how the rod fits its hole", choices=["press", "snug", "slide", "free"])
+...
+r.rule(lambda p: p.rod_z - (p.rod_d + clearance(p.rod_fit)) / 2 >= p.plate_t + 1,
+       "the rod's hole cuts into the plate (--rod-z)")
+
+def plate(p):     # a rounded rectangle, extruded
+    return translate([-p.plate_w / 2, 0, 0])(linear_extrude(p.plate_t)(rounded_rect([p.plate_w, p.plate_d], p.corner_r)))
+
+def ridge(p):     # a post with a round top, drawn in 2D and laid along y
+    w = ridge_w(p)
+    profile = union()(translate([-w / 2, 0])(square([w, p.rod_z])), translate([0, p.rod_z])(circle(d=w)))
+    return prism(profile, p.plate_d, axis="y")
+
+def holes(p):     # two countersunk screws, and the rod's hole lying down: a teardrop, so it prints
+    screws = [translate([x, p.plate_d / 2, p.plate_t])(screw_hole(p.screw, depth=p.plate_t, head="countersink"))
+              for x in (-p.screw_dx, p.screw_dx)]
+    rod = translate([0, 0, p.rod_z])(bore(p.rod_d, p.plate_d, axis="y", fit=p.rod_fit, teardrop=True))
+    return union()(*screws, rod)
+
+@r.part("bracket")
+def bracket(p):
+    return plate(p) + ridge(p) - holes(p)
+
+if __name__ == "__main__":
+    r.main()
+```
+
+A bigger design grows the same way: the recipe moves into a package under `src/`, with a script
+entry in `pyproject.toml` (`my-design = "my_design.__main__:main"`), and Poetry manages the
+environment. That's how the [designs built on makerlib](#designs-built-on-it) are laid out.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["recipe.py<br/>parameters, rules,<br/>parts, interfaces"] --> B["resolve<br/>defaults, params file,<br/>flags; check rules"]
+    B --> C["solid2 objects<br/>built from<br/>makerlib blocks"]
+    C --> D["scad/NAME.scad"]
+    D -- OpenSCAD --> E["stl/NAME.stl<br/>or .3mf"]
+    E --> F["stl/NAME.build.json<br/>sizes, hashes,<br/>mesh checks"]
+```
+
+**Python describes the geometry; OpenSCAD computes it.** makerlib builds on
+[solid2](https://github.com/jeff-dh/SolidPython), which writes OpenSCAD code from Python: `cube`,
+`cylinder`, `translate`, `+` for a union, `-` for a difference, `&` for an intersection. makerlib's
+blocks return the same kind of object, so they combine with plain solid2 and with each other.
+
+**A recipe** (`Recipe(__file__, title)`) holds:
+- **Parameters**: `r.param(name, default, unit, group, help, min, max, choices=...)`. Each becomes
+  a command-line flag (`plate_w` becomes `--plate-w`) with its range checked, and `p.plate_w` in
+  your code.
+- **Rules**: `r.rule(check, message)`. A size that breaks one stops the build with the message.
+  Write one for every way a part can go wrong: a hole into a wall, a screw head off the edge,
+  a joint too weak to print.
+- **Parts**: `@r.part("name")` functions that take the parameters and return a solid. A recipe can
+  make several parts (a box and its lid); `--part NAME` builds one.
+- **Interfaces**: `r.interface(...)` records how the part connects to others (a screw pattern, a
+  bore, a peg's size) in the build record, so two parts that mate can be checked against each
+  other (`makerlib.check_mate`).
+- **Variants**: each `params/NAME.yaml` is a named set of sizes. `--params FILE` builds one,
+  `--all` builds them all, each to its own `stl/NAME.stl`.
+
+**Fits are named, not guessed.** A hole for a part is the part plus a clearance:
+`clearance("slide")` is 0.25 mm, "press" 0.1, "snug" 0.2, "free" 0.5 (all **total**, not per
+side). Your printer may print tighter or looser: a [fit profile](#fit-profiles) changes them for
+every design at once.
+
+**Every STL comes with its record.** `stl/NAME.build.json` holds the parameters (and which ones
+you changed), the recipe's hash, makerlib's version, the fit profile and clearances, the
+interfaces, and for each file its size, volume, triangle count, whether it's watertight, how
+many separate bodies it has, and two hashes. One hash is of the file. The other is of the
+geometry, ignoring the order OpenSCAD writes triangles in, which changes on every run. A rebuild
+keeps the old STL when the shape hasn't changed, so version control only shows real changes.
+
+**Designs test themselves.** `makerlib.testing` gives a design's tests what they need: build the
+recipe, render any solid, load meshes, and measure how much two solids overlap. The bracket's
+tests check that a rod of its size fits the hole and one 1 mm bigger doesn't:
+
+```python
+def test_rod_fits(tmp_path):
+    p = variant("standard")
+    rod = lambda d: translate([0, -5, p.rod_z])(rotate([-90, 0, 0])(cylinder(d=d, h=p.plate_d + 10)))
+    assert T.overlaps(tmp_path, {"b": B.bracket(p), "rod": rod(p.rod_d)}, "fits")[("b", "rod")] < 0.01
+    assert T.overlaps(tmp_path, {"b": B.bracket(p), "rod": rod(p.rod_d + 1)}, "big")[("b", "rod")] > 1
+```
+
+Every recipe also gets `--schema`, which prints its parameters, rules and interfaces as JSON:
+what a user interface, or an AI assistant, needs in order to drive it.
+
+## The building blocks
+
+Every tile below is drawn from the code beside it (`docs/make_images.py` renders the pictures
+and writes these tables, so they can't drift apart). Blocks that cut are shown cut open. The
+[module reference](#modules) lists everything, with each block's options.
+
+![Shapes: rounded_box, rounded_cuboid, shell, rounded_polygon, prism, views, flatted_circle, chamfered_cylinder, rounded_cylinder, lathe, fluted_circle, tube](docs/images/gallery-shapes.png)
+
+<details><summary>The code for each shape</summary>
+
+<!-- gallery:shapes -->
+| Block | The code that drew it |
+|---|---|
+| `rounded_box` | `rounded_box([40, 30, 12], r=5)` |
+| `rounded_cuboid` | `rounded_cuboid([40, 30, 14], r=4)` |
+| `shell` | `shell([40, 30, 18], wall=2, floor=2, r=5)` |
+| `rounded_polygon` | `linear_extrude(6)(rounded_polygon([(0, 0), (40, 0), (32, 26), (5, 20)], r=4))` |
+| `prism` | `prism(polygon([(0, 0), (26, 0), (26, 4), (4, 22), (0, 22)]), 40, axis='x')` |
+| `views` | `views([40, 30, 24], xy=rounded_rect([40, 30], 8), xz=polygon([(0, 0), (40, 0), (40, 8), (0, 24)]))` |
+| `flatted_circle` | `linear_extrude(16)(flatted_circle(24, 18))` |
+| `chamfered_cylinder` | `chamfered_cylinder(32, 12, bottom=1, top=2, ridges=14, ridge_d=4)` |
+| `rounded_cylinder` | `rounded_cylinder(30, 16, top=6)` |
+| `lathe` | `lathe([(0, 0), (12, 0), (16, 4), (16, 14), (14, 14), (14, 5), (11, 2.5), (0, 2.5)])` |
+| `fluted_circle` | `linear_extrude(10)(fluted_circle(32, flutes=14, depth=1.5))` |
+| `tube` | `tube(30, 24, 22)` |
+<!-- /gallery:shapes -->
+</details>
+
+![Features and fasteners: screw holes (counterbore, countersink), nut trap, hole patterns, port cutouts, vent slots, a domed recess, labels, magnet pockets, threads, a teardrop bore, a dial scale](docs/images/gallery-features.png)
+
+<details><summary>The code for each feature</summary>
+
+<!-- gallery:features -->
+| Block | The code that drew it |
+|---|---|
+| `screw_hole counterbore` | `half(cube([20, 20, 12], center=True).translate([0, 0, 6]) - screw_hole('M4', 12, head='counterbore').translate([0, 0, 12]))` |
+| `screw_hole countersink` | `half(cube([20, 20, 8], center=True).translate([0, 0, 4]) - screw_hole('M4', 8, head='countersink').translate([0, 0, 8]))` |
+| `nut_trap` | `half(cube([20, 20, 10], center=True).translate([0, 0, 5]) - screw_hole('M3', 10, head='none').translate([0, 0, 10]) - nut_trap('M3').mirror([0, 0, 1]))` |
+| `hole_pattern` | `cube([40, 40, 3]) - hole_pattern('fan_30').at(20, 20).holes(depth=3, z=3) - cylinder(d=29, h=10).translate([20, 20, -1])` |
+| `port_cutout` | `cube([40, 3, 16]) - port_cutout('usb_c', wall=3).translate([12, 0, 8]) - port_cutout('micro_hdmi', wall=3).translate([29, 0, 8])` |
+| `vent_slots` | `cube([40, 30, 3]) - vent_slots(7, length=28, pitch=3.5, depth=3).translate([6, 4, 3])` |
+| `recess(dome=)` | `cylinder(d=44, h=8) - recess(32, depth=4, dome=2.5).translate([0, 0, 8])` |
+| `label` | `cube([46, 18, 3]) + label('makerlib', size=6, height=1).translate([23, 9, 3])` |
+| `magnet_pocket` | `half(cube([20, 20, 6], center=True).translate([0, 0, 3]) - magnet_pocket('10x2').translate([0, 0, 6]) - magnet_pocket('10x2', from_below=True))` |
+| `Thread` | `[(Thread(16, 2.5, 12).rod(), BLUE, 1), (half(cylinder(d=26, h=10) - Thread(16, 2.5, 10).bore()).translate([24, 0, 0]), ORANGE, 1)]` |
+| `bore(teardrop=True)` | `cube([30, 12, 24]) - bore(14, 12, axis='y', teardrop=True).translate([15, 0, 11])` |
+| `arc_scale` | `cylinder(d=60, h=3) + arc_scale(24, 0, 180, step=30, size=3.5, style='raised').translate([0, 0, 3])` |
+<!-- /gallery:features -->
+</details>
+
+![Joints and mechanisms: SnapPeg, TongueGroove with its gasket, SnapPivot, round clip, slide rail, panel groove, mate, a hinge knuckle and pin, a lip joint, a pole socket, a U-clip, a ring slot](docs/images/gallery-joints.png)
+
+<details><summary>The code for each joint</summary>
+
+<!-- gallery:joints -->
+| Block | The code that drew it |
+|---|---|
+| `SnapPeg` | `[(SnapPeg(d=5, h=9).peg(), BLUE, 1), (half(cube([14, 14, 12], center=True).translate([0, 0, 6]) - SnapPeg(d=5, h=9).socket()).translate([18, 0, 0]), ORANGE, 1)]` |
+| `TongueGroove` | `[(half(shell([40, 30, 10], wall=4, floor=2, r=5).translate([-20, -15, 0]) - TongueGroove().groove([36, 26], 3).translate([0, 0, 10])), BLUE, 1), (half(TongueGroove().gasket([36, 26], 3)).translate([0, 0, 12]), GREEN, 1), (half(rounded_box([40, 30, 3], r=5).translate([-20, -15, 0]) + TongueGroove().tongue([36, 26], 3).translate([0, 0, 3])).mirror([0, 0, 1]).translate([0, 0, 22]), ORANGE, 1)]` |
+| `SnapPivot` | `[(cube([14, 14, 3]).translate([-7, -7, -3]) + SnapPivot(d=6, length=3, snap=0.4).peg(), BLUE, 1), ((cube([16, 14, 8]).translate([-8, -7, 0]) - SnapPivot(d=6, length=3, snap=0.4).socket(slot='-y', slot_len=8)).mirror([0, 0, 1]).translate([20, 0, 8]), ORANGE, 1)]` |
+| `round_clip` | `round_clip(20, wall=2.5, length=12, opening=14)` |
+| `slide_rail` | `slide_rail(50, 6, lip=10, screws=2)` |
+| `PanelGroove` | `[(cube([50, 36, 8]) - PanelGroove((44, 30), panel_t=1.5, depth=5).cutter().translate([3, 3, 3]), BLUE, 1), (cube([44, 1.5, 20]).translate([3, 3.2, 3.5]), ORANGE, 1)]` |
+| `mate` | `[(linear_extrude(16)(mate(flatted_circle(12, 9))[0]), BLUE, 1), (linear_extrude(8)(square(26, center=True) - mate(flatted_circle(12, 9))[1]).translate([24, 0, 0]), ORANGE, 1)]` |
+| `lug_profile + hinge_pin` | `[(prism(lug_profile((8, 0), 5), 24, 'x') - pin_hole(4, 24, fit='slide').rotate([0, 90, 0]).translate([0, 8, 0]) + cube([24, 3, 26]).translate([0, -3, -13]), BLUE, 1), (hinge_pin(4, 34).translate([-5, 8, 0]), ORANGE, 1)]` |
+| `LipJoint` | `[(half(shell([40, 30, 14], wall=2.5, floor=2, r=4) - LipJoint(rounded_rect([40, 30], 4)).recess(14)), BLUE, 1), (half(LipJoint(rounded_rect([40, 30], 4)).ring(0) + linear_extrude(2)(rounded_rect([40, 30], 4)).translate([0, 0, 4]) - linear_extrude(5)(offset(delta=-2.5)(rounded_rect([40, 30], 4)))).translate([0, 0, 18]), ORANGE, 1)]` |
+| `pole_bore` | `half(cylinder(d=30, h=30) - pole_bore(22, 24, end='flat', lead=1).translate([0, 0, 6]))` |
+| `u_clip` | `u_clip(length=30, outer_w=20, gap=14, h=18)` |
+| `ring_slot` | `tube(40, 32, 30) - ring_slot(16, 20, -60, 60, 6).translate([0, 0, 15])` |
+<!-- /gallery:joints -->
+</details>
+
+## Putting blocks together
+
+A part is usually a few **solids added together**, minus a few **cutters**. The bracket at the top
+is four blocks:
+
+1. `rounded_rect`, extruded: the plate.
+2. `prism`: a 2D profile (a square with a circle on top) laid along y, so the ridge is drawn the
+   way you'd sketch it, from the side.
+3. `screw_hole(..., head="countersink")`, twice: each a cutter shaped like the screw, from the
+   table of screw sizes (`screw("M3")`: the shank's clearance, the head's diameter).
+4. `bore(..., teardrop=True)`: the rod's hole. Lying down, a round hole's roof would sag when
+   printed; a teardrop's 45° point roofs itself.
+
+Some habits that make recipes easy to change:
+
+- **Model as it prints.** Put the part on z = 0 the way it sits on the bed, and draw long parts
+  lying down (`prism`), so what you see is what prints, and overhangs are visible.
+- **Derive, don't repeat.** The ridge's width is `rod_d + clearance(rod_fit) + 2 * wall`, not a
+  second number to keep in step. Change the rod and everything that depends on it follows.
+- **Name the cutters.** `holes(p)` returns every cutter in one place, so you can draw them on
+  their own (the red pieces in the picture) to see what you're removing.
+- **Write a rule for every failure you can think of.** The bracket has six: corners rounder than
+  the plate, screws in the ridge or off the plate, a plate too thin for the countersink, a hole
+  into the plate, and a teardrop whose point breaks through the ridge's top. The last was found
+  while drawing this README: a 20 mm rod in a 4 mm wall did exactly that.
+
+## Working backward from an STL or 3MF
+
+Most designs you download are only a mesh: thousands of triangles, with no dimensions, no
+features and no record of what the designer meant. To change one (a bigger rod, another screw, a
+phone that's 2 mm wider), you need it as a recipe again. The method is five steps, and
+[`examples/reverse/`](examples/reverse) walks through all of them on a real file:
+
+1. **Look**: its size, volume, and whether it's one watertight solid.
+2. **Slice**: how its cross-section changes with height, and what each slice's outlines are.
+3. **Name the intent**: which blocks, with which numbers, make those outlines.
+4. **Rebuild**: write the recipe.
+5. **Prove it by subtraction**: line the rebuild up with the original, subtract each from the
+   other, and read where any difference is. Fix that, and measure again.
+
+The example's download is `examples/reverse/download/mystery.stl` (and the same part as
+`mystery.3mf`). It's a stand-in: a script made it so this public repository can include it, and
+the walkthrough uses only the mesh. With a real download, use the designer's file and respect its
+licence (see [Recreating isn't relicensing](#recreating-isnt-relicensing)).
+
+![The downloaded part: a plate with two screw holes and a ridge with a hole through it](docs/images/reverse-download.png)
+
+```bash
+cd examples/reverse
+python analyze.py download/mystery.3mf                       # 1 and 2: summary and height profile
+python analyze.py download/mystery.3mf --z 2.5 4.6 --y 16    # 2: the outlines on those planes
+python compare.py download/mystery.stl params/pass1.yaml     # 5: the first rebuild
+python compare.py download/mystery.stl params/pass2.yaml     # 5: after the fix
+```
+
+These need makerlib's `mesh` extra (trimesh, manifold3d) and OpenSCAD. STL and 3MF both work:
+a 3MF is a zip holding an XML list of vertices and triangles, which `mesh_io.py` reads with the
+standard library (slicer projects add plates and settings beside it; the mesh is all you need).
+
+### 1. Look
+
+```
+size 64.0 x 32.0 x 30.625 mm, from [-32.0, 0.0, 0.0]; volume 19955.3 mm3; 4684 triangles; watertight; 1 body
+```
+
+One watertight body, 64 × 32 mm on the bed and 30.6 mm tall. Round numbers like 64 and 32 are
+usually the designer's own numbers; odd ones (30.625) are usually *derived* from others, and
+worth explaining later.
+
+### 2. Slice
+
+The height profile is the area of a horizontal slice at every height. Where it holds steady, the
+walls go straight up; where it changes smoothly, something slopes (a chamfer, a cone, a dome, a
+hole lying down); where it jumps, one feature ends and another begins.
+
+![The part seen from the front beside its height profile: steady for the plate, changing for the countersinks, a step where the plate ends at z = 5, steady for the ridge, changing through the rod's hole and the round top](docs/images/reverse-profile.png)
+
+```
+height profile (cross-section area, mm2):
+  z   0.13 to   3.43  steady      1975.5 ->   1975.5     the plate, with round holes
+  z   3.43 to   4.96  changing    1975.5 ->   1920.1     the holes widen: countersinks
+  z   4.96 to   5.08  step        1920.1 ->    744.0     the plate ends at z = 5
+  z   5.08 to  10.80  steady       744.0 ->    744.0     the ridge alone: 744 / 32 = 23.25 wide
+  z  10.80 to  18.68  changing     744.0 ->    224.4     the rod's hole opens
+  z  18.68 to  19.70  steady       224.4 ->    224.5     its widest
+  z  19.70 to  30.50  changing     224.5 ->    109.0     the hole closes, the top rounds over
+```
+
+Then slice where the profile says something happens, and name each outline. `analyze.py` fits a
+circle to every outline and recognises rectangles, rounded rectangles (their corner radius
+comes from the area: a rounded rectangle is `w·h − (4 − π)·r²`) and teardrops:
+
+![Three slices drawn to scale: at z = 2.5 a 64 x 32 rounded rectangle with corners r 7 and two 4.4 mm holes 48 apart; at z = 4.6 the holes are 6.68 mm; at y = 16, the ridge with a teardrop hole whose fitted circle is centred at 19.00 while its bounding box's middle is 20.68](docs/images/reverse-slices.png)
+
+```
+z = 2.5:
+  outline rounded rectangle area  2005.90  size [64.0, 32.0], corner_r 7.0
+  hole    circle            area    15.20  size [4.4, 4.4], d 4.4, centre [-24.0, 16.0]
+  hole    circle            area    15.20  size [4.4, 4.4], d 4.4, centre [24.0, 16.0]
+
+z = 4.6:
+  outline rounded rectangle area  2005.90  size [64.0, 32.0], corner_r 7.0
+  hole    circle            area    35.09  size [6.685, 6.685], d 6.685, centre [-24.0, 16.0]
+  hole    circle            area    35.09  size [6.685, 6.685], d 6.685, centre [24.0, 16.0]
+
+y = 16:
+  outline polygon           area    27.81  size [5.8, 5.0], corners 7
+  outline polygon           area    27.81  size [5.8, 5.0], corners 7
+  outline other             area   753.34  size [43.6, 30.625]
+  hole    teardrop          area   221.52  size [16.25, 19.616], d 16.248, centre [0.0, 19.0], point_above_centre 11.49
+```
+
+At y = 16 the slice runs through both screw holes, so the plate's two ends come out as separate
+small outlines, cut at an angle by the countersinks. The teardrop is the interesting one: its
+round part is Ø16.25, centred 19.0 up, and its point reaches 11.49 above that centre, which is
+the radius × √2: a 45° point.
+
+### 3. Name the intent
+
+Now translate measurements into the designer's decisions, and into makerlib blocks:
+
+| Measured | What the designer meant | makerlib |
+| --- | --- | --- |
+| 64 × 32, corners r 7, 5 thick | a plate | `rounded_rect` extruded: `plate_w 64, plate_d 32, corner_r 7, plate_t 5` |
+| Ø4.4 holes 48 apart, widening to Ø7.5 at the top at 45° | M4 flat-head screws: 4.4 is M4's clearance hole, 7.5 its countersink | `screw_hole("M4", head="countersink")`, `screw_dx 24` |
+| a 23.25-wide ridge with a round top, 32 long | a post round the rod, drawn from the side | `prism` of a square and a circle |
+| a Ø16.25 hole with a 45° point on top | a 16 mm rod with a 0.25 mm slide fit; the point is so it prints without support | `bore(16, teardrop=True)`, `rod_fit "slide"` |
+| the ridge 23.25 = 16.25 + 2 × 3.5 | a 3.5 mm wall round the hole | `wall 3.5` |
+| 30.625 tall = 19 + 23.25 / 2 | the derived number: the rod's centre at 19 plus the ridge's radius | `rod_z 19` |
+
+That's the rod bracket recipe from [your first design](#your-first-design), with these numbers.
+When the part you're rebuilding needs a block makerlib doesn't have, write it in the recipe first;
+if a second design needs it too, it belongs in the library.
+
+### 4 and 5. Rebuild, and prove it
+
+`compare.py` builds the recipe with a parameter file, lines the result up with the original (the
+centre of the bounding box, and the bottom), and subtracts each from the other, band by band up
+the part.
+
+The first pass took the rod's height from the middle of the hole's bounding box: 20.68. That's
+the usual shortcut, and here it's wrong:
+
+![Pass 1: 14.19 % different. The rebuild's ridge is taller and its hole higher: blue (only in the rebuild) on top of the ridge and inside the hole, orange (only in the original) along the hole's lower edge](docs/images/reverse-pass1.png)
+
+```
+original 19955.3 mm3: only in the original 791.3, only in the rebuild 2039.8 (14.19% different)
+
+   height        only original   only rebuild
+    0.0-2.0            0.1             0.0
+    2.0-4.0            0.2             0.0
+    4.0-6.0            0.3             0.0
+    6.0-8.0            0.0             0.0
+    8.0-10.0           0.0             0.0
+   10.0-12.0           0.0           200.6    ####################
+   12.0-14.0           0.0           402.4    ########################################
+   14.0-16.0           0.0           165.3    ################
+   16.0-18.0           0.0            81.9    ########
+   18.0-20.0           0.1            24.1    ##
+   20.0-22.0          31.2            21.8    #####
+   22.0-24.0          92.3            60.9    ###############
+   24.0-26.0         174.7           107.3    ############################
+   26.0-28.0         214.7           170.6    ######################################
+   28.0-30.0         215.0           289.5    ########################################
+   30.0-30.6          62.7           482.4    ########################################
+```
+
+The plate matches (under 1 mm³). Everything wrong is in the ridge, from the bottom of the hole
+up: the hole and the ridge's top both sit too high. The slice explains it. The hole is a teardrop,
+so its bounding box includes the point, and the middle of the box is above the centre of the
+round part. The circle fitted to the round part says 19.00. Second pass, with `rod_z: 19`:
+
+![Pass 2: 0.03 % different: no difference left except facet slivers too thin to show](docs/images/reverse-pass2.png)
+
+```
+original 19955.3 mm3: only in the original 4.0, only in the rebuild 2.6 (0.03% different)
+```
+
+What's left (6.6 mm³ in a 20,000 mm³ part) is the original's finer facets: its curves have more
+straight segments than the rebuild's. The rebuild is the same part, and now it's a recipe: a
+20 mm rod, M5 screws or a longer plate are one flag each.
+
+**What makes this work:**
+- **Measure; don't eyeball.** Fit circles, compute corner radii from areas, divide areas by lengths.
+- **Prefer the designer's numbers.** 4.4 and 7.5 aren't arbitrary: they're M4's. A rebuild in
+  the designer's terms is one you can change.
+- **Let the comparison find what's wrong.** Measure the difference, see where it is (here, by
+  height), fix that, and measure again. Arguing about whether it looks right doesn't converge.
+- **Expect a residue.** Different facet counts leave a fraction of a percent. A difference that
+  forms a shape (a ring, a band, a step) is a real one.
+
+This is the method behind the designs in [Designs built on it](#designs-built-on-it), several of
+which started from nothing but a downloaded 3MF, rebuilt with Claude. The makerlib series on
+3ntropy.io tells those stories, with their comparisons.
+
+### Recreating isn't relicensing
+
+Rebuilding a design as code doesn't make it yours. A rebuild of someone's model is still their
+design, under their licence: many downloads (MakerWorld's Standard Digital File License, for
+one) are for personal use only. Keep rebuilds of other people's work private unless the licence
+allows more, credit the designer, and never commit their original files. The example here is
+public because its "download" was made for it.
+
+## Using makerlib in your designs, and releasing it
+
+**In a design**, pin a release in its `pyproject.toml`:
+
 ```toml
-# pyproject.toml of a design
 [project]
 dependencies = [
     "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.19.0",
 ]
 ```
-or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.19.0"`. To work on
-makerlib and a design together, install your checkout over it in the design's environment:
-`pip install -e /path/to/makerlib` (and go back to the tag when the change is released).
 
-Every recipe gets one flag per parameter, `--schema`, `--stl` / `--3mf` / `--check`,
-`--params FILE` (values shared between mating parts), `--fit-profile FILE`, `--part NAME`, and writes
-`scad/<name>.scad`, `stl/<name>.stl` and `stl/<name>.build.json` under the project folder (the nearest
-folder with a `pyproject.toml`). `--all` builds every variant in the project's `params/` folder, each
-named after its file (`params/display_2.yaml` -> `stl/display_2.stl`).
+or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.19.0"`. Pinning
+a tag means a design always rebuilds the same STL, and its build record names the version. To
+move a design to a new release, change the tag, reinstall, rebuild, and look at what changed:
+the geometry hash in each build record says whether the part's shape did.
 
-OpenSCAD writes an STL's triangles in a different order on every run, so the file's hash changes even
-when the shape does not. The build record also holds `stl_geometry_sha256`, which ignores the order,
-and a rebuild keeps the existing STL when the shape is unchanged, so git only shows real changes.
+**To work on makerlib and a design together**, install your checkout over the release in the
+design's environment, `pip install -e /path/to/makerlib`, and go back to a tag once the change
+is released.
+
+**To release a new version** (maintainers):
+
+```bash
+# in a makerlib checkout, on main, with the change and its tests committed
+#   1. the version, in two places: pyproject.toml (version) and src/makerlib/__init__.py (__version__)
+#   2. README.md: the install lines, and the module table for anything new
+make lint && make test
+git commit -am "makerlib 0.20.0: what's new"
+git tag -a v0.20.0 -m "makerlib 0.20.0: what's new"
+git push origin main v0.20.0
+```
+
+Forgejo's CI lints and tests every push (`.forgejo/workflows/`), and the GitHub mirror follows
+within minutes. Then move each design to the new tag. With many designs in one repository, script it: change
+the tag in every `pyproject.toml`, reinstall each design's environment, rebuild and run its tests.
 
 ## Modules
 
@@ -81,6 +526,7 @@ and a rebuild keeps the existing STL when the shape is unchanged, so git only sh
 - Screw, magnet, recess and label tools: entry surface at z = 0, pointing down (a raised label stands up from it); `from_below=True` (or `.mirror([0,0,1])`) for ones from underneath.
 - Every table value says where it came from: `yours` (measured from printed designs) or `std` (datasheet, not yet printed).
 
+
 ## Fit profiles
 Clearances depend on the printer, nozzle and material. Put calibrated values in a file and pass
 `--fit-profile h2c-pla.yaml` (or set `MAKERLIB_FIT_PROFILE`):
@@ -110,11 +556,17 @@ The library grew out of these; each one added the pieces in brackets.
 - A wall mount a trekking pole's own clip snaps into (`pole_bore`, `tube_window`, `head_fits`).
 - A screw-together AirTag case (`Thread`, `chamfered_cylinder(ridges=)`, `rounded_cylinder`, `AIRTAGS`).
 
+
 ## Development
+```bash
+poetry install                       # or: python3 -m venv .venv && .venv/bin/pip install -e ".[mesh]" pytest ruff pillow
+make lint                            # ruff on src and tests
+make test                            # building-block sizes and volumes, joints that fit at their clearance
+                                     # and collide without it, threads that mesh, the recipe CLI, the examples
+poetry run python docs/make_images.py   # redraw the README's images and its gallery code
 ```
-poetry install
-poetry run pytest          # building-block sizes and volumes, joints that fit at their clearance
-                           # and collide without it, threads that mesh, the recipe CLI
-poetry run ruff check src tests
-```
-Needs `openscad` on the PATH for the rendering tests (they skip without it).
+
+The rendering tests need `openscad` on the PATH (they skip without it); `docs/make_images.py`
+also needs `xvfb-run` on a headless Linux machine. Add a block with its tests, a row in the
+[module reference](#modules), and a gallery tile in `docs/make_images.py` if it's something
+people would look for.

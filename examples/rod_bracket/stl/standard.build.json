@@ -1,0 +1,92 @@
+{
+ "recipe": "bracket.py",
+ "recipe_sha256": "a657b7b0a37cc16fca227adb8ddacc46dd8abc5d525a0ca9d887e21959057091",
+ "title": "Rod bracket",
+ "recipe_version": "1.0.0",
+ "library": "makerlib 0.19.0",
+ "built": "2026-12-02T11:50:12",
+ "params_file": "params/standard.yaml",
+ "params": {
+  "plate_w": 50.0,
+  "plate_d": 26.0,
+  "plate_t": 4.0,
+  "corner_r": 5.0,
+  "screw": "M3",
+  "screw_dx": 18.0,
+  "rod_d": 12.0,
+  "rod_fit": "slide",
+  "wall": 3.0,
+  "rod_z": 14.0,
+  "fn": 96
+ },
+ "changed": {},
+ "fit_profile": {
+  "path": null,
+  "overrides": {}
+ },
+ "clearances": {
+  "press": 0.1,
+  "snug": 0.2,
+  "slide": 0.25,
+  "thread": 0.3,
+  "groove": 0.4,
+  "free": 0.5,
+  "loose": 0.75
+ },
+ "interfaces": [
+  {
+   "id": "rod",
+   "type": "bore",
+   "d_mm": 12.0,
+   "fit": "slide",
+   "axis": "y",
+   "centre_mm": [
+    0,
+    13.0,
+    14.0
+   ]
+  },
+  {
+   "id": "wall",
+   "type": "screws",
+   "screw": "M3",
+   "head": "countersink",
+   "points_mm": [
+    [
+     -18.0,
+     13.0
+    ],
+    [
+     18.0,
+     13.0
+    ]
+   ]
+  }
+ ],
+ "license": null,
+ "lineage": [],
+ "outputs": [
+  {
+   "part": "bracket",
+   "scad": "scad/standard.scad",
+   "fn": 96,
+   "stl": "stl/standard.stl",
+   "stl_sha256": "85e1378438ba98a52fd86cd33bc39fc38887788168702bb92c0e3063aa5473af",
+   "stl_geometry_sha256": "162f59781dbe69e3563dc953d6693658b5d6299d9b89a7085c555be973109559",
+   "bbox_mm": [
+    50.0,
+    26.0,
+    23.125
+   ],
+   "bbox_min_mm": [
+    -25.0,
+    0.0,
+    0.0
+   ],
+   "volume_mm3": 9900.35,
+   "triangles": 3116,
+   "watertight": true,
+   "bodies": 1
+  }
+ ]
+}
