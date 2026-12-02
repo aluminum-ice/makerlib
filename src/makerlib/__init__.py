@@ -26,7 +26,7 @@ Modules
   interfaces  check_mate: do two parts' interface records agree?
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance
 """
-__version__ = "0.19.0"
+__version__ = "0.19.1"
 
 from .fit import EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadium, shell, slab,
