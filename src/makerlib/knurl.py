@@ -1,0 +1,283 @@
+"""
+Knurled grips: a cylinder with V grooves cut round it, straight or helical, one hand or both (a
+diamond knurl), made as one exact polyhedron (no CSG of dozens of twisted grooves, which
+OpenSCAD takes minutes over).
+
+    grip = knurl(46, 20, count=32, depth=1.5, angle=45, v_angle=47, bottom=1.5)
+    knurl_aligned(32, 6)        # False: a 6-start cap's knurl meets the base's at 2 of its 6 stops
+
+knurl() stands on z = 0 and runs to h, about the z axis; d is its outside (the lands, or the
+ridges). Each groove is a V `depth` deep with `v_angle` between its sides, measured square to
+the groove. Its surface is r(theta, z) = d/2 - the deepest groove at that point, with vertices on
+every corner of that surface (the groove's root and edges and the creases where two grooves
+cross), so it is exact but for the chords round the circle.
+
+A pattern of `count` grooves repeats every 360 / count degrees. A cap that screws onto a
+starts-start thread comes to rest at starts angles 360 / starts apart (Thread.rest_angles), so
+its knurl lines up with the base's at every one of them only when count is a multiple of starts:
+knurl_aligned says whether it does, knurl_offsets by how much each stop misses.
+"""
+from __future__ import annotations
+
+import bisect
+import math
+
+from solid2 import polyhedron
+
+KNURL_KINDS = ("diamond", "left", "right", "straight")
+_EPS = 1e-9
+
+
+def knurl_aligned(count: int, starts: int) -> bool:
+    """True when a knurl of `count` grooves (per hand) lines up the same way at every one of a
+    `starts`-start thread's rest angles: when count is a multiple of starts.
+
+        knurl_aligned(32, 6)    # False (60 degrees is 5 1/3 knurl pitches); 36 or 48 would be True
+    """
+    if count < 1 or starts < 1:
+        raise ValueError("count and starts must be >= 1")
+    return count % starts == 0
+
+
+def knurl_offsets(count: int, angles) -> list[float]:
+    """For each of `angles` (degrees: a cap's rest angles), how far the knurl pattern is from
+    meeting the base's pattern as it does at the first angle: degrees from -180/count to
+    180/count, 0 where it lines up. Give the cap's knurl phase = base phase - angles[0] (and the
+    same pattern_z), and it lines up at angles[0] and wherever the offset is 0.
+
+        knurl_offsets(32, Thread(...).rest_angles(z))   # [0, 3.75, -3.75, 0, 3.75, -3.75] for 6 starts
+    """
+    angles = list(angles)
+    if not angles:
+        return []
+    p = 360.0 / count
+    out = []
+    for a in angles:
+        x = math.fmod(a - angles[0], p)
+        x = x + p if x < -p / 2 else x - p if x >= p / 2 else x
+        out.append(0.0 if abs(x) < 1e-9 else round(x, 9))
+    return out
+
+
+def knurl_lead(d: float, angle: float) -> float:
+    """The lead (mm per turn) of grooves `angle` degrees from the axis at diameter d."""
+    if not 0 < angle < 90:
+        raise ValueError("a helical knurl's angle is between 0 and 90 degrees from the axis")
+    return math.pi * d / math.tan(math.radians(angle))
+
+
+def _split(poly, f, snap=None):
+    """Cut a convex polygon of (theta, z) points along f = 0: (part with f <= 0, part with f >= 0).
+    snap: the z every new point gets (for a cut along a constant z)."""
+    vals = [f(p) for p in poly]
+    vals = [0.0 if abs(v) < _EPS else v for v in vals]
+    if max(vals) <= 0:
+        return poly, []
+    if min(vals) >= 0:
+        return [], poly
+    neg, pos = [], []
+    n = len(poly)
+    for k in range(n):
+        p, q, fp, fq = poly[k], poly[(k + 1) % n], vals[k], vals[(k + 1) % n]
+        if fp <= 0:
+            neg.append(p)
+        if fp >= 0:
+            pos.append(p)
+        if (fp < 0 < fq) or (fq < 0 < fp):
+            t = fp / (fp - fq)
+            x = (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]) if snap is None else snap)
+            neg.append(x)
+            pos.append(x)
+    return neg, pos
+
+
+def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float | None = None,
+          depth: float = 1.0, kind: str = "diamond", v_angle: float = 90.0, phase: float = 0.0,
+          bottom: float = 0.0, top: float = 0.0, pattern_z: float = 0.0, step: float = 4.0):
+    """A knurled cylinder, z = 0 to h about the z axis, as one polyhedron.
+
+    d        outside diameter (mm): the lands between the grooves, or the ridges where they meet
+    h        height (mm)
+    count    grooves round the circle, per hand (a diamond knurl has count of each hand)
+    angle    the grooves' angle from the axis at the outside diameter (degrees), or
+    lead     their lead instead (mm per turn); kind="straight" uses neither
+    depth    how deep each V groove is (mm, radial)
+    kind     "diamond" (both hands), "right" (one hand, rising anticlockwise seen from above, like
+             a right-hand thread), "left", or "straight" (grooves along the axis)
+    v_angle  the angle between a groove's sides, square to the groove (degrees). Wide grooves
+             meet in sharp ridges; narrow ones leave flat lands (the twist container's 32 x 1.5
+             deep knurl has about 47 degrees, lands 2/3 of the pitch).
+    phase    turns the pattern about z (degrees, anticlockwise)
+    bottom, top   45 degree chamfers on the bed and top edges (mm), as chamfered_cylinder: the
+             chamfer's cone trims the knurl where it is deeper than the groove
+    pattern_z  the height within the pattern at z = 0: a knurl stacked on another one ending at
+             height H takes pattern_z=H (and the same phase) and the pattern carries on across
+             the seam
+    step     the largest angle (degrees) between neighbouring points round a land or flank
+
+    Prints upright without support while the grooves' sides overhang no more than 45 degrees:
+    cos(v_angle/2) * sin(angle) <= 0.71, true of any knurl at up to 45 degrees.
+
+        grip = knurl(30, 12, count=24, depth=1.0, bottom=0.8, top=0.8)
+    """
+    if kind not in KNURL_KINDS:
+        raise ValueError(f"kind must be one of {KNURL_KINDS}")
+    if not isinstance(count, int) or count < 3:
+        raise ValueError("count must be a whole number >= 3")
+    R = d / 2
+    if h <= 0 or d <= 0:
+        raise ValueError("a knurl needs d > 0 and h > 0")
+    if not 0 < depth < R / 2:
+        raise ValueError(f"depth must be more than 0 and under a quarter of d ({R / 2:g})")
+    if not 10 <= v_angle <= 150:
+        raise ValueError("v_angle must be 10 to 150 degrees")
+    if bottom < 0 or top < 0 or bottom + top > h + 1e-9 or max(bottom, top) >= R - depth:
+        raise ValueError("the chamfers must be >= 0, fit the height, and be smaller than the groove's root radius")
+    if kind == "straight":
+        kappa = 0.0
+    else:
+        if lead is None:
+            lead = knurl_lead(d, angle)
+        if lead <= 0:
+            raise ValueError("lead must be > 0")
+        kappa = 2 * math.pi / lead
+    sigma = -1.0 if kind == "left" else 1.0
+
+    psi = math.atan(kappa * R)                                  # the grooves' angle from the axis at d
+    hw = depth * math.tan(math.radians(v_angle / 2)) / math.cos(psi) / R   # half a groove's width, radians round
+    p = 2 * math.pi / count
+    ph = math.radians(phase)
+    st = math.radians(step)
+    # the corners of g(u), the depth of the groove nearest u, over one pitch from a groove's centre
+    if hw < p / 2 - 1e-9:
+        nf, nl = max(1, math.ceil(hw / st)), max(1, math.ceil((p - 2 * hw) / st))
+        base = ([hw * k / nf for k in range(nf)] + [hw + (p - 2 * hw) * k / nl for k in range(nl)]
+                + [p - hw + hw * k / nf for k in range(nf)])
+    else:
+        nf = max(1, math.ceil(p / 2 / st))
+        base = [p / 2 * k / nf for k in range(2 * nf)]
+    nb = len(base)
+
+    def lat(i):                                                 # lattice value i (either family)
+        q, r = divmod(i, nb)
+        return ph + q * p + base[r]
+
+    def cell(u):                                                # the lattice cell u is in
+        q, r = divmod(u - ph, p)
+        return int(q) * nb + max(0, bisect.bisect_right(base, r) - 1)
+
+    def g(u):
+        x = math.fmod(u - ph, p)
+        x = x + p if x < 0 else x
+        x = min(x, p - x)
+        return depth * max(0.0, 1 - x / hw)
+
+    zp = pattern_z
+    if kind == "diamond":
+        def F(t, z):
+            return R - max(g(t - kappa * (z + zp)), g(t + kappa * (z + zp)))
+    else:
+        def F(t, z):
+            return R - g(t - sigma * kappa * (z + zp))
+
+    def C(z):
+        if bottom and z < bottom:
+            return R - bottom + z
+        if top and z > h - top:
+            return R - top + (h - z)
+        return R
+
+    # the surface in (theta, z), as triangles anticlockwise
+    tris = []
+    ncol = count * nb
+    if kind == "diamond":
+        def tz(a, b):
+            return ((a + b) / 2, (b - a) / (2 * kappa) - zp)
+        for i in range(ncol):
+            a0, a1 = lat(i), lat(i + 1)
+            for j in range(cell(a0 + 2 * kappa * zp), cell(a1 + 2 * kappa * (h + zp)) + 1):
+                b0, b1 = lat(j), lat(j + 1)
+                q = [tz(a0, b0), tz(a1, b0), tz(a1, b1), tz(a0, b1)]
+                mid = F(*tz((a0 + a1) / 2, (b0 + b1) / 2))
+                r00, r10, r11, r01 = (F(*x) for x in q)
+                if abs((r00 + r11) / 2 - mid) <= abs((r10 + r01) / 2 - mid):
+                    tris += [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
+                else:
+                    tris += [[q[0], q[1], q[3]], [q[1], q[2], q[3]]]
+    else:
+        rows = sorted({0.0, h, *([bottom] if bottom else []), *([h - top] if top else [])})
+        zs = []
+        for z0, z1 in zip(rows, rows[1:]):
+            nz = max(1, math.ceil(kappa * (z1 - z0) / st))
+            zs += [z0 + (z1 - z0) * k / nz for k in range(nz)]
+        zs.append(h)
+
+        def tz(a, z):
+            return (a + sigma * kappa * (z + zp), z)
+        for i in range(ncol):
+            a0, a1 = lat(i), lat(i + 1)
+            for z0, z1 in zip(zs, zs[1:]):
+                q = [tz(a0, z0), tz(a1, z0), tz(a1, z1), tz(a0, z1)]
+                tris += [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
+
+    # trim to 0 <= z <= h, then cut along the chamfers' edges and where their cones meet the grooves
+    polys = []
+    for t in tris:
+        _, t = _split(t, lambda x: x[1], snap=0.0)
+        if len(t) < 3:
+            continue
+        t, _ = _split(t, lambda x: x[1] - h, snap=h)
+        if len(t) < 3:
+            continue
+        pieces = [t]
+        for zc in ([bottom] if bottom else []) + ([h - top] if top else []):
+            nxt = []
+            for pc in pieces:
+                lo, hi = _split(pc, lambda x, zc=zc: x[1] - zc, snap=zc)
+                nxt += [x for x in (lo, hi) if len(x) >= 3]
+            pieces = nxt
+        if bottom or top:
+            nxt = []
+            for pc in pieces:
+                lo, hi = _split(pc, lambda x: F(*x) - C(x[1]))
+                nxt += [x for x in (lo, hi) if len(x) >= 3]
+            pieces = nxt
+        polys += pieces
+
+    # one vertex per point; theta wraps round
+    turn = round(2 * math.pi * 1e7)
+    index, pts, faces = {}, [], []
+
+    def vid(t, z):
+        key = (round(math.fmod(t, 2 * math.pi) * 1e7) % turn, round(z * 1e7))
+        k = index.get(key)
+        if k is None:
+            k = index[key] = len(pts)
+            r = min(F(t, z), C(z))
+            pts.append((r * math.cos(t), r * math.sin(t), z))
+        return k
+
+    rim = {0.0: {}, h: {}}
+    for pc in polys:
+        ids = []
+        for t, z in pc:
+            z = 0.0 if abs(z) < 1e-7 else h if abs(z - h) < 1e-7 else z
+            k = vid(t, z)
+            if not ids or ids[-1] != k:
+                ids.append(k)
+            if z in rim:
+                rim[z][k] = math.fmod(t, 2 * math.pi) % (2 * math.pi)
+        if len(ids) > 1 and ids[0] == ids[-1]:
+            ids.pop()
+        for k in range(1, len(ids) - 1):                        # clockwise seen from outside
+            tri = [ids[0], ids[k + 1], ids[k]]
+            if len(set(tri)) == 3:
+                faces.append(tri)
+    lo, hi = len(pts), len(pts) + 1
+    pts += [(0.0, 0.0, 0.0), (0.0, 0.0, float(h))]
+    for z, c, flip in ((0.0, lo, False), (h, hi, True)):
+        ring = sorted(rim[z], key=rim[z].get)
+        for k in range(len(ring)):
+            a, b = ring[k], ring[(k + 1) % len(ring)]
+            faces.append([c, b, a] if flip else [c, a, b])
+    return polyhedron(points=pts, faces=faces)
