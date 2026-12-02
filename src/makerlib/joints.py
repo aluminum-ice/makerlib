@@ -4,7 +4,8 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
 
   PanelGroove     a rectangular groove ring in a base; panels stand in it   (your inky / Pi Zero cases)
   WallScrews      screws through the side wall(s) into a panel or an inner shell   (inky, pwnagotchi)
-  LipJoint        stepped lip between the two halves of a box   (battery_box)
+  LipJoint        stepped lip between the two halves of a box   (battery_box); optionally a snap
+                  bead, a vertical gap, and stretches where the lip changes side   (Shutter Box)
   TongueGroove    a tongue on one half's rim in a groove round the other's, with an optional
                   printed gasket: a dust and splash proof seal   (rugged_box)
   mate            a part and the hole it goes into, from one 2D outline   (phomemo rod and walls)
@@ -15,7 +16,7 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
 """
 from __future__ import annotations
 from dataclasses import dataclass, field
-from solid2 import cube, translate, rotate, offset, linear_extrude, union, cylinder, polygon
+from solid2 import cube, translate, rotate, offset, linear_extrude, union, cylinder, polygon, hull, mirror
 
 from .fit import EPS, OVERSHOOT, clearance, slot
 from .screws import screw_hole, shank_d
@@ -118,33 +119,193 @@ class WallScrews:
 class LipJoint:
     """Stepped lip between a box's lower and upper halves (battery_box: lip 4, 0.95 / 0.75).
     The upper half carries a ring of thickness ring_t that slips over a recess in the lower half;
-    the recess is ring_t + clearance/2 deep, so the total clearance across the joint is `fit`."""
+    the recess is ring_t + clearance/2 deep, so the total clearance across the joint is `fit`.
+
+    Options (all off by default, which makes exactly the plain joint):
+
+      gap        a vertical gap (mm): the ring is gap longer than the recess is deep, so the
+                 halves meet only at the step outside and the lower half's lip stops gap short
+                 of the upper half. Closed, the upper half's rim plane (z0) is z_top + gap.
+      bead       a snap bead (mm high, radially) round the ring's inner face, 45 degree flanks
+                 and a flat bead_flat tall, at the middle of the lip; recess() cuts the matching
+                 groove in the lower half's lip, with the fit's half clearance round it. The ring
+                 springs out by bead - clearance/2 as it passes: that bending strain,
+                 1.5 * t * (bead - clearance/2) / flex^2 with flex the length of wall that bends
+                 (default gap + lip_h / 2, the ring alone: pass the wall's free height for a box
+                 whose walls flex) is checked against max_strain (2 %, PLA). The bead needs a
+                 convex outline (rounded rectangle, stadium, circle); along a concave stretch it
+                 and its groove are left out.
+      swap       a 2D shape: inside it the halves trade sides, the lower half carrying the outer
+                 ring (standing up) and the upper half an inner lip (hanging down), as round a
+                 pencil case's track. Needs `wall`, the halves' wall thickness: the inner lip is
+                 wall - ring_t - clearance/2 thick. With a bead, the bead goes on whichever piece
+                 the upper half carries, so recess() only ever cuts and ring() only ever adds.
+
+        lj = LipJoint(rounded_rect([60, 40], 6), lip_h=4, ring_t=1.2, bead=0.5, bead_flat=1, flex=20)
+        lower = lower - lj.recess(z_top=20)
+        upper = upper + lj.ring(z0=12)                 # the upper half modelled rim up, as printed
+    """
     outline: object              # 2D outer outline of the box (solid2 2D object)
     lip_h: float = 4.0
     ring_t: float = 0.75
     fit: str | float = "groove"  # 0.40 total = 0.20 per side, your battery_box values
+    gap: float = 0.0
+    bead: float = 0.0
+    bead_flat: float = 1.4
+    swap: object = None
+    wall: float | None = None
+    flex: float | None = None
+    max_strain: float = 0.02
+
+    def __post_init__(self):
+        if self.gap < 0 or self.bead < 0:
+            raise ValueError("LipJoint needs gap >= 0 and bead >= 0")
+        c = clearance(self.fit)
+        if self.swap is not None:
+            if self.wall is None or self.wall - self.recess_t < 0.4:
+                raise ValueError("a swapped lip needs the halves' wall thickness: wall at least ring_t + "
+                                 "clearance/2 + 0.4, so the inner lip has some thickness")
+        if self.bead:
+            if self.bead <= c / 2:
+                raise ValueError(f"the bead ({self.bead}) must stand out more than half the clearance ({c / 2}), "
+                                 "or it doesn't snap")
+            if self.bead_flat < 0 or 2 * self.bead + self.bead_flat + c > self.lip_h:
+                raise ValueError("the bead (2 x bead + bead_flat + clearance) must fit in the lip's height")
+            if self.strain() > self.max_strain:
+                raise ValueError(f"the ring would bend {100 * self.strain():.1f} % passing the bead (over "
+                                 f"{100 * self.max_strain:.1f} %): a smaller bead, a thinner ring, or pass flex, "
+                                 "the height of wall that bends")
 
     @property
     def recess_t(self):
         return self.ring_t + clearance(self.fit) / 2
 
+    def _plain(self) -> bool:
+        return not self.bead and self.swap is None
+
+    def strain(self) -> float:
+        """The bead's bending strain as it passes the lip (0 with no bead)."""
+        if not self.bead:
+            return 0.0
+        t = self.ring_t if self.swap is None else max(self.ring_t, self.wall - self.recess_t)
+        flex = self.flex if self.flex is not None else self.gap + self.lip_h / 2
+        return 1.5 * t * (self.bead - clearance(self.fit) / 2) / flex ** 2
+
+    # -- helpers for the bead, the groove and the swap
+    def _offset(self, d: float):
+        return offset(delta=d)(self.outline) if d else self.outline
+
+    def _core(self, pts):
+        """{(p, z): p inside the outline offset by d(z)}, d piecewise linear through pts [(z, d)]:
+        hulls between slices (exact for a convex outline)."""
+        parts = []
+        for (za, da), (zb, db) in zip(pts, pts[1:]):
+            lo = translate([0, 0, za])(linear_extrude(EPS)(self._offset(da)))
+            hi = translate([0, 0, zb - EPS])(linear_extrude(EPS)(self._offset(db)))
+            parts.append(hull()(lo, hi))
+        return union()(*parts)
+
+    def _slab(self, d: float, z0: float, z1: float):
+        return translate([0, 0, z0])(linear_extrude(z1 - z0)(self._offset(d)))
+
+    def _bead_z(self, zc: float):
+        b, f = self.bead, self.bead_flat / 2
+        return zc - f - b, zc - f, zc + f, zc + f + b
+
+    def _bead(self, zc: float, outward: bool):
+        """The bead round a face, centred at zc: inward from the ring's face, or (outward=True)
+        outward from the inner lip's face."""
+        z1, z2, z3, z4 = self._bead_z(zc)
+        b = self.bead
+        if not outward:
+            f = -self.ring_t
+            return self._slab(f + EPS, z1, z4) - self._core([(z1, f), (z2, f - b), (z3, f - b), (z4, f)])
+        f = -self.recess_t
+        return self._core([(z1, f), (z2, f + b), (z3, f + b), (z4, f)]) - self._slab(f - EPS, z1 - 1, z4 + 1)
+
+    def _groove(self, zc: float, outward: bool):
+        """The bead's groove, with the clearance round it: flanks c further out, the floor c/2
+        deeper, c/2 longer at each end."""
+        c = clearance(self.fit)
+        z1, z2, z3, z4 = self._bead_z(zc)
+        g, h = self.bead + c / 2, c / 2
+        zs = (z1 - h, z2 - h, z3 + h, z4 + h)
+        if not outward:
+            f = -self.ring_t
+            core = self._core([(zs[0], f - h), (zs[1], f - g), (zs[2], f - g), (zs[3], f - h)])
+            return self._slab(f, zs[0], zs[3]) - core
+        f = -self.recess_t
+        core = self._core([(zs[0], f + h), (zs[1], f + g), (zs[2], f + g), (zs[3], f + h)])
+        return core - self._slab(-self.ring_t, zs[0] - 1, zs[3] + 1)
+
+    def _region(self, shape2d, z0: float, z1: float):
+        return translate([0, 0, z0])(linear_extrude(z1 - z0)(shape2d))
+
+    def _not(self, shape2d):
+        """Everything round the outline except shape2d."""
+        return offset(delta=OVERSHOOT + 1)(self.outline) - shape2d
+
     def recess(self, z_top: float):
-        """Cutter for the lower half: removes an outer band recess_t wide, lip_h deep, below z_top."""
+        """Cutter for the lower half: removes an outer band recess_t wide, lip_h deep, below z_top
+        (and, with the options: the bead's groove; inside `swap`, the inner band instead)."""
+        if self._plain():
+            band = offset(delta=OVERSHOOT)(self.outline) - offset(delta=-self.recess_t)(self.outline)
+            return translate([0, 0, z_top - self.lip_h])(linear_extrude(self.lip_h + OVERSHOOT)(band))
+        q = max(clearance(self.fit) / 4, 0.05)         # the halves' pieces stop short of each other where they swap
+        zs, zc = z_top - self.lip_h, z_top - self.lip_h / 2
         band = offset(delta=OVERSHOOT)(self.outline) - offset(delta=-self.recess_t)(self.outline)
-        return translate([0, 0, z_top - self.lip_h])(linear_extrude(self.lip_h + OVERSHOOT)(band))
+        if self.swap is not None:
+            s_in, s_out = offset(delta=q)(self.swap), offset(delta=-q)(self.swap)
+            inner = offset(delta=-self.ring_t)(self.outline) - offset(delta=-(self.wall + OVERSHOOT))(self.outline)
+            band = (band - s_out) + inner * s_in
+        cut = self._region(band, zs, z_top + OVERSHOOT)
+        if self.bead:
+            groove = self._groove(zc, outward=False)
+            if self.swap is None:
+                cut += groove
+            else:
+                top = z_top + OVERSHOOT
+                cut += groove * self._region(self._not(s_out), zs - 1, top)
+                cut += self._groove(zc, outward=True) * self._region(s_in, zs - 1, top)
+        return cut
 
     def ring(self, z0: float, hanging: bool = False):
         """Solid ring for the upper half. Default: stands on z0 (the upper half modelled open side
         up, as printed) and overlaps EPS down into it. hanging=True: hangs down from z0 (the upper
         half in its assembled position) and overlaps EPS up into it."""
         band = self.outline - offset(delta=-self.ring_t)(self.outline)
+        if self._plain() and not self.gap:
+            if hanging:
+                return translate([0, 0, z0 - self.lip_h])(linear_extrude(self.lip_h + EPS)(band))
+            return translate([0, 0, z0 - EPS])(linear_extrude(self.lip_h + EPS)(band))
+        h, top = self.lip_h + self.gap, z0 + EPS
+        zc = z0 - self.gap - self.lip_h / 2
+        if self.swap is None:
+            out = self._region(band, z0 - h, top)
+            if self.bead:
+                out += self._bead(zc, outward=False)
+        else:
+            lip = offset(delta=-self.recess_t)(self.outline) - offset(delta=-self.wall)(self.outline)
+            out = self._region(band - self.swap, z0 - h, top) + self._region(lip * self.swap, z0 - self.lip_h, top)
+            if self.gap:
+                out += self._region(band * self.swap, z0 - self.gap, top)
+            if self.bead:
+                out += self._bead(zc, outward=False) * self._region(self._not(self.swap), z0 - h - 1, top)
+                out += self._bead(zc, outward=True) * self._region(self.swap, z0 - h - 1, top)
         if hanging:
-            return translate([0, 0, z0 - self.lip_h])(linear_extrude(self.lip_h + EPS)(band))
-        return translate([0, 0, z0 - EPS])(linear_extrude(self.lip_h + EPS)(band))
+            return out
+        return translate([0, 0, z0])(mirror([0, 0, 1])(translate([0, 0, -z0])(out)))
 
     def interface(self, id="lip-joint") -> dict:
-        return {"id": id, "type": "lip-joint", "lip_h_mm": self.lip_h, "ring_t_mm": self.ring_t,
-                "recess_t_mm": round(self.recess_t, 3), "clearance_total_mm": clearance(self.fit)}
+        out = {"id": id, "type": "lip-joint", "lip_h_mm": self.lip_h, "ring_t_mm": self.ring_t,
+               "recess_t_mm": round(self.recess_t, 3), "clearance_total_mm": clearance(self.fit)}
+        if self.gap:
+            out["gap_mm"] = self.gap
+        if self.bead:
+            out.update(bead_mm=[self.bead, self.bead_flat], strain=round(self.strain(), 4))
+        if self.swap is not None:
+            out["swapped"] = True
+        return out
 
 
 # ---------------------------------------------------------------- part and hole from one outline
