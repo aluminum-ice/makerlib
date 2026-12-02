@@ -20,14 +20,6 @@ from mesh_io import load  # noqa: E402
 MYSTERY = EX / "reverse" / "download" / "mystery"
 
 
-@pytest.fixture(autouse=True)
-def forget_global_fn():
-    """Building a recipe sets solid2's global $fn, which every later as_scad() would carry
-    (test_lib checks as_scad() text): clear it after each test."""
-    yield
-    from solid2 import set_global_fn
-    set_global_fn.__globals__["_ScadVariable"].registered_variables.pop("$fn", None)
-
 
 def test_bracket_rules():
     p = bracket.r.resolve()

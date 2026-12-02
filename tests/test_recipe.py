@@ -207,3 +207,40 @@ def test_parts_built_only_when(tmp_path):
     both.part("b")(lambda p: cube(1))
     with pytest.raises(SystemExit):                              # two parts, one file name
         both.main(["--outdir", str(tmp_path), "--out", "x"])
+
+
+def test_each_part_carries_its_own_fn_and_nothing_leaks(tmp_path):
+    """A part's $fn goes with it (let($fn = ...) round the part), not into solid2's global header:
+    a build leaves later as_scad() output alone, each part keeps its own resolution, and the CLI's
+    .scad files carry it too."""
+    from solid2 import cylinder
+    r = ml.Recipe(__file__, "two resolutions", fn=64)
+    r.param("d", 10.0, "mm", "size", "diameter", 1, 100)
+
+    @r.part("fine")
+    def fine(p):
+        return cylinder(d=p.d, h=1)
+
+    @r.part("coarse", fn=12)
+    def coarse(p):
+        return cylinder(d=p.d, h=1)
+
+    out = r.build()
+    assert out["fine"].as_scad().strip().startswith("let($fn = 64)")
+    assert out["coarse"].as_scad().strip().startswith("let($fn = 12)")
+    assert cube(1).as_scad().strip().startswith("cube(")                     # nothing global left behind
+    assert r.build(fn=32)["coarse"].as_scad().strip().startswith("let($fn = 32)")   # --fn wins
+    r.main(["--outdir", str(tmp_path)])
+    assert (tmp_path / "scad" / f"{r.name}-coarse.scad").read_text().strip().startswith("let($fn = 12)")
+    assert cube(1).as_scad().strip().startswith("cube(")
+
+
+@pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
+def test_part_fn_reaches_the_mesh(tmp_path):
+    """OpenSCAD hands the let's $fn down: a 12-sided cylinder has 12 sides, and a render that puts
+    its own $fn at the top of the file doesn't override the part's."""
+    from solid2 import cylinder
+    from makerlib.testing import render
+    part = ml.recipe.with_fn(cylinder(d=10, h=1), 12)
+    m = render(tmp_path, part, "c", fn=48)
+    assert len(m.faces) == 2 * 12 + 2 * (12 - 2)

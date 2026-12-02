@@ -27,7 +27,8 @@ and writes <dir>/scad/<out>.scad, <dir>/stl/<out>.stl|.3mf and <dir>/stl/<out>.b
 (the layout of raspberry_pi_5). The build record holds: parameters (and which changed), the recipe's
 sha256, the params file, library version, fit profile, declared interfaces and the rendered files'
 hashes/sizes.
-Recipes are importable too: r.build(wall=2) returns {part: solid2 object} without touching the CLI.
+Recipes are importable too: r.build(wall=2) returns {part: solid2 object} without touching the CLI,
+each part wrapped in let($fn = ...) with its own resolution (nothing global is set).
 """
 from __future__ import annotations
 import argparse
@@ -39,11 +40,19 @@ import shutil
 import subprocess
 import sys
 
-from solid2 import set_global_fn
+from solid2.core.object_base import OpenSCADObject
 
 from . import fit as _fit
 from .meshid import stl_fingerprint
 from . import __version__
+
+
+def with_fn(obj, fn):
+    """A part with its own circle resolution: let($fn = fn) { part }. The $fn travels with the part
+    (OpenSCAD hands it down to everything inside, and an object's own _fn still wins), instead of
+    living in solid2's global header, where it leaked into every later as_scad() in the process and
+    gave every part of a build the last part's $fn."""
+    return OpenSCADObject("let", {"_fn": fn})(obj)
 
 
 class Params(dict):
@@ -201,8 +210,7 @@ class Recipe:
         names = self.active_parts(p) if parts in (None, "all") else [parts] if isinstance(parts, str) else parts
         out = {}
         for n in names:
-            set_global_fn(self._fn_for(n, p, "fn" in overrides))
-            out[n] = self.parts[n](p)
+            out[n] = with_fn(self.parts[n](p), self._fn_for(n, p, "fn" in overrides))
         return out
 
     def _fn_for(self, name, p, fn_given):
@@ -312,8 +320,7 @@ class Recipe:
             stem = self.stem(base, n, p)
             scad = scad_dir / f"{stem}.scad"
             fn = self._fn_for(n, p, "fn" in given)
-            set_global_fn(fn)
-            self.parts[n](p).save_as_scad(str(scad))
+            with_fn(self.parts[n](p), fn).save_as_scad(str(scad))
             out = {"part": n, "scad": str(scad.relative_to(outdir)), "fn": fn}
             print(scad)
             fmts = (["stl"] if a.stl or a.check else []) + (["3mf"] if a.tmf else [])
