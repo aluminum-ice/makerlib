@@ -13,9 +13,13 @@ import argparse
 import json
 import math
 
+import pathlib
+import sys
+
 import numpy as np
 
-from mesh_io import load
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # beside it, even with python -I
+from mesh_io import load  # noqa: E402
 
 
 # -- outlines ------------------------------------------------------------------------------
@@ -56,7 +60,9 @@ def describe(pts, hole):
            "size": [round(w, 3), round(h, 3)], "centroid": [round(float(c[0]), 3), round(float(c[1]), 3)]}
     if area > 0.995 * w * h:
         out.update(shape="rectangle")
-    elif corners >= 12 and err < 0.01 * r:
+    elif corners >= 12 and err < 0.01 * r and 0.9 < w / h < 1.1 and abs(area - math.pi * r * r) < 0.03 * area:
+        # round all the way: as wide as it is tall, with its fitted circle's area (a long thin
+        # outline's points can also fit a huge circle closely)
         out.update(shape="circle", d=round(2 * r, 3), centre=[round(cx, 3), round(cy, 3)])
     elif corners <= 8:
         out.update(shape="polygon", corners=corners)

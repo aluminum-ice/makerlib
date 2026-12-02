@@ -29,6 +29,12 @@ jobs:
         apt-get install -y -q --no-install-recommends openscad
         openscad --version
 
+    - name: A plain install imports (no extras)
+      run: |
+        python -m venv /tmp/plain
+        /tmp/plain/bin/pip install -q .
+        /tmp/plain/bin/python -c "import makerlib; print('makerlib', makerlib.__version__)"
+
     - name: Install makerlib and the test tools
       run: python -m pip install -e ".[mesh]" pytest
 
