@@ -1,0 +1,3 @@
+# the defaults: a 12 mm rod on M3 screws
+rod_d: 12
+screw: M3
