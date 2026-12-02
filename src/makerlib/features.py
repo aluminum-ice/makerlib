@@ -1,6 +1,8 @@
 """
 Cut-out features: connector windows, rounded cut-out boxes, vent slots, bores, recesses, text labels,
-slots round a tube (ring_slot) and a dial's numbers (arc_scale).
+slots round a tube (ring_slot) and a dial's numbers (arc_scale). And two things that stand out of a
+vertical face and still print without support: a pull handle (pull_handle) and the ramp under a
+knob or boss (support_wedge).
 
 Window cutters are centred on the origin in X and Z and run through a wall along +Y, from
 y = -OVERSHOOT to y = wall + OVERSHOOT. Rotate them for other faces. rounded_cutout is
@@ -15,7 +17,7 @@ them to the surface and subtract (or add) them.
 """
 from __future__ import annotations
 import math
-from solid2 import circle, cube, cylinder, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
+from solid2 import circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
 
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import corner_radii, prism, rounded_rect, stadium_2d
@@ -271,3 +273,90 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
             z0, h = (-height, height + OVERSHOOT) if style == "engraved" else (-EPS, height + EPS)
             marks.append(rotate([0, 0, a])(translate([0, 0, z0])(linear_extrude(h)(bar))))
     return union()(*marks)
+
+
+def pull_handle(width: float = 8.0, reach: float = 8.0, root_h: float = 28.0, angle: float = 45.0,
+                grip=(3.0, 2.0, 5.0)):
+    """A pull handle standing out of a vertical face, that prints without support: its top and
+    bottom faces slope at `angle` from the horizontal (45 or steeper), so its side view is a
+    trapezoid, root_h tall at the face and narrower at the tip. With `grip`, a finger pocket in
+    each side face to pinch it by. The SciFi crates bins' handle is the default.
+
+    Frame: the face is the plane y = 0 and the handle stands out toward -y (the front of a
+    profile_tray), centred on x = 0 and on z = 0 at its root; it reaches EPS into the face so the
+    two fuse. Translate it to the root's centre and add it.
+
+    width   across the handle (x), mm
+    reach   how far it stands out of the face (y), mm
+    root_h  its height at the face (z), mm; the tip is root_h - 2 * reach * tan(angle) tall
+    angle   the slope of its top and bottom faces from the horizontal, degrees (45 to 90)
+    grip    (inset, depth, reach): a pocket `depth` deep into each side face, its top and bottom
+            `inset` in from the handle's (square to the slopes, so its roof slopes at `angle` too),
+            running `reach` out from the face; None for plain sides
+
+        bin += pull_handle().translate([20, 0, 20])          # one per 40 mm cell, at mid-height
+    """
+    if not 45 <= angle < 90:
+        raise ValueError("the handle's faces must slope 45 to 90 degrees from the horizontal to print without support")
+    if min(width, reach, root_h) <= 0:
+        raise ValueError("pull_handle needs width, reach and root_h > 0")
+    k = math.tan(math.radians(angle))
+    tip = root_h - 2 * reach * k
+    if tip <= 0:
+        raise ValueError(f"the slopes meet before the tip ({tip:.2f} mm left): a taller root_h, a shorter "
+                         "reach or a shallower angle")
+    h = root_h / 2
+    side = polygon([(EPS, -h - EPS * k), (-reach, -tip / 2), (-reach, tip / 2), (EPS, h + EPS * k)])
+    handle = translate([-width / 2, 0, 0])(prism(side, width, "x"))
+    if grip is None:
+        return handle
+    inset, depth, g_reach = map(float, grip)
+    lift = inset / math.cos(math.radians(angle))           # the slopes moved in by inset, square to them
+    g_root, g_end = root_h - 2 * lift, root_h - 2 * lift - 2 * g_reach * k
+    if min(inset, depth, g_reach) <= 0 or g_reach >= reach or g_end <= 0:
+        raise ValueError("grip is (inset, depth, reach), all > 0: the pocket must end before the tip "
+                         "and still be open at its outer end")
+    if width - 2 * depth < 1.0:
+        raise ValueError(f"the grip pockets leave a web of {width - 2 * depth:.2f} mm: under 1 mm, "
+                         "shallower pockets or a wider handle")
+    pocket = polygon([(2 * EPS, -g_root / 2 - 2 * EPS * k), (-g_reach, -g_end / 2), (-g_reach, g_end / 2),
+                      (2 * EPS, g_root / 2 + 2 * EPS * k)])
+    cut = prism(pocket, depth + OVERSHOOT, "x")
+    return handle - translate([width / 2 - depth, 0, 0])(cut) - translate([-width / 2 - OVERSHOOT, 0, 0])(cut)
+
+
+def support_wedge(width: float | None, reach: float, angle: float = 60.0, section=None):
+    """A ramp that holds up something standing out of a vertical face (a knob, a boss, a ledge),
+    so it prints without support: its underside slopes down to the face at `angle` from the
+    horizontal (45 or steeper).
+
+    Frame: the face is the plane y = 0 and the overhang stands out toward -y, `reach` far.
+
+    width    without `section`: the wedge is `width` wide (x), centred on x = 0, its flat top on
+             z = 0 under a flat-bottomed overhang, from the face out to -reach; its bottom meets
+             the face reach * tan(angle) below. It reaches EPS into the face and the overhang.
+             Translate it to the middle of the overhang's underside at the face.
+    reach    how far the overhang stands out of the face, mm
+    angle    the ramp's slope from the horizontal, degrees (45 to 90; 60 in the Hive drawer)
+    section  instead of a flat top: the overhanging thing's cross-section in the face's plane, a
+             2D shape whose (u, v) are (x, z), placed where it is on the face. The result is that
+             section run out from the face to -reach (the knob itself) together with the same
+             section slid down the slope to the face: everything under the knob is held up. Taken
+             as a hull, so a concave section is filled. width is ignored.
+
+        drawer += support_wedge(10, 6).translate([0, 0, 25])                     # under a ledge
+        knob = support_wedge(None, 6, 60, section=translate([0, 32.5])(rotate(90)(circle(r=7.5, _fn=6))))
+    """
+    if not 45 <= angle < 90:
+        raise ValueError("the ramp must slope 45 to 90 degrees from the horizontal to print without support")
+    if reach <= 0:
+        raise ValueError("support_wedge needs reach > 0")
+    drop = reach * math.tan(math.radians(angle))
+    if section is None:
+        if width is None or width <= 0:
+            raise ValueError("support_wedge needs width > 0 (or a section)")
+        tri = polygon([(-reach, EPS), (EPS, EPS), (EPS, -drop - EPS)])
+        return translate([-width / 2, 0, 0])(prism(tri, width, "x"))
+    def at(y, z=0.0):            # a thin slice of the section, ending at y, lowered by z
+        return translate([0, y, -z])(rotate([90, 0, 0])(linear_extrude(EPS)(section)))
+    return hull()(at(-reach + EPS), at(EPS), at(EPS, drop))

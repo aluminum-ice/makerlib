@@ -1,5 +1,7 @@
 """
-Hole patterns and standoffs: the bolt patterns of boards, drives, fans and printers.
+Hole patterns and standoffs: the bolt patterns of boards, drives, fans and printers. And
+perforation: a field of hex, round or slot holes clipped to an outline (grilles, vented lids),
+with its hole count and open area.
 
 A pattern is an interface: two parts that share one fit each other. Patterns are centred on
 (0, 0) so they can be dropped anywhere with .at(x, y); .points gives the absolute positions.
@@ -8,9 +10,11 @@ A pattern is an interface: two parts that share one fit each other. Patterns are
     part = base + standoffs(pi, h=4.5, z0=1.5) - pi.holes(depth=10)
 """
 from __future__ import annotations
+import math
 from dataclasses import dataclass, field, replace
-from solid2 import cylinder, translate
+from solid2 import circle, cylinder, hull, intersection, linear_extrude, polygon, rotate, translate, union
 
+from .fit import OVERSHOOT
 from .layout import place
 from .screws import screw_hole, screw_interface
 
@@ -104,3 +108,402 @@ def standoffs(pattern: HolePattern, h: float, od: float = 7.0, z0: float = 0.0):
     """Solid posts at every point of the pattern, from z0 up to z0 + h. Cut the holes afterwards
     with pattern.holes(...) so one cut goes through floor and post together."""
     return translate([0, 0, z0])(pattern.place(cylinder(d=od, h=h)))
+
+
+# ---------------------------------------------------------------- outlines as numbers
+# perforation (and storage) work out sizes, hole counts and areas in Python, so they need an
+# outline's corner points, not just the OpenSCAD object. These read them from the shapes that
+# carry them and do the little polygon arithmetic needed: area, convexity, clipping, insets.
+
+def _outline_points(obj, segments: int = 96):
+    """An outline's corners as a list of (x, y) floats, counter-clockwise, or None when the solid2
+    object doesn't say where they are. Accepts a list of points, a (w, h) size (a corner-anchored
+    rectangle, like square()), or polygon(), square() and circle() (as a `segments`-gon), also
+    inside translate() and a rotate() about z."""
+    if isinstance(obj, (list, tuple)):
+        if len(obj) == 2 and all(isinstance(v, (int, float)) for v in obj):
+            w, h = map(float, obj)
+            return [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)]
+        pts = [(float(p[0]), float(p[1])) for p in obj]
+        return _ccw(_clean(pts)) if len(pts) >= 3 else None
+    name, params = type(obj).__name__, getattr(obj, "_params", None)
+    if params is None:
+        return None
+    if name == "polygon":
+        if params.get("paths") is not None:
+            return None
+        return _outline_points(list(params["points"]))
+    if name == "square":
+        size = params["size"]
+        w, h = (float(size), float(size)) if isinstance(size, (int, float)) else map(float, size)
+        x0, y0 = (-w / 2, -h / 2) if params.get("center") else (0.0, 0.0)
+        return [(x0, y0), (x0 + w, y0), (x0 + w, y0 + h), (x0, y0 + h)]
+    if name == "circle":
+        r = params["r"] if params.get("r") is not None else params["d"] / 2
+        n = int(params.get("_fn") or segments)
+        return [(r * math.cos(2 * math.pi * i / n), r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    kids = getattr(obj, "_children", [])
+    if name in ("translate", "rotate") and len(kids) == 1:
+        inner = _outline_points(kids[0], segments)
+        if inner is None:
+            return None
+        if name == "translate":
+            dx, dy = (list(params["v"]) + [0, 0])[:2]
+            return [(x + dx, y + dy) for x, y in inner]
+        a = params["a"]
+        if not isinstance(a, (int, float)):
+            if params.get("v") is not None or any(abs(v) > 1e-12 for v in list(a)[:2]):
+                return None
+            a = list(a)[2]
+        return _rotated(inner, float(a))
+    return None
+
+
+def _rotated(pts, angle: float, about=(0.0, 0.0)):
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    ox, oy = about
+    return [(ox + c * (x - ox) - s * (y - oy), oy + s * (x - ox) + c * (y - oy)) for x, y in pts]
+
+
+def _area(pts) -> float:
+    """Signed area (positive counter-clockwise)."""
+    n = len(pts)
+    return 0.5 * sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n)) if n >= 3 else 0.0
+
+
+def _ccw(pts):
+    return pts if _area(pts) >= 0 else pts[::-1]
+
+
+def _clean(pts, tol: float = 1e-9):
+    """Drop repeated points and points on a straight run between their neighbours."""
+    out = []
+    for p in pts:
+        if not out or abs(p[0] - out[-1][0]) > tol or abs(p[1] - out[-1][1]) > tol:
+            out.append(p)
+    while len(out) > 1 and abs(out[0][0] - out[-1][0]) <= tol and abs(out[0][1] - out[-1][1]) <= tol:
+        out.pop()
+    changed = True
+    while changed and len(out) > 3:
+        changed = False
+        for i in range(len(out)):
+            a, b, c = out[i - 1], out[i], out[(i + 1) % len(out)]
+            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+            if abs(cross) <= tol * max(1.0, math.dist(a, b) * math.dist(b, c)):
+                del out[i]
+                changed = True
+                break
+    return out
+
+
+def _is_convex(pts) -> bool:
+    n, sign = len(pts), 0
+    for i in range(n):
+        a, b, c = pts[i - 1], pts[i], pts[(i + 1) % n]
+        cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+        if abs(cross) > 1e-12:
+            if sign and (cross > 0) != (sign > 0):
+                return False
+            sign = cross
+    return True
+
+
+def _clip_half(pts, a, b):
+    """The part of polygon pts on the left of the line a -> b (Sutherland-Hodgman, one edge)."""
+    def side(p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    out, n = [], len(pts)
+    for i in range(n):
+        p, q = pts[i], pts[(i + 1) % n]
+        sp, sq = side(p), side(q)
+        if sp >= 0:
+            out.append(p)
+        if (sp >= 0) != (sq >= 0):
+            t = sp / (sp - sq)
+            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
+    return out
+
+
+def _clip(subject, window):
+    """subject cut to a convex, counter-clockwise window. The subject may be concave: the result
+    can then have zero-width bridges, but its area is right."""
+    out = list(subject)
+    for i in range(len(window)):
+        if len(out) < 3:
+            return []
+        out = _clip_half(out, window[i], window[(i + 1) % len(window)])
+    return out if len(out) >= 3 else []
+
+
+def _inset(pts, d):
+    """pts (counter-clockwise) moved in by d on every edge (out for d < 0), corners kept sharp,
+    like OpenSCAD's offset(delta=-d). d may be one number or one per edge (edge i runs from
+    point i to point i + 1). While every edge survives, point i of the result is corner i moved
+    (lofts rely on it). A convex outline may lose edges on the way in; a concave one must keep
+    them all, or ValueError. An empty list when nothing is left."""
+    n = len(pts)
+    ds = [float(d)] * n if isinstance(d, (int, float)) else [float(v) for v in d]
+    if not any(ds):
+        return list(pts)
+    lines = []
+    for i in range(n):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+        L = math.hypot(x1 - x0, y1 - y0)
+        nx, ny = -(y1 - y0) / L, (x1 - x0) / L                 # inward normal of a CCW edge
+        lines.append(((x0 + nx * ds[i], y0 + ny * ds[i]), (x1 + nx * ds[i], y1 + ny * ds[i])))
+    out = []
+    for i in range(n):                                    # each corner where its two moved edges meet
+        (a0, a1), (b0, b1) = lines[i - 1], lines[i]
+        dax, day, dbx, dby = a1[0] - a0[0], a1[1] - a0[1], b1[0] - b0[0], b1[1] - b0[1]
+        den = dax * dby - day * dbx
+        t = ((b0[0] - a0[0]) * dby - (b0[1] - a0[1]) * dbx) / den
+        out.append((a0[0] + t * dax, a0[1] + t * day))
+    kept = all((pts[(i + 1) % n][0] - pts[i][0]) * (out[(i + 1) % n][0] - out[i][0])
+               + (pts[(i + 1) % n][1] - pts[i][1]) * (out[(i + 1) % n][1] - out[i][1]) > 0 for i in range(n))
+    if kept:
+        return out                                        # point i is still corner i
+    if not _is_convex(pts):
+        raise ValueError(f"an inset of {max(ds):g} is too much for this concave outline: an edge "
+                         "would vanish. Use a smaller inset, or split the outline")
+    big = 1e3 * (max(abs(v) for p in pts for v in p) + max(abs(v) for v in ds) + 1.0)
+    out = [(-big, -big), (big, -big), (big, big), (-big, big)]
+    for a, b in lines:                                    # a convex one: what is inside every moved edge
+        out = _clip_half(out, a, b)
+        if len(out) < 3:
+            return []
+    out = _clean(out)
+    return out if len(out) >= 3 and _area(out) > 1e-12 else []
+
+
+def _min_width(pts) -> float:
+    """The narrowest width of a convex polygon (the closest pair of parallel lines that hold it)."""
+    best, n = math.inf, len(pts)
+    for i in range(n):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+        L = math.hypot(x1 - x0, y1 - y0)
+        if L > 1e-12:
+            best = min(best, max(abs((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) / L for x, y in pts))
+    return best
+
+
+def _bbox(pts):
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+# ---------------------------------------------------------------- perforation
+HOLE_KINDS = ("hex", "round", "slot")
+
+
+@dataclass(frozen=True)
+class Perforation:
+    """A field of holes: what perforation() returns.
+
+    cutter        the 3D cutting tool: entry surface at z = 0 going down through `depth`,
+                  overshooting both faces by OVERSHOOT
+    holes2d       the same holes as one 2D shape (to engrave them, or extrude them yourself)
+    count         holes cut, whole and clipped; whole, partial: of which
+    open_area     mm2 of hole (the area the holes take out of the plate)
+    area          mm2 of the outline the field was laid in (before the border)
+    open_fraction open_area / area: for a rule such as "open area >= 50 %"
+    pitch         centre to centre along a row; row_pitch between rows
+    centres       (x, y) of every hole cut
+    """
+    cutter: object
+    holes2d: object
+    count: int
+    whole: int
+    partial: int
+    open_area: float
+    area: float
+    pitch: float
+    row_pitch: float
+    centres: tuple
+
+    @property
+    def open_fraction(self) -> float:
+        return self.open_area / self.area if self.area else 0.0
+
+    def as_dict(self) -> dict:
+        """The numbers, for a build record or a rule's message."""
+        return {"holes": self.count, "whole": self.whole, "partial": self.partial,
+                "open_area_mm2": round(self.open_area, 2), "area_mm2": round(self.area, 2),
+                "open_fraction": round(self.open_fraction, 4), "pitch_mm": round(self.pitch, 4),
+                "row_pitch_mm": round(self.row_pitch, 4)}
+
+
+def _field_area(region, hole, keepouts) -> float:
+    """Area of hole (convex) inside region (any simple polygon) and outside every keepout (convex),
+    by inclusion and exclusion over the keepouts the hole touches."""
+    from itertools import combinations
+    touching = [k for k in keepouts if _area(_clip(hole, k)) > 1e-12]
+    total = 0.0
+    for r in range(len(touching) + 1):
+        for subset in combinations(touching, r):
+            w = hole
+            for k in subset:
+                w = _clip(w, k)
+                if not w:
+                    break
+            if w and _area(w) > 1e-12:
+                total += (-1) ** r * _area(_clip(region, w))
+    return max(total, 0.0)
+
+
+def _hole_shape(hole: str, size, size_is: str, segments: int):
+    """(polygon centred on 0 for the numbers, 2D solid2 shape for the cutter, pitch, row_pitch
+    and row offset) for one hole kind, before the web is added."""
+    if hole == "hex":
+        if size_is not in ("corners", "flats"):
+            raise ValueError("size_is must be 'corners' (across corners) or 'flats' (across flats)")
+        R = float(size) / 2 if size_is == "corners" else float(size) / math.sqrt(3)
+        pts = [(R * math.cos(math.radians(90 + 60 * i)), R * math.sin(math.radians(90 + 60 * i))) for i in range(6)]
+        return pts, polygon(pts), R * math.sqrt(3), None
+    if hole == "round":
+        r = float(size) / 2
+        pts = [(r * math.cos(2 * math.pi * i / segments), r * math.sin(2 * math.pi * i / segments)) for i in range(segments)]
+        return pts, circle(r=r), 2 * r, None
+    if isinstance(size, (int, float)):
+        raise ValueError("a slot's size is (length, width)")
+    length, width = map(float, size)
+    if width > length:
+        raise ValueError("a slot's size is (length, width) with length >= width")
+    r, h = width / 2, length / 2 - width / 2
+    half = segments // 2
+    pts = [(h + r * math.cos(math.pi * (-0.5 + i / half)), r * math.sin(math.pi * (-0.5 + i / half))) for i in range(half + 1)]
+    pts += [(-x, -y) for x, y in pts]
+    shape = hull()(translate([-h, 0])(circle(r=r)), translate([h, 0])(circle(r=r)))
+    return _clean(pts), shape, width, length
+
+
+def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners", web: float = 1.8,
+                angle: float = 0.0, border: float = 1.0, origin="center", keepouts=(), partial: bool = True,
+                min_web: float = 0.6, depth: float = 2.0) -> Perforation:
+    """A field of holes through a plate (a grille, a vented lid, a strainer), clipped to an outline
+    inset by `border` and kept off `keepouts`, with its hole count and open area.
+
+    Frame: the outline lies in the xy plane; the cutter's entry surface is z = 0 and it goes down
+    through `depth` (overshooting both faces), like the other cutters: translate it to the plate's
+    top face. For holes in a wall, lay the outline out in the wall's plane and rotate the cutter
+    (a row of corner-up hexes in a wall: angle 0 puts a corner at +y, which becomes up).
+
+    outline2d  where the field goes: a list of (x, y) points, a (w, h) size (a corner-anchored
+               rectangle), or polygon() / square() / circle(), also translated or rotated. Usually
+               the inside of the walls round the plate
+    hole       "hex", "round" or "slot"
+    size       hex: across corners or across flats (size_is); round: the diameter; slot: (length,
+               width), the length along the rows
+    size_is    "corners" or "flats", for hexes
+    web        the solid between neighbouring holes, mm. Hexes and round holes sit on a hexagonal
+               lattice: pitch = across flats (or diameter) + web, rows pitch * sqrt(3) / 2 apart,
+               every other row shifted half a pitch, so the web is the same all round. Slots sit in
+               staggered rows (brickwork): length + web along a row, width + web between rows
+    angle      turns the lattice (degrees, counter-clockwise). Hexes at 0 have corners at +-y and
+               rows along x; 30 (or 90) turns them corners to +-x
+    border     the solid margin kept inside the outline, mm (offset like delta: square corners)
+    origin     "center" puts a hole on the centre of the outline's bounding box; or an (x, y)
+    keepouts   convex outlines (in the same forms as outline2d) to keep solid: pads round tabs,
+               screw bosses, a band left closed
+    partial    True keeps holes the border or a keepout cuts through (clipped to it); False keeps
+               only whole holes
+    min_web    the thinnest web, or piece of a clipped hole, the field may leave (mm): web must be
+               at least this, and a clipped hole is dropped unless a strip min_web wide still fits
+               in what is left of it (a sliver would print closed or ragged)
+    depth      the plate's thickness, mm
+
+    Returns a Perforation: .cutter, .holes2d, .count (.whole, .partial), .open_area (mm2),
+    .area (the outline's, mm2), .open_fraction, .pitch, .row_pitch, .centres, .as_dict(). Round
+    holes and slots are counted as 96-gons (their area within 0.1 %).
+
+        grille = perforation(square([89.4, 46.4], center=True), size=8, web=1.8, border=1.0, depth=1.8)
+        plate = slab(outline, 0, 1.8) - grille.cutter.translate([0, 0, 1.8])
+        assert grille.open_fraction > 0.5
+    """
+    if hole not in HOLE_KINDS:
+        raise ValueError(f"hole must be one of {', '.join(HOLE_KINDS)}")
+    if (isinstance(size, (int, float)) and size <= 0) or (not isinstance(size, (int, float)) and min(size) <= 0):
+        raise ValueError("hole size must be > 0")
+    if min_web <= 0 or web < min_web:
+        raise ValueError(f"the web ({web}) must be at least min_web ({min_web}): a thinner web prints badly")
+    if border < 0 or depth <= 0:
+        raise ValueError("perforation needs border >= 0 and depth > 0")
+    outline = _outline_points(outline2d)
+    if outline is None:
+        raise ValueError("perforation needs the outline as points, a (w, h) size, or polygon() / square() / circle()")
+    region = _inset(outline, border) if border else outline
+    if not region:
+        raise ValueError(f"a border of {border} leaves no room inside the outline")
+    kos = []
+    for k in keepouts:
+        kp = _outline_points(k)
+        if kp is None or not _is_convex(kp):
+            raise ValueError("each keepout must be a convex outline (points, polygon(), square() or circle()): "
+                             "split a concave one into convex pieces")
+        kos.append(kp)
+
+    tpl, shape, across, slot_len = _hole_shape(hole, size, size_is, 96)
+    if slot_len is None:
+        pitch = across + web
+        row_pitch, shift = pitch * math.sqrt(3) / 2, pitch / 2
+    else:
+        pitch, row_pitch = slot_len + web, across + web
+        shift = pitch / 2
+    if origin == "center":
+        x0, y0, x1, y1 = _bbox(outline)
+        ox, oy = (x0 + x1) / 2, (y0 + y1) / 2
+    else:
+        ox, oy = map(float, origin)
+
+    # the lattice's own frame: rows along u, turned by `angle` about the origin
+    local = [(x - ox, y - oy) for x, y in _rotated(region, -angle, (ox, oy))]
+    u0, v0, u1, v1 = _bbox(local)
+    reach = max(math.hypot(*p) for p in tpl)
+    j0, j1 = math.floor((v0 - reach) / row_pitch), math.ceil((v1 + reach) / row_pitch)
+    if (j1 - j0 + 1) * ((u1 - u0 + 2 * reach) / pitch + 2) > 200_000:
+        raise ValueError("over 200 000 holes: check the units of size and web")
+    core_d = min_web / 2
+    core_tpl = _inset(tpl, core_d)
+    try:
+        core_region = _inset(outline, border + core_d)
+    except ValueError:                       # a concave outline's corner: judge slivers on the field itself
+        core_region = region
+    core_kos = [_inset(k, -core_d) for k in kos]
+    full = _area(tpl)
+    rx0, ry0, rx1, ry1 = _bbox(region)
+
+    centres, whole, part, open_area = [], 0, 0, 0.0
+    for j in range(j0, j1 + 1):
+        off = shift if j % 2 else 0.0
+        i0, i1 = math.floor((u0 - reach - off) / pitch), math.ceil((u1 + reach - off) / pitch)
+        for i in range(i0, i1 + 1):
+            cu, cv = i * pitch + off, j * row_pitch
+            (cx, cy), = _rotated([(ox + cu, oy + cv)], angle, (ox, oy))
+            if cx + reach < rx0 or cx - reach > rx1 or cy + reach < ry0 or cy - reach > ry1:
+                continue
+            h = [(cx + x, cy + y) for x, y in _rotated(tpl, angle)]
+            a = _field_area(region, h, kos)
+            if a <= 1e-9 * full:
+                continue
+            if abs(a - full) <= 1e-7 * full:
+                whole += 1
+            else:
+                if not partial:
+                    continue
+                core = [(cx + x, cy + y) for x, y in _rotated(core_tpl, angle)] if core_tpl else []
+                if not core or not core_region or _field_area(core_region, core, core_kos) <= 1e-9:
+                    continue
+                part += 1
+            centres.append((cx, cy))
+            open_area += a
+
+    if centres:
+        holes2d = union()(*[translate([cx, cy])(rotate(angle)(shape)) for cx, cy in centres])
+        if part:
+            holes2d = intersection()(holes2d, polygon(region))
+            if kos:
+                holes2d = holes2d - union()(*[polygon(k) for k in kos])
+    else:
+        holes2d = union()()
+    cutter = translate([0, 0, -depth - OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(holes2d))
+    return Perforation(cutter, holes2d, len(centres), whole, part, open_area, abs(_area(outline)),
+                       pitch, row_pitch, tuple(centres))
