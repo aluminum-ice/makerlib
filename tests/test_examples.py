@@ -57,3 +57,22 @@ def test_compare(which, lo, hi):
     res = compare.compare(m, compare.align(compare.rebuild(params), m))
     pct = 100 * (res["only_original"] + res["only_rebuild"]) / res["original"]
     assert lo <= pct <= hi
+
+
+def test_a_long_thin_outline_is_not_a_circle():
+    """A thin strip's many points fit a huge circle closely: it must not be called one."""
+    import numpy as np
+    x = np.linspace(0, 80, 60)
+    strip = np.r_[np.c_[x, np.zeros_like(x)], np.c_[x[::-1], np.full_like(x, 0.4)]]
+    assert analyze.describe(strip, False)["shape"] != "circle"
+    a = np.linspace(0, 2 * np.pi, 72, endpoint=False)
+    assert analyze.describe(np.c_[5 * np.cos(a), 5 * np.sin(a)], True)["shape"] == "circle"
+
+
+def test_scripts_run_isolated(tmp_path):
+    """The walkthrough's scripts find their neighbours with python -I (no script folder on sys.path)."""
+    import subprocess
+    r = subprocess.run([sys.executable, "-I", str(EX / "reverse" / "analyze.py"), f"{MYSTERY}.stl", "--z", "2.5"],
+                       capture_output=True, text=True, cwd=tmp_path)
+    assert r.returncode == 0, r.stderr
+    assert "rounded rectangle" in r.stdout

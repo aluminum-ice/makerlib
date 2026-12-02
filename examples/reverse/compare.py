@@ -19,11 +19,10 @@ import numpy as np
 import trimesh
 import yaml
 
-from mesh_io import load
-
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "rod_bracket"))
+sys.path[:0] = [str(HERE), str(HERE.parent / "rod_bracket")]      # beside it, even with python -I
 import bracket  # noqa: E402
+from mesh_io import load  # noqa: E402
 
 
 def rebuild(params, fn=96):

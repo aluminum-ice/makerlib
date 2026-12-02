@@ -40,6 +40,8 @@ if __name__ == "__main__":
     scad.write_text("$fn = 160;\n" + part().as_scad())
     subprocess.run(["openscad", "-o", str(OUT / "mystery.stl"), str(scad)], check=True, capture_output=True)
     scad.unlink()
+    import sys
+    sys.path.insert(0, str(HERE))                                  # beside it, even with python -I
     from mesh_io import load, write_3mf
     m = load(OUT / "mystery.stl")
     write_3mf(m, OUT / "mystery.3mf")
