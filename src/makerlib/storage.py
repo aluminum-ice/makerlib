@@ -24,14 +24,16 @@ drawer, v up it, the floor on v = 0.
 """
 from __future__ import annotations
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from solid2 import intersection, linear_extrude, mirror, polygon, polyhedron, rotate, square, translate, union
 
 from .fit import EPS, OVERSHOOT, clearance
+from .joints import CLEAR_SIDES, _split_clearance
 from .layout import row
 from .patterns import _bbox, _inset, _is_convex, _outline_points
 from .shapes import prism
+from .slidekey import SlideKey
 
 
 def hex_profile(across_flats: float, center: bool = False):
@@ -218,7 +220,7 @@ def _loft(lower, z0: float, upper, z1: float):
     return polyhedron(points=verts, faces=faces)
 
 
-FIT_SIDES = ("hole", "part", "both")
+FIT_SIDES = CLEAR_SIDES                 # which side takes the fit: shared with joints.mate
 
 
 @dataclass
@@ -269,8 +271,7 @@ class DrawerFit:
             raise ValueError(f"clear must be one of {', '.join(FIT_SIDES)}")
         if self.depth <= 0 or self.lead_in < 0 or self.recess < 0 or clearance(self.fit) < 0:
             raise ValueError("DrawerFit needs depth > 0 and lead_in, recess and fit >= 0")
-        c = clearance(self.fit)
-        shrink, grow = {"hole": (0.0, c / 2), "part": (c / 2, 0.0), "both": (c / 4, c / 4)}[self.clear]
+        shrink, grow = _split_clearance(self.fit, self.clear)
         drawer = _inset(pts, shrink) if shrink else pts
         self._cavity = _inset(pts, -grow) if grow else pts
         if not drawer:
@@ -471,8 +472,6 @@ class KeyedModule:
     stop_chamfer: float = 0.0
 
     def __post_init__(self):
-        from dataclasses import replace
-        from .joints import SlideKey
         pts = _profile_points(self.profile2d, "KeyedModule")
         if not _is_convex(pts):
             raise ValueError("KeyedModule needs a convex cell (a hexagon, a square, an octagon)")
@@ -660,11 +659,10 @@ class SpineTray:
     spine_u: float | None = None
 
     def __post_init__(self):
-        from .joints import SlideKey
         pts = _profile_points(self.profile2d, "SpineTray")
         self._pts = pts
         self._key = SlideKey() if self.key is None else self.key
-        self.bin_key = SlideKey(**{**self._key.__dict__, "fit": self.bin_fit, "detent": 0.0})
+        self.bin_key = replace(self._key, fit=self.bin_fit, detent=0.0)
         u0, v0, u1, _ = _bbox(pts)
         if min(self.spine_t, self.floor, self.front_t, self.pitch, self.bin_wall) <= 0 or self.bin_gap < 0:
             raise ValueError("SpineTray needs spine_t, floor, front_t, pitch, bin_wall > 0 and bin_gap >= 0")

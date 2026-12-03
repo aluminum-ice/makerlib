@@ -325,6 +325,9 @@ class Perforation:
     open_fraction open_area / area: for a rule such as "open area >= 50 %"
     pitch         centre to centre along a row; row_pitch between rows
     centres       (x, y) of every hole cut
+    depth         the plate's thickness it was made for
+
+    plate(outline2d) is the perforated plate itself, made in 2D and extruded once.
     """
     cutter: object
     holes2d: object
@@ -336,6 +339,24 @@ class Perforation:
     pitch: float
     row_pitch: float
     centres: tuple
+    depth: float | None = None
+
+    def plate(self, outline2d, t: float | None = None):
+        """The plate with the holes through it, from z = 0 to t (default the depth the field was
+        made for): outline2d minus holes2d, extruded once. The same plate as extruding
+        outline2d and cutting .cutter from it, and far quicker to render with many round holes
+        or slots (587 round 6 mm holes in a 200 x 150 plate: 35 s -> 0.3 s; 73 hexes: 0.22 ->
+        0.02 s), but OpenSCAD's 2D difference puts the holes' corners on its 1/65536 mm grid,
+        so its STL is not byte-for-byte (fingerprint) the cut plate's. A flat plate only: for a
+        face plate in a shell keep cutting .cutter (or add this plate to the walls).
+
+            grille = perforation(square([89.4, 46.4], center=True), size=8, depth=1.8)
+            face = grille.plate(square([93, 50], center=True))
+        """
+        t = self.depth if t is None else float(t)
+        if not t or t <= 0:
+            raise ValueError("the plate's thickness t must be > 0")
+        return linear_extrude(t)(outline2d - self.holes2d)
 
     @property
     def open_fraction(self) -> float:
@@ -453,8 +474,9 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
     depth      the plate's thickness, mm
 
     Returns a Perforation: .cutter, .holes2d, .count (.whole, .partial), .open_area (mm2),
-    .area (the outline's, mm2), .open_fraction, .pitch, .row_pitch, .centres, .as_dict(). Round
-    holes and slots are counted as 96-gons (their area within 0.1 %).
+    .area (the outline's, mm2), .open_fraction, .pitch, .row_pitch, .centres, .as_dict(), and
+    .plate(outline2d): a flat plate made in 2D (much quicker to render than cutting .cutter from
+    one). Round holes and slots are counted as 96-gons (their area within 0.1 %).
 
         grille = perforation(square([89.4, 46.4], center=True), size=8, web=1.8, border=1.0, depth=1.8)
         plate = slab(outline, 0, 1.8) - grille.cutter.translate([0, 0, 1.8])
@@ -556,7 +578,7 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
         holes2d = union()()
     cutter = translate([0, 0, -depth - OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(holes2d))
     return Perforation(cutter, holes2d, len(centres), whole, part, open_area, abs(_area(outline)),
-                       pitch, row_pitch, tuple(centres))
+                       pitch, row_pitch, tuple(centres), float(depth))
 
 
 # ---------------------------------------------------------------- textures wrapped round a body
@@ -599,7 +621,7 @@ def _base_fn(base):
 
 def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float | None = None, depth: float = 1.0,
                  size: float | None = None, stagger: float = 0.5, tilt: float = 0.0, band=None,
-                 overhang: float | None = 45.0, res: float = 0.4):
+                 overhang: float | None = 45.0, res: float = 0.4, inner=None, floor: float = 0.0):
     """A solid of revolution about the z axis, from z = 0 to h, with a texture wrapped round it:
     rows of motifs (fish scales, ribs, diamonds, dimples) standing out of (or sunk into) its
     surface, made as one polyhedron (a few hundred motifs unioned as solids take OpenSCAD minutes).
@@ -628,10 +650,20 @@ def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float
               the band's ends by its own size
     overhang  the steepest overhang left, degrees from vertical (None: as drawn)
     res       the mesh's spacing round and along z (mm): finer is truer and slower
+    inner     a cavity, built into the same polyhedron instead of cut out of the solid (cutting a
+              cylinder out of a textured body is what makes it slow: dimples r 40 h 80, 40 s
+              -> 3 s): its radius, a lathe profile [(r, z), ...] or a function r(z), as base.
+              The cavity runs from `floor` up through the top; it must leave a wall of at least
+              0.4 mm inside the texture. It is not the same mesh as cutting a cylinder out (its
+              wall has the texture's facets round, not $fn), so switching a design to it
+              changes its STL
+    floor     with inner: the floor's thickness under the cavity, mm (0: open at the bottom too,
+              a sleeve)
 
     Frame: the axis is z, the solid from z = 0 to h.
 
         body = wrap_pattern(16, 31, "scales", per_row=16, pitch=2.9, depth=1.6, size=6.4, band=(4.9, 31))
+        cup = wrap_pattern(40, 80, "dimples", per_row=24, depth=-1, inner=37, floor=2)
     """
     if h <= 0 or per_row < 1 or res <= 0:
         raise ValueError("wrap_pattern needs h > 0, per_row >= 1 and res > 0")
@@ -640,6 +672,10 @@ def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float
     if overhang is not None and not 0 < overhang < 90:
         raise ValueError("overhang must be between 0 and 90 degrees (or None)")
     rb = _base_fn(base)
+    if inner is None and floor:
+        raise ValueError("floor is the cavity's: give inner too")
+    if inner is not None and not 0 <= floor < h:
+        raise ValueError("the cavity's floor must be between 0 and h")
     z0, z1 = (0.0, float(h)) if band is None else (float(band[0]), float(band[1]))
     if not 0 <= z0 < z1 <= h:
         raise ValueError("band must be (z0, z1) with 0 <= z0 < z1 <= h")
@@ -688,12 +724,53 @@ def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float
     pts, faces = [], []
     for z, row in zip(zs, grid):
         pts += [(rr * math.cos(2 * math.pi * i / cols), rr * math.sin(2 * math.pi * i / cols), z) for i, rr in enumerate(row)]
-    faces.append(list(range(cols)))
+    if inner is None:
+        faces.append(list(range(cols)))
     for k in range(len(zs) - 1):
         lo, hi = k * cols, (k + 1) * cols
         for i in range(cols):
             j = (i + 1) % cols
             faces += [[lo + i, hi + i, hi + j], [lo + i, hi + j, lo + j]]
     top = (len(zs) - 1) * cols
-    faces.append([top + i for i in reversed(range(cols))])
+    if inner is None:
+        faces.append([top + i for i in reversed(range(cols))])
+        return polyhedron(points=pts, faces=faces)
+    _cavity(pts, faces, grid, zs, cols, inner, float(floor), float(h))
     return polyhedron(points=pts, faces=faces)
+
+
+def _cavity(pts, faces, grid, zs, cols, inner, floor: float, h: float):
+    """wrap_pattern's cavity: the inner wall (rings of cols points, at the outer rows' angles),
+    its floor (or, with floor 0, the bottom annulus) and the top annulus, added to pts and faces
+    (each face clockwise seen from outside the solid)."""
+    ri = _base_fn(inner)
+    if callable(inner):
+        zi = [floor] + [z for z in zs if floor < z < h] + [h]
+    elif isinstance(inner, (int, float)):
+        zi = [floor, h]
+    else:
+        zi = sorted({floor, h} | {float(z) for _, z in inner if floor < z < h})
+    for k, z in enumerate(zs):
+        if z >= floor and (ri(z) <= 0 or min(grid[k]) - ri(z) < 0.4 - 1e-9):
+            raise ValueError(f"the cavity (r {ri(z):.2f} at z {z:.2f}) must be > 0 and leave a wall of 0.4 inside the "
+                             f"texture (its deepest point there is at r {min(grid[k]):.2f}): a smaller inner")
+    base = len(pts)
+    for z in zi:
+        r = ri(z)
+        pts += [(r * math.cos(2 * math.pi * i / cols), r * math.sin(2 * math.pi * i / cols), z) for i in range(cols)]
+    top, itop = (len(zs) - 1) * cols, base + (len(zi) - 1) * cols
+    for k in range(len(zi) - 1):                     # the inner wall, facing the axis
+        lo, hi = base + k * cols, base + (k + 1) * cols
+        for i in range(cols):
+            j = (i + 1) % cols
+            faces += [[lo + i, hi + j, hi + i], [lo + i, lo + j, hi + j]]
+    for i in range(cols):                            # the top annulus, facing up
+        j = (i + 1) % cols
+        faces += [[top + i, itop + i, itop + j], [top + i, itop + j, top + j]]
+    if floor > 0:
+        faces.append(list(range(cols)))              # the bottom, facing down
+        faces.append([base + i for i in reversed(range(cols))])   # the cavity's floor, facing up
+    else:
+        for i in range(cols):                        # the bottom annulus, facing down
+            j = (i + 1) % cols
+            faces += [[i, j, base + j], [i, base + j, base + i]]
