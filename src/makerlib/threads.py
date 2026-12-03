@@ -51,13 +51,39 @@ the hole's whole profile is that much bigger. lead chamfers the thread's start a
 so it starts without cross-threading: the rod's end and the hole's mouth lose `lead` mm of the
 thread's depth (the default: all of it). (lead is that chamfer; the advance per turn is
 lead_per_turn.)
+
+Tooth width and backlash (0.22). tooth_width is the rod's tooth at mid-depth as a fraction of
+the pitch (trapezoid, round and sine; default: the profile's own, half the pitch for round and
+sine): the flanks keep their angle and the difference becomes a flat crest (wider) or a flat root
+(narrower): the EDC capsule's narrow tooth, Thread(23.18, 5.12, 11, profile="round", depth=0.73,
+tooth_width=0.25). backlash (mm) widens the hole's groove along the axis by that much, on top of
+what the fit gives on the flanks: a coarse, quick, forgiving thread.
+
+bore_mode: "grow" (the default) makes the hole the rod's section grown by half the fit all
+round; "scale" scales it by (d + fit) / d, as many originals do (the same at the crests, tighter at
+the roots by fit x depth / d).
+
+Partial threads (0.22): arc=degrees makes each start's thread on the ROD cover only that arc of
+its helix, all of them over the same height, centred on the crest line at arc_z (default half
+the length); arc_taper=degrees at each end takes the crest down to the root (a lead-in, so the
+lugs start without cross-threading). The waterproof capsule's neck: three 126 degree segments,
+Thread(25.39, None, 7, starts=3, lead_per_turn=14.04, profile="round", depth=1.2, arc=126,
+arc_taper=15). The hole stays a full helix. The window is measured on the tooth's z = 0 line, which
+for "polygon" is the section's angle 0.
+
+report() gives the radial engagement, the axial backlash, the steepest flank (overhang) and the
+tooth width, for a recipe's rules; interface(report=True) adds it to the build record.
+
+The rod's chamfer (0.22 fix): where it reaches the root (lead = depth, the default), a rod that
+isn't the original single-start thread puts its chamfer's edge EPS inside the root: on the
+root, OpenSCAD could leave a sliver edge (a 6-start round rod at $fn 48/64/96 was not watertight).
 """
 from __future__ import annotations
 import math
 
 from solid2 import polyhedron, intersection, union
 
-from .fit import OVERSHOOT, clearance
+from .fit import EPS, OVERSHOOT, clearance
 from .shapes import lathe
 
 THREAD_ANGLES = {"iso": 60.0, "printable": 90.0}
@@ -154,10 +180,12 @@ def _edge_near(pts) -> float:
 
 
 def _helix(r_major: float, pitch: float, depth: float, z0: float, z1: float, segments: int, starts: int = 1,
-           tooth=None, phase: float = 0.0, hand: str = "right"):
+           tooth=None, phase: float = 0.0, hand: str = "right", window=None):
     """A closed threaded solid covering at least z0..z1 (cut to length afterwards): its side is one
     helical band, a grid of `segments` points round each turn by the profile's corners along it,
-    and each end is closed by a fan to a point on the axis. One turn advances starts x pitch."""
+    and each end is closed by a fan to a point on the axis. One turn advances starts x pitch.
+    window=(za, zb, ramp): the thread is full depth only where its crest line is between za and
+    zb, going down to the root over `ramp` mm of crest-line height at each end (partial arcs)."""
     if tooth is None:
         c, f, w = CREST * pitch, (1 - CREST - ROOT) / 2 * pitch, ROOT * pitch
         tooth = [(c / 2, r_major), (c / 2 + f, r_major - depth), (c / 2 + f + w, r_major - depth), (pitch - c / 2, r_major)]
@@ -174,7 +202,13 @@ def _helix(r_major: float, pitch: float, depth: float, z0: float, z1: float, seg
             t = -t
         if phase:
             t += math.radians(phase)
-        pts += [(r * math.cos(t), r * math.sin(t), z + lead * i / n) for z, r in prof]
+        if window is None:
+            pts += [(r * math.cos(t), r * math.sin(t), z + lead * i / n) for z, r in prof]
+        else:
+            for z, r in prof:
+                zz = z + lead * i / n
+                r = _windowed(r, zz - _crest_offset(z, pitch), r_major - depth, window)
+                pts.append((r * math.cos(t), r * math.sin(t), zz))
 
     def v(i, k):
         return i * kk + k
@@ -202,16 +236,75 @@ def _helix(r_major: float, pitch: float, depth: float, z0: float, z1: float, seg
     return polyhedron(points=pts, faces=faces)
 
 
+def _crest_offset(z: float, pitch: float) -> float:
+    """How far a point of the stacked profile at z is above the crest it belongs to (the nearest)."""
+    off = z % pitch
+    return off if off <= pitch / 2 else off - pitch
+
+
+def _windowed(r: float, zc: float, r_root: float, window) -> float:
+    """r brought down towards the root where the crest line zc is outside the window, and
+    part of the way over the ramps at its ends."""
+    za, zb, ramp = window
+    inside = min(zc - za, zb - zc)
+    f = (1.0 if inside >= 0 else 0.0) if ramp <= 0 else min(1.0, max(0.0, inside / ramp))
+    return r_root + (r - r_root) * f
+
+
+def _with_flat(tooth, pitch: float, flat: float, where: str):
+    """One pitch of a symmetric profile (crest at z = 0, root at the middle, z from 0 to its own
+    pitch) carried onto `pitch`: a flat `flat` long added at its crest (split between the two
+    ends) or at its root."""
+    p0 = pitch - flat
+    if where == "crest":
+        r_top = tooth[0][1]
+        return [(0.0, r_top)] + [(z + flat / 2, r) for z, r in tooth] + [(p0 + flat / 2, r_top)]
+    out = []
+    for z, r in tooth:
+        if z < p0 / 2 - 1e-12:
+            out.append((z, r))
+        elif abs(z - p0 / 2) <= 1e-12:
+            out += [(z, r), (z + flat, r)]
+        else:
+            out.append((z + flat, r))
+    return out
+
+
+def _width_at(tooth, pitch: float, r: float) -> float:
+    """How wide (along z) one pitch of the profile is where it reaches radius r or more."""
+    pts = list(tooth) + [(tooth[0][0] + pitch, tooth[0][1])]
+    w = 0.0
+    for (za, ra), (zb, rb) in zip(pts, pts[1:]):
+        if ra >= r and rb >= r:
+            w += zb - za
+        elif ra >= r or rb >= r:
+            w += (zb - za) * ((ra - r) if ra >= r else (rb - r)) / (ra - rb if ra >= r else rb - ra)
+    return w
+
+
+def _steepest(tooth, pitch: float) -> float:
+    """The profile's steepest face, in degrees from vertical (0 a wall, 90 a flat ceiling): how far
+    it overhangs when the thread's axis stands upright."""
+    pts = list(tooth) + [(tooth[0][0] + pitch, tooth[0][1])]
+    return max(math.degrees(math.atan2(abs(rb - ra), abs(zb - za))) for (za, ra), (zb, rb) in zip(pts, pts[1:]))
+
+
+BORE_MODES = ("grow", "scale")
+
+
 class Thread:
     """One thread: a rod and the threaded hole it screws into. d is the rod's major (outside)
     diameter, pitch the axial distance between neighbouring crests (None: lead_per_turn /
     starts), length its length (mm). See the module's docstring for the profile, angle, depth,
-    starts, phase, fit and lead; hand is "right" or "left"; segments is the points per turn."""
+    starts, phase, fit and lead; hand is "right" or "left"; segments is the points per turn.
+    The module's docstring also explains tooth_width, backlash, bore_mode and the partial arcs
+    (arc, arc_taper, arc_z)."""
 
     def __init__(self, d: float, pitch: float | None, length: float, fit: str | float = "thread", angle=None,
                  lead: float | None = None, segments: int = 96, starts: int = 1, lead_per_turn: float | None = None,
                  profile: str = "trapezoid", depth: float | None = None, phase: float = 0.0, hand: str = "right",
-                 tooth=None):
+                 tooth=None, tooth_width: float | None = None, backlash: float = 0.0, bore_mode: str = "grow",
+                 arc: float | None = None, arc_taper: float = 0.0, arc_z: float | None = None):
         if not isinstance(starts, int) or starts < 1:
             raise ValueError("starts must be a whole number >= 1")
         if pitch is None:
@@ -255,6 +348,37 @@ class Thread:
             raise ValueError(f"lead must be between 0 and the thread's depth ({self.depth:.2f} mm)")
         if self.segments < 12:
             raise ValueError("segments must be at least 12")
+        self._check_new(tooth_width, backlash, bore_mode, arc, arc_taper, arc_z)
+
+    def _check_new(self, tooth_width, backlash, bore_mode, arc, arc_taper, arc_z):
+        """The 0.22 options: tooth width, backlash, how the hole is sized, partial arcs."""
+        if bore_mode not in BORE_MODES:
+            raise ValueError(f"bore_mode must be one of {BORE_MODES}")
+        if backlash < 0:
+            raise ValueError("backlash must be >= 0 (mm along the axis)")
+        if tooth_width is not None:
+            if self.profile == "polygon":
+                raise ValueError("tooth_width is for the trapezoid, round and sine profiles; a polygon's "
+                                 "section sets its own")
+            if not 0 < tooth_width < 1:
+                raise ValueError("tooth_width is the tooth's width at mid-depth as a fraction of the pitch: "
+                                 "between 0 and 1 (0.5 is a tooth as wide as its groove)")
+        if backlash and self.profile == "polygon":
+            raise ValueError("backlash widens the hole's groove along the axis; a polygon thread's hole is its "
+                             "section grown or scaled: use the fit (or bore_mode) instead")
+        self.tooth_width, self.backlash, self.bore_mode = tooth_width, float(backlash), bore_mode
+        self.arc, self.arc_taper = (None if arc is None else float(arc)), float(arc_taper)
+        self.arc_z = self.length / 2 if arc_z is None else float(arc_z)
+        if arc is None:
+            if arc_taper or arc_z is not None:
+                raise ValueError("arc_taper and arc_z go with arc= (a partial thread)")
+        elif not 0 < arc < 360:
+            raise ValueError("arc is the degrees each start's thread covers: between 0 and 360 "
+                             "(leave it out for a full thread)")
+        elif not 0 <= 2 * arc_taper <= arc:
+            raise ValueError(f"arc_taper ({arc_taper:g} degrees at each end) must be >= 0 and at most half the arc")
+        self._profile_pts(self.d / 2, False)                              # refuses a width its flanks can't reach
+        self._profile_pts(self.d / 2 + self.clearance / 2, True)
 
     def _check_section(self, tooth, depth):
         pts = [(float(x), float(y)) for x, y in tooth]
@@ -278,11 +402,12 @@ class Thread:
                                  f"{360 / self.starts:g} degrees round the axis")
         return pts
 
-    def _polygon_tooth(self, r_major: float):
+    def _polygon_tooth(self, r_major: float, scale: bool = False):
         """One pitch of the polygon section as (z, r): at height z of the twisted section, the
         section's radius at -360 z / lead degrees (+ for a left hand, which _helix mirrors),
-        grown by r_major - d / 2."""
+        grown by r_major - d / 2 (scale=True: scaled by r_major / (d / 2))."""
         P, lead, grow = self.pitch, self.lead_per_turn, r_major - self.d / 2
+        k = r_major / (self.d / 2) if scale else 1.0
         sign = -1.0 if self.hand == "right" else 1.0
         zs = {P * j / POLYGON_POINTS for j in range(POLYGON_POINTS)}
         for x, y in self._section:                                # the corners, at their own z
@@ -290,6 +415,8 @@ class Thread:
             zs.add(0.0 if z > P - 1e-9 else z)
         zs = sorted(zs)
         zs = [z for k, z in enumerate(zs) if k == 0 or z - zs[k - 1] > 1e-9]
+        if scale:
+            return [(z, _ray(self._section, sign * 2 * math.pi * z / lead) * k) for z in zs]
         return [(z, _ray(self._section, sign * 2 * math.pi * z / lead) + grow) for z in zs]
 
     @property
@@ -308,29 +435,80 @@ class Thread:
 
     @property
     def bore_d(self) -> tuple[float, float]:
-        """The hole's (minor, major) diameters: the rod's, plus the fit's clearance."""
+        """The hole's (minor, major) diameters: the rod's, plus the fit's clearance (bore_mode
+        "scale": the rod's scaled by (d + clearance) / d)."""
+        if self.bore_mode == "scale":
+            k = (self.d + self.clearance) / self.d
+            return self.minor_d * k, self.d * k
         return self.minor_d + self.clearance, self.d + self.clearance
 
     def _default(self) -> bool:
         """The original single-start ISO-style thread: made exactly as before."""
         return (self.starts == 1 and self.profile == "trapezoid" and not self.phase and self.hand == "right"
-                and abs(self.depth - thread_depth(self.pitch, self.angle)) < 1e-12)
+                and abs(self.depth - thread_depth(self.pitch, self.angle)) < 1e-12
+                and self.tooth_width is None and self.arc is None)
 
-    def _band(self, r_major: float, z0: float, z1: float):
-        if self._default():
-            return _helix(r_major, self.pitch, self.depth, z0, z1, self.segments)
+    def _width(self, hole: bool):
+        """The tooth's width at mid-depth (mm) the rod's or the hole's (the rod's + backlash), or
+        None for the profile's own."""
+        w = None if self.tooth_width is None else self.tooth_width * self.pitch
+        if hole and self.backlash:
+            w = (self._own_width() if w is None else w) + self.backlash
+        return w
+
+    def _own_width(self) -> float:
+        """The tooth's width at mid-depth with no tooth_width given."""
+        if self.profile == "trapezoid":
+            P, f = self.pitch, self.depth * math.tan(math.radians(self.angle / 2))
+            return (P - 2 * f) * CREST / (CREST + ROOT) + f
+        return self.pitch / 2
+
+    def _profile_pts(self, r_major: float, hole: bool):
+        """One pitch of the profile as (z, r), z from 0 to the pitch, a crest centred on z = 0."""
+        P, h = self.pitch, self.depth
         if self.profile == "polygon":
-            tooth = self._polygon_tooth(r_major)
-        elif self.profile == "trapezoid":
-            P, h = self.pitch, self.depth
+            return self._polygon_tooth(r_major, scale=hole and self.bore_mode == "scale")
+        w = self._width(hole)
+        if self.profile == "trapezoid":
             f = h * math.tan(math.radians(self.angle / 2))
-            c = (P - 2 * f) * CREST / (CREST + ROOT)
-            w = P - 2 * f - c
-            tooth = [(c / 2, r_major), (c / 2 + f, r_major - h), (c / 2 + f + w, r_major - h), (P - c / 2, r_major)]
+            c = (P - 2 * f) * CREST / (CREST + ROOT) if w is None else w - f
+            root = P - 2 * f - c
+            if c < -1e-9 or root < -1e-9:
+                what = "the hole's groove (tooth_width + backlash)" if hole and self.backlash else "a tooth"
+                raise ValueError(f"{what} {w:.3f} mm wide at mid-depth doesn't fit a {P:g} mm pitch with "
+                                 f"{self.angle:g} degree flanks {h:.3f} deep: it must be {f:.3f} to {P - f:.3f}")
+            c, root = max(0.0, c), max(0.0, root)
+            tooth = [(c / 2, r_major), (c / 2 + f, r_major - h), (c / 2 + f + root, r_major - h), (P - c / 2, r_major)]
+        elif w is None or abs(w - P / 2) < 1e-9:
+            tooth = _tooth(r_major, P, h, self.profile, self.angle)
         else:
-            tooth = _tooth(r_major, self.pitch, self.depth, self.profile, self.angle)
-        return _helix(r_major, self.pitch, self.depth, z0, z1, self.segments, self.starts, tooth,
-                      self.phase, self.hand)
+            if not 0 < w < P:
+                raise ValueError(f"the hole's groove (tooth_width + backlash: {w:.3f} mm) is wider than the pitch")
+            p0 = 2 * min(w, P - w)
+            try:
+                base = _tooth(r_major, p0, h, self.profile, self.angle)
+            except ValueError:
+                raise ValueError(f"a {self.profile} tooth {w:.3f} mm wide in a {P:g} mm pitch leaves "
+                                 f"{p0:.3f} mm for a {h:g} mm deep tooth and groove: too steep; widen it towards "
+                                 "half the pitch, or make the thread shallower") from None
+            tooth = _with_flat(base, P, P - p0, "root" if w < P / 2 else "crest")
+        if hole and self.bore_mode == "scale":
+            k = r_major / (self.d / 2)
+            R0 = self.d / 2
+            tooth = [(z, (r - (r_major - R0)) * k) for z, r in tooth]
+        return tooth
+
+    def _band(self, r_major: float, z0: float, z1: float, hole: bool = False):
+        if self._default() and not (hole and (self.backlash or self.bore_mode == "scale")):
+            return _helix(r_major, self.pitch, self.depth, z0, z1, self.segments)
+        tooth = self._profile_pts(r_major, hole)
+        window = None
+        if self.arc is not None and not hole:
+            half, ramp = self.arc / 720.0 * self.lead_per_turn, self.arc_taper / 360.0 * self.lead_per_turn
+            window = (self.arc_z - half, self.arc_z + half, ramp)
+        depth = r_major - min(r for _, r in tooth)
+        return _helix(r_major, self.pitch, depth, z0, z1, self.segments, self.starts, tooth,
+                      self.phase, self.hand, window)
 
     def rod(self, lead: str = "top"):
         """The threaded rod from z = 0 to length. lead: which end(s) are chamfered so they start
@@ -338,6 +516,11 @@ class Thread:
         if lead not in THREAD_ENDS:
             raise ValueError(f"lead must be one of {THREAD_ENDS}")
         L, R, c, o = self.length, self.d / 2, self.lead, OVERSHOOT
+        if not self._default() and c > 0 and abs(c - self.depth) < EPS:
+            # 0.22: the chamfer's edge on the end face was exactly on the root, where the band's own
+            # root points are: OpenSCAD then left a sliver edge (a non-watertight rod at some $fn). It
+            # now goes EPS inside the root. The original thread (_default) is made exactly as before.
+            c = self.depth + EPS
         bot = [(0, 0), (R + o, 0)] if lead in ("none", "top") or c == 0 else [(0, 0), (R - c, 0), (R + o, c + o)]
         top = [(R + o, L), (0, L)] if lead in ("none", "bottom") or c == 0 else [(R + o, L - c - o), (R - c, L), (0, L)]
         return intersection()(self._band(R, 0, L), lathe(bot + top))
@@ -352,7 +535,7 @@ class Thread:
         rmin, rmaj = self.bore_d[0] / 2, self.bore_d[1] / 2
         z0 = -o if mouth in ("bottom", "both") else 0.0
         z1 = L + o if mouth in ("top", "both") else L
-        cut = intersection()(self._band(rmaj, z0, z1),
+        cut = intersection()(self._band(rmaj, z0, z1, hole=True),
                              lathe([(0, z0), (rmaj + o, z0), (rmaj + o, z1), (0, z1)]))
         if c == 0:
             return cut
@@ -380,8 +563,38 @@ class Thread:
         base = sign * 360.0 * z / self.lead_per_turn + (2 * self.phase if flipped else 0.0)
         return sorted(round((base + 360.0 * k / self.starts) % 360.0, 9) % 360.0 for k in range(self.starts))
 
-    def interface(self, id: str = "thread") -> dict:
-        """The thread's record for build.json, so a part made elsewhere can be checked against it."""
+    def report(self) -> dict:
+        """How the rod and the hole engage, for a recipe's rules and build record:
+          engagement_mm   how far the rod's crests reach past the hole's (radially): the depth less
+                          half the clearance ("grow"), and its fraction of the depth (engagement)
+          backlash_mm     the axial play when the rod sits in the middle of the hole: the hole's
+                          groove less the rod's tooth, measured midway down the engaged depth
+          overhang_deg    the steepest face of the rod's and the hole's profile, from vertical, with
+                          the axis upright (45 prints without support; ISO's 60 degree thread: 60)
+          tooth_mm        the rod's tooth width at mid-depth
+        and, for partial arcs, arc_deg and the crest line's z range (arc_z_mm).
+
+            r.rule(lambda p: thread(p).report()["backlash_mm"] < 0.5, "the cap rattles")
+        """
+        R = self.d / 2
+        rod = self._profile_pts(R, False)
+        bmin, bmaj = self.bore_d
+        hole = self._profile_pts(bmaj / 2, True)
+        engaged = R - bmin / 2
+        r_mid = R - engaged / 2
+        rec = {"engagement_mm": round(engaged, 3), "engagement": round(engaged / self.depth, 3),
+               "backlash_mm": round(_width_at(hole, self.pitch, r_mid) - _width_at(rod, self.pitch, r_mid), 3),
+               "overhang_deg": round(max(_steepest(rod, self.pitch), _steepest(hole, self.pitch)), 1),
+               "tooth_mm": round(_width_at(rod, self.pitch, R - self.depth / 2), 3)}
+        if self.arc is not None:
+            half = self.arc / 720.0 * self.lead_per_turn
+            rec.update(arc_deg=self.arc, arc_taper_deg=self.arc_taper,
+                       arc_z_mm=[round(self.arc_z - half, 3), round(self.arc_z + half, 3)])
+        return rec
+
+    def interface(self, id: str = "thread", report: bool = False) -> dict:
+        """The thread's record for build.json, so a part made elsewhere can be checked against it.
+        report=True adds report()'s numbers."""
         bmin, bmaj = self.bore_d
         rec = {"id": id, "type": "thread", "hand": self.hand, "d_mm": self.d, "pitch_mm": self.pitch,
                "length_mm": self.length, "angle_deg": self.angle, "depth_mm": round(self.depth, 3),
@@ -394,4 +607,14 @@ class Thread:
             rec["profile"] = self.profile
         if self.phase:
             rec["phase_deg"] = self.phase
+        if self.tooth_width is not None:
+            rec["tooth_width"] = self.tooth_width
+        if self.backlash:
+            rec["backlash_mm"] = self.backlash
+        if self.bore_mode != "grow":
+            rec["bore_mode"] = self.bore_mode
+        if self.arc is not None:
+            rec.update(arc_deg=self.arc, arc_taper_deg=self.arc_taper, arc_z_mm=round(self.arc_z, 3))
+        if report:
+            rec["report"] = self.report()
         return rec
