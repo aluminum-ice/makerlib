@@ -23,7 +23,8 @@ from dataclasses import dataclass
 
 from solid2 import circle, hull, linear_extrude, mirror, polygon, polyhedron, rotate, rotate_extrude, translate, union
 
-from .shapes import _xy, prism
+from ._points import _xy, check_corner_radius, ring_caps, ring_sides
+from .shapes import prism
 
 _TOL = 1e-6
 
@@ -354,8 +355,7 @@ def outline_path(size, r: float, center: bool = True) -> TrackPath:
         outline_path([92, 212], 46).s_at(-60)       # the tea box's front end, 60 deg below its axis
     """
     x, y = _xy(size)
-    if r <= 0 or 2 * r > min(x, y) + 1e-9:
-        raise ValueError(f"a path's corner radius must be > 0 and fit the {x:g} x {y:g} rectangle (r = {r:g})")
+    check_corner_radius(x, y, r, positive=True)
     lx, ly = max(x - 2 * r, 0.0), max(y - 2 * r, 0.0)
     ox, oy = (0.0, 0.0) if center else (x / 2, y / 2)
     cs = [(lx / 2, ly / 2), (-lx / 2, ly / 2), (-lx / 2, -ly / 2), (lx / 2, -ly / 2)]
@@ -492,16 +492,9 @@ def _sweep_points(profile, span, whole, segments):
     m = len(pts)
     verts = [[x + u * nx, y + u * ny, z] for x, y, nx, ny in stations for u, z in pts]
     rings = len(stations)
-    faces = []
-    last = rings if whole else rings - 1
-    for i in range(last):
-        a, b = i * m, ((i + 1) % rings) * m
-        for j in range(m):
-            jn = (j + 1) % m
-            faces += [[a + j, a + jn, b + jn], [a + j, b + jn, b + j]]
+    faces = ring_sides(rings, m, loop=whole, flip=True)
     if not whole:
-        faces.append(list(range(m - 1, -1, -1)))
-        faces.append([(rings - 1) * m + j for j in range(m)])
+        faces += list(ring_caps(rings, m, flip=True))
     return polyhedron(points=verts, faces=faces)
 
 
