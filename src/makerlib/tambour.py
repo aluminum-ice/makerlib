@@ -23,7 +23,8 @@ from solid2 import circle, cube, cylinder, hull, linear_extrude, offset, polygon
 from . import flex
 from .fit import EPS, OVERSHOOT, clearance
 from .paths import TrackPath, sweep_path
-from .shapes import _dedupe, prism, stadium_2d
+from ._points import _dedupe
+from .shapes import prism, profiled_extrude, stadium_2d
 
 RIBS = ("square", "trapezoid")
 FILM_SIDES = ("inside", "outside")
@@ -354,7 +355,6 @@ class Tambour:
             body += hull()(translate([0, 0, h - c - EPS])(linear_extrude(EPS)(foot)),
                            translate([0, 0, h - EPS])(linear_extrude(EPS)(offset(delta=-c)(foot))))
         if fillet:
-            from .shapes import profiled_extrude
             body += translate([0, 0, self.slat_t - EPS])(profiled_extrude(foot, fillet + EPS, bottom=("round", -fillet, fillet),
                                                                          convex=True))
         return body

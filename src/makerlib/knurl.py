@@ -24,6 +24,8 @@ import math
 
 from solid2 import polyhedron
 
+from .shapes import _edge
+
 KNURL_KINDS = ("diamond", "left", "right", "straight")
 _EPS = 1e-9
 
@@ -92,19 +94,26 @@ def _split(poly, f, snap=None):
 
 
 def _end(spec, step):
-    """A knurl end: None, a number c (a 45 degree chamfer), ("chamfer", c) or ("round", r).
+    """A knurl end: None, a number c (a 45 degree chamfer), ("chamfer", c) or ("round", r)
+    (profiled_extrude's edge grammar, 45 degree chamfers and circular rounds only).
     Returns (size, nodes): nodes are (t, inset) from the end face (t = 0, inset = size) to where
     the edge meets the side (t = size, inset 0), a round as a polyline every `step` degrees."""
     if spec is None or (isinstance(spec, (int, float)) and spec == 0):
         return 0.0, None
     if isinstance(spec, (int, float)):
         return float(spec), None                         # the plain chamfer, by its own formula
-    if not isinstance(spec, (tuple, list)) or len(spec) != 2 or spec[0] not in ("chamfer", "round"):
-        raise ValueError(f"a knurl's end is a number (a 45 degree chamfer), ('chamfer', c) or ('round', r): got {spec!r}")
-    c = float(spec[1])
+    bad = f"a knurl's end is a number (a 45 degree chamfer), ('chamfer', c) or ('round', r): got {spec!r}"
+    if not isinstance(spec, (tuple, list)) or len(spec) != 2:
+        raise ValueError(bad)
+    if isinstance(spec[1], (int, float)) and spec[1] == 0 and spec[0] in ("chamfer", "round"):
+        return 0.0, None
+    try:
+        kind, c, _ = _edge(spec)
+    except ValueError:
+        raise ValueError(bad) from None
     if c < 0:
         raise ValueError("a knurl's end chamfer or round must be >= 0")
-    if spec[0] == "chamfer" or c == 0:
+    if kind == "chamfer":
         return c, None
     n = max(2, math.ceil(90 / max(step, 1.0)))
     nodes = []
@@ -262,15 +271,22 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
 
     # trim to 0 <= z <= h, then cut along the chamfers' edges and where their cones meet the grooves
     polys = []
+    lo_c = bottom if bottom else -math.inf                     # where C(z) is R (the ends' cuts don't reach)
+    hi_c = h - top if top else math.inf
     for t in tris:
-        _, t = _split(t, lambda x: x[1], snap=0.0)
-        if len(t) < 3:
-            continue
-        t, _ = _split(t, lambda x: x[1] - h, snap=h)
-        if len(t) < 3:
-            continue
+        z0, z1 = min(x[1] for x in t), max(x[1] for x in t)
+        if z0 < _EPS:
+            _, t = _split(t, lambda x: x[1], snap=0.0)
+            if len(t) < 3:
+                continue
+        if z1 > h - _EPS:
+            t, _ = _split(t, lambda x: x[1] - h, snap=h)
+            if len(t) < 3:
+                continue
         pieces = [t]
         for zc in cuts:
+            if z0 - zc >= _EPS or z1 - zc <= -_EPS:            # all on one side: _split keeps it whole
+                continue
             nxt = []
             for pc in pieces:
                 lo, hi = _split(pc, lambda x, zc=zc: x[1] - zc, snap=zc)
@@ -279,6 +295,9 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
         if bottom or top:
             nxt = []
             for pc in pieces:
+                if lo_c <= min(x[1] for x in pc) and max(x[1] for x in pc) <= hi_c:
+                    nxt.append(pc)                             # C = R there and F <= R: nothing to cut
+                    continue
                 lo, hi = _split(pc, lambda x: F(*x) - C(x[1]))
                 nxt += [x for x in (lo, hi) if len(x) >= 3]
             pieces = nxt

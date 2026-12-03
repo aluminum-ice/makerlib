@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from solid2 import cube, union
 
 
+BIG = 2000.0     # size of the cutting blocks: far larger than any printable part
+
+
 @dataclass
 class Slice:
     index: int
@@ -22,8 +25,10 @@ class Slice:
 
 def slice_z(obj, cuts, z_max: float, z0: float = 0.0, footprint=None, fill_remainder: bool = True):
     """Cut obj at the given heights. Returns one Slice per layer, bottom first; cuts outside
-    (z0, z_max) are ignored. footprint = ((x0, y0), (sx, sy)) of the cutting slabs (default: huge)."""
-    (ox, oy), (sx, sy) = footprint or ((-1000.0, -1000.0), (2000.0, 2000.0))
+    (z0, z_max) are ignored. footprint = ((x0, y0), (sx, sy)) of the cutting slabs (default: BIG
+    square, centred, like cut()'s blocks). A Slice's index counts every layer between the cuts,
+    so a zero-height layer (a cut repeated) is skipped but keeps its number."""
+    (ox, oy), (sx, sy) = footprint or ((-BIG / 2, -BIG / 2), (BIG, BIG))
     zs = sorted(z for z in cuts if z0 < z < z_max)
     bounds = [z0, *zs] + ([z_max] if fill_remainder else [])
     out = []
@@ -42,9 +47,6 @@ def arrange(slices, pitch_x: float, per_row: int | None = None, pitch_y: float =
         row, col = (divmod(i, per_row) if per_row else (0, i))
         placed.append(s.obj.translate([col * pitch_x, row * pitch_y, -s.z0 if to_bed else 0]))
     return union()(*placed) if placed else union()()
-
-
-BIG = 2000.0     # size of the cutting blocks: far larger than any printable part
 
 
 def cut(obj, axis: str = "x", at: float = 0.0, keep: str = "-"):
