@@ -9,6 +9,15 @@ from dataclasses import dataclass
 from solid2 import translate, union, mirror
 
 
+AXES_2D = ("x", "y")
+
+
+def _axis(axis):
+    if axis not in AXES_2D:
+        raise ValueError(f"axis must be one of {AXES_2D}: got {axis!r}")
+    return axis
+
+
 def place(obj, points):
     """Union of copies of obj translated to each point."""
     return union()(*[translate([p[0], p[1], p[2] if len(p) > 2 else 0])(obj) for p in points])
@@ -35,6 +44,7 @@ def grid(nx: int, ny: int, pitch, origin=(0.0, 0.0), center: bool = False):
 def line(n: int, pitch: float, axis: str = "x", origin=(0.0, 0.0)):
     """n points along one axis (vent slots, rows of holes)."""
     ox, oy = origin
+    _axis(axis)
     return [(ox + i * pitch, oy) if axis == "x" else (ox, oy + i * pitch) for i in range(n)]
 
 
@@ -49,6 +59,8 @@ def polar(n: int, r: float, start: float = 0.0, step: float | None = None, cente
 
 def mirror_copy(obj, axis: str = "x", at: float = 0.0):
     """obj plus its mirror image across the plane axis = at."""
+    if axis not in ("x", "y", "z"):
+        raise ValueError(f"axis must be x, y or z: got {axis!r}")
     v = {"x": [1, 0, 0], "y": [0, 1, 0], "z": [0, 0, 1]}[axis]
     shift = [2 * at * c for c in v]
     return obj + translate(shift)(mirror(v)(obj))
@@ -80,6 +92,9 @@ class Row:
     def points(self, axis: str = "x", at=(0.0, 0.0), where: str = "centers"):
         """The item positions as (x, y) points for place(): along `axis`, at the other coordinate
         given by `at` (the coordinate along the axis is ignored)."""
+        _axis(axis)
+        if where not in ("centers", "starts"):
+            raise ValueError(f"where must be 'centers' or 'starts': got {where!r}")
         vals = self.centers if where == "centers" else self.starts
         return [(v, at[1]) if axis == "x" else (at[0], v) for v in vals]
 
