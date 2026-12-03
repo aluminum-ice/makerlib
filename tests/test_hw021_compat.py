@@ -106,7 +106,11 @@ def test_lip_joint(old, kw):
 
 
 @pytest.mark.parametrize("kw", [{}, dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9, squeeze=0.0)])
-def test_tongue_groove(old, kw):
+def test_tongue_groove(old, kw, monkeypatch):
+    # 0.24: sweep_outline is paths.sweep_path by default (the same solid); fast=False builds 0.20's
+    import functools
+    import makerlib.joints
+    monkeypatch.setattr(makerlib.joints, "sweep_outline", functools.partial(ml.sweep_outline, fast=False))
     a, b = ml.TongueGroove(**kw), old.TongueGroove(**kw)
     for m in ("groove", "tongue", "gasket"):
         same(getattr(a, m)((60, 40), 5), getattr(b, m)((60, 40), 5))

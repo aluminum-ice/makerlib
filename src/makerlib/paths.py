@@ -12,9 +12,9 @@ Frame: paths lie in the xy plane. A path runs from s = 0 to s = length; a closed
 s0 > s1 means "forward from s0, through s = 0, to s1". The profile coordinate u is measured to
 the RIGHT of the direction of travel: outlines run counter-clockwise, so u > 0 is outward.
 
-shapes.sweep_outline(size, r, profile) is sweep_path(profile, outline_path(size, r)): the same
-pieces (prisms along the sides, rotate_extrude round the corners), but sweep_path can stop and
-start anywhere along the outline and follows any path of lines and arcs.
+shapes.sweep_outline(size, r, profile) is sweep_path(profile, outline_path(size, r)) (it calls it
+since 0.24), and shapes.edge_ring sweeps its profile as points: one polyhedron. sweep_path can
+also stop and start anywhere along the outline and follows any path of lines and arcs.
 """
 from __future__ import annotations
 

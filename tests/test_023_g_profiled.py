@@ -1,5 +1,6 @@
-"""0.23 track G: profiled_extrude builds exactly as 0.22 did by default (so recorded parts keep
-their STL fingerprint); fast=True is the opt-in cheaper build of the same solid."""
+"""0.23 track G: profiled_extrude(fast=False) builds exactly as 0.22 did (so recorded parts keep
+their STL fingerprint); fast=True (opt-in in 0.23, the default since 0.24) is the cheaper build of
+the same solid."""
 import shutil
 
 import pytest
@@ -40,7 +41,8 @@ CASES = [  # shape, h, top, bottom, steps, convex
 
 @pytest.mark.parametrize("shape, h, top, bottom, steps, convex", CASES)
 def test_default_builds_exactly_as_before(shape, h, top, bottom, steps, convex):
-    new = profiled_extrude(shape, h, top=top, bottom=bottom, steps=steps, convex=convex)
+    # 0.24: fast=True is the default; fast=False builds what 0.22 and 0.23 did
+    new = profiled_extrude(shape, h, top=top, bottom=bottom, steps=steps, convex=convex, fast=False)
     assert new.as_scad() == old_build(shape, h, top, bottom, steps, convex).as_scad()
 
 
@@ -52,7 +54,7 @@ def test_default_builds_exactly_as_before(shape, h, top, bottom, steps, convex):
     (U, 4, 0.6, 0.6, False),
 ])
 def test_fast_is_the_same_solid(render, shape, h, top, bottom, convex):
-    plain = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex)
+    plain = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=False)
     fast = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=True)
     assert fast.as_scad() != plain.as_scad()
     if convex:
@@ -66,9 +68,9 @@ def test_fast_is_the_same_solid(render, shape, h, top, bottom, convex):
 def test_fast_only_where_it_applies():
     # different profiles top and bottom (stepped), or a flare: the usual build even with fast=True
     for kw in (dict(top=0.6, bottom=("round", 1)), dict(top=-0.6, bottom=-0.6), dict(top=0.5, bottom=("round", -1, 1), convex=True)):
-        assert profiled_extrude(RR, 5, fast=True, **kw).as_scad() == profiled_extrude(RR, 5, **kw).as_scad()
+        assert profiled_extrude(RR, 5, fast=True, **kw).as_scad() == profiled_extrude(RR, 5, fast=False, **kw).as_scad()
     # with square=, the carried-out body is built fast too
     sq = translate([-20, -20])(square([5, 40]))
-    a = profiled_extrude(RR, 5, top=0.6, bottom=0.6, square=sq)
+    a = profiled_extrude(RR, 5, top=0.6, bottom=0.6, square=sq, fast=False)
     b = profiled_extrude(RR, 5, top=0.6, bottom=0.6, square=sq, fast=True)
     assert a.as_scad() != b.as_scad()
