@@ -16,7 +16,8 @@ calibrate the limit (examples/strain_coupon), which takes the rest in.
   gusset_cantilever   a constant beam with a gusset at its root (SnapHook)
   fixed_beam          12 t d / L^2: a strip held at both ends, pushed d at its middle (6 t d / L^2
                       with pinned ends)
-  c_ring              a split ring (C clip) opened by `opening` at its mouth
+  c_ring              a split ring (C clip) opened by `opening` at its mouth, thin or thick (a
+                      curved bar: Winkler-Bach, Castigliano), bending on the arcs you say
   ring_ovalize        1.07 t dd / r^2: a closed ring pushed out of round (a bumper ring);
                       ring_stretch: whether it must stretch instead
   clamped_plate       4 / (1 - nu^2) t w / r^2: a round skin or lid, its edge held, bulged w
@@ -30,20 +31,24 @@ The limits come from makerlib.fit: strain_limit(material, use, layers), the mate
 fit profile's strain section (calibration). check() refuses a strain over its limit with a
 message that says what to change; the blocks call it through check_block() and report their
 numbers in their interface() with report(), which the build record's `flex` section collects.
+A strain that a correction in makerlib 0.22.1 puts over a limit it passed before is reported, not
+refused (StrainWarning, and a "warning" in the records): 0.23 refuses it.
 
     eps = cantilever(t=1.5, deflection=1.45, length=13.15)        # 0.0189
     check("the tab", eps, strain_limit("PLA", "repeated"), "make the hook smaller")
 """
 from __future__ import annotations
 
+import dataclasses
 import math
+import weakref
 
 from .fit import LAYERS, USES, material_name, strain_limit
 
 __all__ = ["cantilever", "tapered_cantilever", "taper_factor", "cantilever_sections", "gusset_cantilever",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
            "film_bend", "deflection_for", "check", "check_block", "block_limit",
-           "report", "record", "recording", "strain_limit", "USES", "LAYERS"]
+           "report", "record", "recording", "StrainWarning", "strain_limit", "USES", "LAYERS"]
 
 
 def _positive(**kw):
@@ -197,32 +202,106 @@ def fixed_beam(t: float, deflection: float, span: float, ends: str = "fixed") ->
 
 
 # ---------------------------------------------------------------- split rings
-def c_ring(t: float, opening: float, r: float, mouth_deg: float = 0.0, root_deg: float = 180.0) -> float:
+def _ring_shift(t: float, r: float) -> float:
+    """e = r - r_n: how far a rectangular curved bar's neutral axis (r_n = t / ln(ro / ri)) sits
+    inside its centroid (r, the mean radius), for t across. A series for thin bars, where the
+    difference of two near-equal numbers would lose its digits: e = r s / (1 + s),
+    s = x^2 / 3 + x^4 / 5 + ..., x = t / (2 r)."""
+    x = t / (2 * r)
+    if x < 0.01:
+        s = x * x / 3 + x ** 4 / 5 + x ** 6 / 7 + x ** 8 / 9
+    else:
+        s = math.atanh(x) / x - 1
+    return r * s / (1 + s)
+
+
+def c_ring(t: float, opening: float, r: float, mouth_deg: float = 0.0, root_deg: float = 180.0, *,
+           arcs=None, load_r: float | None = None, nu: float = 0.35) -> float:
     """Peak strain of a split ring (a C clip) whose mouth is opened by `opening` (mm, the total:
-    both jaws together), t thick radially, r its mean radius (to the middle of the wall).
+    both jaws together), t thick radially, r its mean radius (to the middle of the wall), thin or
+    thick (t up to nearly 2 r: a latch's clip, t 2.4 on r 2.8).
 
-    Angles from the middle of the mouth, round the ring: the jaws' tips at +-mouth_deg (0: a ring
-    cut through at one point; a C clip's open mouth is wider), each jaw a curved beam fixed at
-    root_deg (180: a free ring, each half held only by the other at the back; less where a back
-    plate or an arm holds the ring). Forces F pull the tips apart across the mouth; the moment at
-    angle a is F r (cos(mouth) - cos(a)), largest at the root. By Castigliano, each tip moves
-    F r^3 / (E I) * Q with Q the integral of (cos(mouth) - cos(a))^2 from mouth to root, so
+    Angles in degrees from the middle of the mouth, round the ring either way: the jaws' tips at
+    +-mouth_deg (0: a ring cut through at one point; a C clip's open mouth is wider), each jaw a
+    curved beam from its tip to root_deg (180: a free ring, each half held only by the other at
+    the back; less where a back plate holds the ring: the ring past root_deg is taken as rigid).
+    arcs, instead of root_deg: the arcs (a0, a1) of the ring that bend, both sides listed (a jaw
+    side's arcs and the other's: ((m, 180), (m, 180)) is a free ring), the rest rigid: a ring held
+    at its back by a plate, ((m, 140), (m, 140)); a latch's clip whose jaws are stiffened by the
+    arm and the tail it joins and whose back bends, ((115, 180), (130, 180)). An arc may run past
+    180 on a side held further round (up to 360). The pushing pair of forces F, square to the
+    mouth's axis (pulling the jaws apart across it), acts where the jaws are touched: at load_r
+    from the ring's centre, mouth_deg round (default r, the middle of the wall; a clip snapping
+    over a pin or a cable is touched at its inner corners, load_r = r - t / 2).
 
-        eps = (cos(mouth) - cos(root)) * t * opening / (4 * Q * r^2)
+    The model: a curved bar (Winkler-Bach), its sections plane, the bar thick or thin. A section
+    at angle a carries, per unit F, the bending moment m = r cos a - d0 about its centroid
+    (d0 = load_r cos(mouth): the forces' line, from the centre toward the mouth), the hoop force
+    n = -cos a (tension at the back) and the shear v = sin a. The stress across the wall is
 
-    A ring cut at one point and free (mouth 0, root 180): Q = 3 pi / 2, eps = t * opening /
-    (3 pi r^2). Thin-ring theory: good for t < r / 2 or so; a thick clip (t near r) is stiffer
-    and strains more at its inside than this says."""
+        sigma(rho) = F (n / A + m (rho - r_n) / (A e rho)),   r_n = t / ln(ro / ri), e = r - r_n
+
+    (A = t per unit width; for a thin ring e -> t^2 / (12 r) and this is n / A + m y / I). The
+    mouth opens by F C, C (per unit width, over E) the strain energy of the bending arcs by
+    Castigliano: the integral over them of m^2 / (A e) + r n^2 / A + 2 n m / A + 2 k (1 + nu)
+    r v^2 / A (bending, hoop force, their coupling in a curved bar, shear with k = 1.2 for a
+    rectangle). So F = opening / C, and the strain is the peak of |sigma| / E on the inner and
+    outer faces (at the ends of the arcs or at 180 degrees: sigma is linear in cos a): the inner
+    face at the back, opened. The integrals are done in closed form.
+
+    Sources: Boresi and Schmidt, "Advanced Mechanics of Materials", 6th ed., chapter 9 (curved
+    beam flexure: the Winkler-Bach stress; the deflections of thick curved bars by their strain
+    energy, with the coupling term -M N / (A E R)); Roark, "Formulas for Stress and Strain", 7th
+    ed., chapter 9 (curved beams; thick rings: I replaced by A e R). For a thin ring cut at one
+    point (mouth 0, root 180, no hoop or shear terms) it is the textbook t opening / (3 pi r^2).
+
+    Checked against a plane-stress finite-element model of the ring (QM6 quadrilaterals, the
+    mesh converged; tests/test_0221_s_cring.py runs a coarse copy): within 2 % for free rings of
+    t / r 0.1 to 0.85 (mouths 30-61 degrees), within 1.5 % for a thick ring stiffened at its jaws
+    and bending at its back (a latch's clip), and 3-5 % under for a ring clamped at its root (the
+    corner where the clamp starts concentrates the stress). The thin-ring formula this replaces
+    (0.22.0) read 0.96x the finite-element strain at t / r 0.1, 0.85x at 0.4, 0.69x at 0.85.
+
+        c_ring(t=2, opening=1.5, r=6)                         # a 2 mm C on a 10 mm rod, free
+        c_ring(t=2, opening=1.5, r=6, mouth_deg=30, root_deg=140, load_r=5)   # held by a plate
+    """
     _positive(t=t, r=r)
-    if not 0 <= mouth_deg < root_deg <= 180:
-        raise ValueError("c_ring needs 0 <= mouth_deg < root_deg <= 180 (degrees from the middle of the mouth)")
-    a0, a1 = math.radians(mouth_deg), math.radians(root_deg)
-    c0 = math.cos(a0)
+    if t >= 2 * r:
+        raise ValueError("c_ring's wall t must be thinner than the ring's diameter (t < 2 r): a ring with a hole")
+    if not 0 <= nu < 0.5:
+        raise ValueError("nu (Poisson's ratio) must be 0 to 0.5 (0.35 for PLA)")
+    if arcs is None:
+        if not 0 <= mouth_deg < root_deg <= 180:
+            raise ValueError("c_ring needs 0 <= mouth_deg < root_deg <= 180 (degrees from the middle of the mouth)")
+        arcs = ((mouth_deg, root_deg), (mouth_deg, root_deg))
+    else:
+        arcs = [(float(a0), float(a1)) for a0, a1 in arcs]
+        if not arcs or not 0 <= mouth_deg < 180 or any(not mouth_deg <= a0 < a1 <= 360 for a0, a1 in arcs):
+            raise ValueError("c_ring's arcs are (a0, a1) pairs, mouth_deg <= a0 < a1 <= 360 degrees from the middle "
+                             "of the mouth, at least one")
+    ri, ro = r - t / 2, r + t / 2
+    e = _ring_shift(t, r)
+    rn = r - e
+    A = t
+    d0 = (r if load_r is None else load_r) * math.cos(math.radians(mouth_deg))
+    if load_r is not None and not ri - 1e-9 <= load_r <= ro + 1e-9:
+        raise ValueError("load_r, where the jaws are touched, must be on the wall: r - t/2 to r + t/2")
+    C = 0.0
+    peaks = []
+    for a0, a1 in arcs:
+        b0, b1 = math.radians(a0), math.radians(a1)
+        i0 = b1 - b0
+        i1 = math.sin(b1) - math.sin(b0)
+        i2 = i0 / 2 + (math.sin(2 * b1) - math.sin(2 * b0)) / 4
+        mm = r * r * i2 - 2 * r * d0 * i1 + d0 * d0 * i0             # integral of m^2
+        nm = -r * i2 + d0 * i1                                         # integral of n m
+        C += mm / (A * e) + r * i2 / A + 2 * nm / A + 2 * 1.2 * (1 + nu) * r * (i0 - i2) / A
+        peaks += [b0, b1] + [math.radians(x) for x in (180.0, 360.0) if a0 < x < a1]
 
-    def prim(a):                                   # antiderivative of (c0 - cos a)^2
-        return c0 * c0 * a - 2 * c0 * math.sin(a) + a / 2 + math.sin(2 * a) / 4
-    q = prim(a1) - prim(a0)
-    return (c0 - math.cos(a1)) * t * opening / (4 * q * r * r)
+    def sigma(a, rho):
+        return abs(-math.cos(a) / A + (r * math.cos(a) - d0) * (rho - rn) / (A * e * rho))
+    peak = max(sigma(a, rho) for a in peaks for rho in (ri, ro))
+    return peak * opening / C
 
 
 # ---------------------------------------------------------------- closed rings
@@ -389,10 +468,18 @@ def film_bend(t: float, radius: float) -> float:
 _records: list = []                                # open recording() lists
 
 
+class StrainWarning(UserWarning):
+    """A strain over its limit that is reported instead of refused: a corrected strain model, or a
+    check a block didn't have, puts a design over a limit it passed before (makerlib 0.22.1). The
+    design still builds, its build record's flex entry carries a "warning"; 0.23 refuses it."""
+
+
 class recording:
     """Collects every block check made inside it: with flex.recording() as log: ... gives a list
-    of {block, what, strain, limit, material, use, layers}. The recipe runner records each part's
-    flexing blocks this way."""
+    of {block, what, strain, limit, material, use, layers, key} (and warning, when the strain is
+    over its limit but only reported: StrainWarning). key tells blocks apart: the block's type and
+    its numbers (its repr), the same for the same block made twice. The recipe runner records each
+    part's flexing blocks this way."""
     def __enter__(self):
         self.log = []
         _records.append(self.log)
@@ -408,13 +495,9 @@ def _describe(material, use, layers) -> str:
     return f"{material_name(material)}, {how}, {layers} the layers"
 
 
-def check(what: str, strain: float, limit: float, fix: str, material=None, use=None, layers=None,
-          explicit: bool = False) -> None:
-    """Refuse a strain over its limit: a ValueError that names the part (`what`), the strain, the
-    limit and where it comes from, and `fix` (what to change in the design). With material/use/
-    layers it also says how to raise the limit; explicit=True: the limit was passed as max_strain."""
-    if strain <= limit:
-        return
+def _over(what: str, strain: float, limit: float, fix: str, material=None, use=None, layers=None,
+          explicit: bool = False) -> str:
+    """The message for a strain over its limit (see check)."""
     if explicit or use is None:
         src, more = "", "or pass max_strain for a tougher material"
     else:
@@ -422,7 +505,17 @@ def check(what: str, strain: float, limit: float, fix: str, material=None, use=N
         more = ("or a tougher material (material='PETG', 'nylon'; see makerlib.fit.materials())"
                 + (", use='once' if it is assembled and left" if use == "repeated" else "")
                 + ", a limit calibrated with the strain coupon (a fit profile's strain section), or max_strain")
-    raise ValueError(f"{what} would bend {100 * strain:.1f} % (over {100 * limit:.1f} %{src}): {fix}, {more}")
+    return f"{what} would bend {100 * strain:.1f} % (over {100 * limit:.1f} %{src}): {fix}, {more}"
+
+
+def check(what: str, strain: float, limit: float, fix: str, material=None, use=None, layers=None,
+          explicit: bool = False) -> None:
+    """Refuse a strain over its limit: a ValueError that names the part (`what`), the strain, the
+    limit and where it comes from, and `fix` (what to change in the design). With material/use/
+    layers it also says how to raise the limit; explicit=True: the limit was passed as max_strain."""
+    if strain <= limit:
+        return
+    raise ValueError(_over(what, strain, limit, fix, material, use, layers, explicit))
 
 
 def block_limit(block) -> float:
@@ -433,30 +526,104 @@ def block_limit(block) -> float:
                         getattr(block, "layers", "along"))
 
 
+_notes: dict = {}                                  # id(block) -> (weakref to it, {what, warning})
+
+
+def _note(block, **kw) -> None:
+    """Keep what a check said about a block (its "what", a warning) for its interface's report(),
+    beside the block, not on it (a block copied from its __dict__ mustn't carry it)."""
+    i = id(block)
+    entry = _notes.get(i)
+    if entry is None or entry[0]() is not block:
+        try:
+            ref = weakref.ref(block, lambda _r, i=i: _notes.pop(i, None))
+        except TypeError:                              # a block that takes no weak reference: report() goes without
+            return
+        entry = _notes[i] = (ref, {})
+    entry[1].update(kw)
+
+
+def _noted(block, k: str):
+    entry = _notes.get(id(block))
+    return entry[1].get(k) if entry is not None and entry[0]() is block else None
+
+
+def _key(block, kind: str) -> str:
+    """What tells blocks apart in a recording: the kind and the block's fields (a dataclass's, else
+    its attributes), whole numbers as floats (SnapPeg(d=5) is SnapPeg(d=5.0))."""
+    def norm(v):
+        if isinstance(v, bool) or not isinstance(v, (int, float, tuple, list, dict)):
+            return v
+        if isinstance(v, (tuple, list)):
+            return tuple(norm(x) for x in v)
+        if isinstance(v, dict):
+            return tuple(sorted((k, norm(x)) for k, x in v.items()))
+        return float(v)
+    if dataclasses.is_dataclass(block):
+        fields = [(f.name, norm(getattr(block, f.name, None))) for f in dataclasses.fields(block)]
+    elif hasattr(block, "__dict__"):
+        fields = sorted((k, norm(v)) for k, v in vars(block).items() if not k.startswith("_"))
+    else:
+        fields = repr(block)
+    return f"{kind}:{type(block).__name__}{fields!r}"
+
+
 def record(block, kind: str, what: str, strain: float) -> None:
     """Note a block's strain and limit in every open recording() (the build record's flex
     section). check_block() does it; a block with its own check (Tambour.check) calls it."""
+    _note(block, what=what)
     if _records:
         entry = {"block": kind, "what": what, "strain": round(strain, 4), **report(block, strain)}
         entry["limit"] = entry.pop("strain_limit")
+        entry["key"] = _key(block, kind)
         for log in _records:
             log.append(dict(entry))
 
 
-def check_block(block, kind: str, what: str, strain: float, fix: str) -> None:
+def check_block(block, kind: str, what: str, strain: float, fix: str, was: float | None = None) -> None:
     """A block's strain check: its limit (block_limit), recorded for the build record, refused
-    with check() when over. kind is the block's interface type ("snap-hook")."""
+    with check() when over. kind is the block's interface type ("snap-hook").
+
+    was: the strain the block's check worked out before a correction to its strain model (0.22.0's
+    number; 0.0 for a block that had no check). A strain over the limit that `was` under it is
+    reported, not refused, so a design that built keeps building: a StrainWarning, and a "warning"
+    in the build record's flex entry and in the block's interface (makerlib 0.22.1; 0.23 refuses)."""
+    warning = graced(block, what, strain, fix, was)
+    _note(block, warning=warning)
     record(block, kind, what, strain)
-    check(what, strain, block_limit(block), fix, getattr(block, "material", None),
-          getattr(block, "use", "repeated"), getattr(block, "layers", "along"),
-          getattr(block, "max_strain", None) is not None)
+    if warning:
+        import warnings
+        warnings.warn(warning, StrainWarning, stacklevel=3)
+        return
+    check(what, strain, block_limit(block), fix, getattr(block, "material", None), getattr(block, "use", "repeated"),
+          getattr(block, "layers", "along"), getattr(block, "max_strain", None) is not None)
+
+
+def graced(block, what: str, strain: float, fix: str, was: float | None) -> str | None:
+    """The warning check_block gives instead of refusing a strain over the block's limit that
+    `was` (the number before a correction) under it; None when there is none to give."""
+    limit = block_limit(block)
+    if not (strain > limit and was is not None and was <= limit):
+        return None
+    why = (f"it read {100 * was:.1f} % before makerlib 0.22.1 corrected its strain" if was
+           else "makerlib 0.22.1 adds this check")
+    return (_over(what, strain, limit, fix, getattr(block, "material", None), getattr(block, "use", "repeated"),
+                  getattr(block, "layers", "along"), getattr(block, "max_strain", None) is not None)
+            + f". Reported, not refused: {why}; 0.23 refuses it")
 
 
 def report(block, strain: float | None) -> dict:
     """The strain fields of a block's interface(): its strain, the limit and where the limit
-    comes from (material, use, layers; material "max_strain" when it was given)."""
+    comes from (material, use, layers; material "max_strain" when it was given), what bends (the
+    check's "what") and, for a strain over its limit that is only reported (StrainWarning), the
+    warning."""
     explicit = getattr(block, "max_strain", None) is not None
-    return {"strain": None if strain is None else round(strain, 4),
-            "strain_limit": round(block_limit(block), 4),
-            "material": "max_strain" if explicit else material_name(getattr(block, "material", None)),
-            "use": getattr(block, "use", "repeated"), "layers": getattr(block, "layers", "along")}
+    out = {"strain": None if strain is None else round(strain, 4),
+           "strain_limit": round(block_limit(block), 4),
+           "material": "max_strain" if explicit else material_name(getattr(block, "material", None)),
+           "use": getattr(block, "use", "repeated"), "layers": getattr(block, "layers", "along")}
+    if _noted(block, "what"):
+        out["what"] = _noted(block, "what")
+    if _noted(block, "warning") and strain is not None and strain > out["strain_limit"]:
+        out["warning"] = _noted(block, "warning")
+    return out

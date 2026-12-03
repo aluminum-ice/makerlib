@@ -32,7 +32,8 @@ def test_clip_latch_open_hook_one_jaw():
     flipper = ClipLatch(ring_fit=0.3, clip_fit=0.3, mouth=2.6, hook="open", max_strain=0.04)
     closed = ClipLatch(ring_fit=0.3, clip_fit=0.3, mouth=2.6, max_strain=0.04)
     assert flipper.jaw_spread() == pytest.approx(0.2) == closed.jaw_spread()     # the jaw 1.3 below the pin's centre
-    assert flipper.strain() == pytest.approx(0.0358, abs=1e-4)
+    assert flipper._strain_0220() == pytest.approx(0.0358, abs=1e-4)                  # 0.22.0's model
+    assert flipper.strain() == pytest.approx(0.0209, abs=1e-4)                        # 0.22.1: c_ring, one jaw
 
 
 def test_open_hook_jaw_is_mouth_half_below_the_pin(render):

@@ -673,13 +673,35 @@ class SnapPeg:
         if self.barb_z() < 1.0 or self.slit_h > self.h - 1.0:
             raise ValueError("the peg is too short for its barb and slit")
         _flex.check_block(self, "snap-peg", "the prongs passing the neck", self.strain(),
-                         "make the peg longer or the barb smaller")
+                         "make the peg longer or the barb smaller", was=self._strain_0220())
+
+    def travel(self) -> float:
+        """How far each prong is pushed in as the barb passes the neck: barb - clearance(fit) / 2
+        (the socket is cut clearance / 2 bigger in radius than the peg; as LipJoint's bead)."""
+        return max(0.0, self.barb - clearance(self.fit) / 2)
+
+    def prong_c(self) -> float:
+        """How far the prong's outermost fibre is from its section's centroid (mm): the section is
+        the peg's circle (d) cut by the slit, a circular segment, its chord slit / 2 off the axis;
+        it bends toward the slit, about the axis through its centroid parallel to the chord. The
+        larger of the arc side's r - x and the chord side's x - slit / 2 (x: the centroid,
+        2 (r^2 - a^2)^1.5 / (3 A) from the axis, A the segment's area)."""
+        r, a = self.d / 2, self.slit / 2
+        area = r * r * math.acos(a / r) - a * math.sqrt(r * r - a * a)
+        x = 2 * (r * r - a * a) ** 1.5 / (3 * area)
+        return max(r - x, x - a)
 
     def strain(self) -> float:
-        """The prongs' peak bending strain as the barb passes the neck (a cantilever bent by `barb`
-        at its tip)."""
-        t = self.d / 2 - self.slit / 2
-        return _flex.cantilever(t, self.barb, self.slit_h)
+        """The prongs' peak bending strain as the barb passes the neck: each prong a cantilever
+        slit_h long, pushed travel() at its tip, its outer fibre prong_c() from the neutral axis:
+        3 c travel / slit_h^2 (flex.cantilever of a section 2 c thick; 1.5 t d / L^2 for a
+        rectangle). makerlib 0.22.0 pushed it the whole barb and took the prong as a rectangle
+        (d - slit) / 2 thick (_strain_0220): 1.5x too far and 17 % too thin at the defaults."""
+        return _flex.cantilever(2 * self.prong_c(), self.travel(), self.slit_h)
+
+    def _strain_0220(self) -> float:
+        """makerlib 0.22.0's strain: a rectangle (d - slit) / 2 thick, pushed the whole barb."""
+        return _flex.cantilever(self.d / 2 - self.slit / 2, self.barb, self.slit_h)
 
     def _rise(self) -> float:
         import math
@@ -953,7 +975,8 @@ class SlideKey:
         mapping (u, v, w) -> (w, u, v) turns it into (y, z) and runs it along x."""
         D, b, z = self.slot_depth, self.detent + grow, self._at(length)
         half = self.detent_land / 2 + grow * math.tan(math.radians(22.5))
-        sec = polygon([(D + EPS, z - half - b), (D - b, z - half), (D - b, z + half), (D + EPS, z + half + b)])
+        e = b + EPS                                        # the flanks at 45 degrees on into the floor (EPS)
+        sec = polygon([(D + EPS, z - half - e), (D - b, z - half), (D - b, z + half), (D + EPS, z + half + e)])
         w = self.head_w + 2 * OVERSHOOT if grow else self._bump_w     # the notch runs right across the head
         return translate([-w / 2, 0, 0])(rotate([90, 0, 90])(linear_extrude(w)(sec)))
 
