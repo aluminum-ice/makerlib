@@ -1,7 +1,8 @@
 """
 Hole patterns and standoffs: the bolt patterns of boards, drives, fans and printers. And
 perforation: a field of hex, round or slot holes clipped to an outline (grilles, vented lids),
-with its hole count and open area.
+with its hole count and open area. And solids round the z axis: radial_solid (its section changes
+with height and direction: a cup with a spout) and wrap_pattern (a texture wrapped round one).
 
 A pattern is an interface: two parts that share one fit each other. Patterns are centred on
 (0, 0) so they can be dropped anywhere with .at(x, y); .points gives the absolute positions.
@@ -309,9 +310,7 @@ def _hole_shape(hole: str, size, size_is: str, segments: int):
         if size_is not in ("corners", "flats"):
             raise ValueError("size_is must be 'corners' (across corners) or 'flats' (across flats)")
         R = float(size) / 2 if size_is == "corners" else float(size) / math.sqrt(3)
-        # not regular_polygon_points(6, R, angle=90): its corners differ in the last bit, which
-        # changes the rendered mesh (0.23 keeps every part's geometry)
-        pts = [(R * math.cos(math.radians(90 + 60 * i)), R * math.sin(math.radians(90 + 60 * i))) for i in range(6)]
+        pts = regular_polygon_points(6, R, angle=90)       # 0.24: the shared hexagon (0.23's own differed in the last bit)
         return pts, polygon(pts), R * math.sqrt(3), None
     if hole == "round":
         r = float(size) / 2
@@ -478,6 +477,52 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
     cutter = translate([0, 0, -depth - OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(holes2d))
     return Perforation(cutter, holes2d, len(centres), whole, part, open_area, abs(_area(outline)),
                        pitch, row_pitch, tuple(centres), float(depth))
+
+
+# ---------------------------------------------------------------- a solid round the z axis
+def radial_solid(fr, zs, segments=96, angle: float = 0.0):
+    """A solid round the z axis whose outline at every height is star-shaped about the axis
+    (each ray from the axis crosses it once): fr(z, phi) is its radius (mm) at height z in the
+    direction phi (radians, counter-clockwise from +x before `angle`). One polyhedron, ring by
+    ring, quick to render: a cup with a pour spout (a wedge standing out of a cone), a vase whose
+    section changes with height, a knob with lobes. For a body that is round at every height,
+    lathe() is simpler.
+
+    zs        the rings' heights, rising (mm): put one at every kink of the outline's side, and
+              enough between them where it curves
+    segments  how many directions round (equally spaced from phi = 0), or the list of phi
+              (radians, rising, less than a turn): give the directions a sharp feature points
+              (a spout's tip) so it is kept
+    angle     turns the solid about z, degrees
+
+    Frame: the axis is z, the solid from zs[0] to zs[-1], flat top and bottom.
+
+        cone = radial_solid(lambda z, ph: 15 + 0.18 * z, [0, 36])
+        spout = radial_solid(lambda z, ph: 15 + z * (0.18 + 0.4 * max(0, math.cos(ph))), [0, 12, 24, 36], 96)
+    """
+    zs = [float(z) for z in zs]
+    if len(zs) < 2 or any(b <= a for a, b in zip(zs, zs[1:])):
+        raise ValueError("radial_solid needs at least two heights zs, rising")
+    phis = [2 * math.pi * i / segments for i in range(segments)] if isinstance(segments, int) else [float(v) for v in segments]
+    if len(phis) < 3 or any(b <= a for a, b in zip(phis, phis[1:])) or phis[-1] - phis[0] >= 2 * math.pi:
+        raise ValueError("radial_solid needs at least 3 directions, rising, within one turn")
+    cols, rot = len(phis), math.radians(angle)
+    pts = []
+    for z in zs:
+        for ph in phis:
+            rr = float(fr(z, ph))
+            if rr <= 0:
+                raise ValueError(f"radial_solid's radius must be > 0 (it is {rr:g} at z {z:g}, phi {ph:g})")
+            pts.append((rr * math.cos(ph + rot), rr * math.sin(ph + rot), z))
+    faces = [list(range(cols))]
+    for k in range(len(zs) - 1):
+        lo, hi = k * cols, (k + 1) * cols
+        for i in range(cols):
+            j = (i + 1) % cols
+            faces += [[lo + i, hi + i, hi + j], [lo + i, hi + j, lo + j]]
+    top = (len(zs) - 1) * cols
+    faces.append([top + i for i in reversed(range(cols))])
+    return polyhedron(points=pts, faces=faces)
 
 
 # ---------------------------------------------------------------- textures wrapped round a body

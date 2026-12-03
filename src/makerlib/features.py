@@ -126,15 +126,15 @@ def rounded_cutout(size, r=0.0, axis: str = "y", corners="all", span=None):
 
 
 def vent_slots(n: int, length: float = 20.0, width: float = 1.5, pitch: float = 3.0,
-               depth: float = 3.0, rounded: bool = False, merge2d: bool = False):
+               depth: float = 3.0, rounded: bool = False, merge2d: bool = True):
     """n parallel slots, each `length` along X and `width` along Y, spaced `pitch` along Y,
     cutting from z = -OVERSHOOT up through a plate of thickness `depth`. Corner-anchored at the first slot.
 
-    merge2d=True unions the slots in 2D and extrudes them once, instead of extruding each and
-    unioning the solids: the same cut, much faster to render with rounded slots (30 rounded
-    80 x 1.5 slots in a plate: 10.6 s -> 1.1 s), but OpenSCAD's 2D union puts the round ends'
-    corners on its 1/65536 mm grid, so the STL is not byte-for-byte (fingerprint) the same as
-    the default's. Square slots on whole-number or binary-fraction pitches come out the same.
+    The slots are unioned in 2D and extruded once (since 0.24): the same cut as extruding each
+    slot and unioning the solids, and much faster to render with rounded slots (30 rounded
+    80 x 1.5 slots in a plate: 10.6 s -> 1.1 s). OpenSCAD's 2D union puts the round ends'
+    corners on its 1/65536 mm grid, so a part's STL changes in its last digits from 0.23's.
+    merge2d=False builds it the 0.23 way (one solid per slot), for one release.
     """
     prof = stadium_2d(length, width) if rounded else rounded_rect([length, width], 0)
     if merge2d:
@@ -177,7 +177,8 @@ def bore(d: float, length: float, axis: str = "x", fit: str | float | None = Non
     return translate(shift)(rod)
 
 
-def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 0.0, segments: int = 48):
+def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 0.0, segments: int = 48,
+           draft: float = 0.0):
     """Cutter for a recess going down from a top surface at z = 0: a pocket `depth` deep, with
     the outline shape2d (a 2D shape, or a number = the diameter of a round recess). It
     overshoots above the surface so the opening is clean. Given the part's `thickness` below the
@@ -187,23 +188,58 @@ def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 
     the wall: a cradle for a domed object (an AirTag's back, a domed coin, a watch). The floor is
     an exact arc in `segments` steps, revolved, so a shallow dome on a big sphere stays smooth.
 
+    draft > 0 leans the walls out toward the mouth by that many degrees from vertical, so a part
+    drops in (or a moulded one comes out): shape2d is then the outline at the floor (through: at
+    the far face), and the mouth is it grown by depth * tan(draft). Exact (planes and cones) for a
+    round recess or a convex outline given as points or polygon() / square() (a circle() as a
+    96-gon, or its own _fn); any other outline is built from offset slices about 0.2 mm tall
+    (shapes.profiled_cutter), so its walls are stepped. Not with dome.
+
         plate - recess(hole(40, "free"), depth=5, thickness=5).translate([0, 0, 5])   # through
         body - recess(25.72, depth=1.4, dome=0.9).translate([0, 0, 8.2])              # a cradle
+        lid - recess(square([30, 20], center=True), depth=3, draft=5).translate([0, 0, 6])
     """
     if depth <= 0:
         raise ValueError("recess depth must be > 0")
+    if not 0 <= draft < 90:
+        raise ValueError("draft is the walls' lean from vertical: 0 <= draft < 90 degrees")
     if dome:
         if not isinstance(shape2d, (int, float)):
             raise ValueError("a domed recess must be round: give its diameter")
         if dome < 0:
             raise ValueError("dome must be >= 0")
+        if draft:
+            raise ValueError("a domed recess has straight walls: give dome or draft, not both")
         if thickness is not None and depth + dome >= thickness - EPS:
             raise ValueError("a domed recess must leave a floor: depth + dome < thickness")
         return dome_cutter(float(shape2d) / 2, depth, dome, segments)
     prof = circle(d=float(shape2d)) if isinstance(shape2d, (int, float)) else shape2d
     through = thickness is not None and depth >= thickness - EPS
     bottom = thickness + OVERSHOOT if through else depth
-    return translate([0, 0, -bottom])(linear_extrude(bottom + OVERSHOOT)(prof))
+    if not draft:
+        return translate([0, 0, -bottom])(linear_extrude(bottom + OVERSHOOT)(prof))
+    run = thickness if through else depth                  # the drafted height: floor (or far face) to mouth
+    k = math.tan(math.radians(draft))
+    if isinstance(shape2d, (int, float)):
+        r = float(shape2d) / 2
+        pts = [(0.0, -run), (r, -run), (r + k * run, 0.0), (r + k * run, OVERSHOOT), (0.0, OVERSHOOT)]
+        if through:
+            pts = [(0.0, -run - OVERSHOOT), (r, -run - OVERSHOOT)] + pts[1:]
+        return lathe(pts)
+    from ._points import _inset, _is_convex, ring_solid
+    from .patterns import _outline_points
+    pts = _outline_points(shape2d)
+    grow = k * run
+    if pts is not None and _is_convex(pts):                # one polyhedron: floor, mouth (mitred), overshoot
+        mouth = _inset(pts, -grow)
+        rings = [[(x, y, -run) for x, y in pts], [(x, y, 0.0) for x, y in mouth], [(x, y, OVERSHOOT) for x, y in mouth]]
+        if through:
+            rings.insert(0, [(x, y, -run - OVERSHOOT) for x, y in pts])
+        return ring_solid(rings)
+    out = [profiled_cutter(prof, run, mouth=("chamfer", grow, run))]
+    if through:
+        out.append(translate([0, 0, -run - OVERSHOOT])(linear_extrude(OVERSHOOT + EPS)(prof)))
+    return union()(*out)
 
 
 def dome_cutter(a: float, depth: float, dome: float, segments: int = 48):
@@ -224,7 +260,7 @@ LABEL_STYLES = ("raised", "engraved")
 def label_2d(txt: str, size: float = 5.0, font: str = LABEL_FONT, halign: str = "center", valign: str = "center",
              spacing: float = 1.0):
     """The text's 2D outline, as label() extrudes it (OpenSCAD's text()): to union with other 2D
-    marks and extrude once (arc_scale(merge2d=True)), or to offset or engrave yourself. Centred
+    marks and extrude once (as arc_scale does), or to offset or engrave yourself. Centred
     on the origin by default; size is about a capital letter's height.
 
         plate - linear_extrude(1)(label_2d("A1", 6) + square([8, 0.6]).translate([-4, -5]))
@@ -295,7 +331,7 @@ def ring_slot(r_in: float, r_out: float, a0: float, a1: float, width: float):
 
 def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 3.0, height: float = 0.6,
               style: str = "engraved", ticks: tuple[float, float] | None = None, tick_w: float = 0.6,
-              every: int = 1, fmt: str = "{:g}", font: str = LABEL_FONT, merge2d: bool = False):
+              every: int = 1, fmt: str = "{:g}", font: str = LABEL_FONT, merge2d: bool = True):
     """A dial's marks on a top surface at z = 0, every `step` degrees from a0 to a1 (counter-
     clockwise from +x about the origin): a number on every `every`-th mark, the angle itself (fmt
     formats it), centred at radius r and reading outward along its radius (turned over past 90 and
@@ -307,10 +343,11 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
     Neighbouring numbers need room: a digit is about `size` tall across the radius, so keep
     (r - half a number's length) * radians(step * every) above size + 0.5.
 
-    merge2d=True unions the numbers and ticks in 2D (label_2d) and extrudes them once instead of
+    The numbers and ticks are unioned in 2D (label_2d) and extruded once (since 0.24), instead of
     unioning a solid for each: the same marks, about 4x faster to render (2.8 s -> 0.7 s for
-    TiltJoint's scale), but OpenSCAD's 2D union puts the turned glyphs' corners on its 1/65536 mm
-    grid, so the STL is not byte-for-byte (fingerprint) the same as the default's.
+    TiltJoint's scale). OpenSCAD's 2D union puts the turned glyphs' corners on its 1/65536 mm
+    grid, so a part's STL changes in its last digits from 0.23's. merge2d=False builds it the
+    0.23 way (a solid per mark), for one release.
 
         cheek - arc_scale(12.5, 5, 85, 10, every=2, ticks=(15.25, 16.75)).rotate([90, 0, 0])   # a -y face
     """
@@ -435,6 +472,9 @@ def support_wedge(width: float | None, reach: float, angle: float = 60.0, sectio
 
 
 # ---------------------------------------------------------------- a knob on pegs
+PEG_TIPS = ("chamfer", "dome")
+
+
 @dataclass
 class PegKnob:
     """A knob printed on its own, face down, with alignment pegs that go into holes in a drawer's
@@ -446,11 +486,16 @@ class PegKnob:
                the knob's axis
     t          its thickness, mm (face to back)
     pegs       the pegs' centres (x, y) on the back
-    peg_d, peg_l   the pegs' diameter and length, mm; `tip` chamfers their ends
+    peg_d, peg_l   the pegs' diameter and length, mm
+    tip        the pegs' ends: a 45 degree chamfer this big (tip_style "chamfer"), or rounded to
+               this radius ("dome"; tip = peg_d / 2 makes a full hemisphere, as O3D's knobs), mm
+    tip_style  "chamfer" or "dome"
     fit        the holes: total clearance on the pegs, a name or mm ("press", 0.1: pushed in and
                holds; the HIVE 2.0's 3.4 holes for 3.0 pegs are 0.4, "groove": a glued fit)
     groove     a 45 degree V-groove this deep round the side at groove_at (default t / 2), mm
     edge       a 45 degree chamfer round the face's edge (it prints on the bed), mm
+    back       a 45 degree chamfer round the back's edge (against the drawer's front), mm: no
+               sharp edge to catch, and it hides a front that isn't quite flat
 
     Frames: knob() as it prints, the face on z = 0, the back at z = t, the pegs standing up from
     it. holes() the cutter for the drawer's front: the front's face at z = 0, the holes going
@@ -469,6 +514,8 @@ class PegKnob:
     groove_at: float | None = None
     edge: float = 0.0
     tip: float = 0.4
+    back: float = 0.0
+    tip_style: str = "chamfer"
 
     def __post_init__(self):
         from ._points import _inset, _is_convex
@@ -477,14 +524,20 @@ class PegKnob:
         if pts is None or not _is_convex(pts):
             raise ValueError("PegKnob needs a convex outline: points or polygon() / square() / circle()")
         self._pts = pts
-        if min(self.t, self.peg_d, self.peg_l) <= 0 or min(self.groove, self.edge, self.tip) < 0:
-            raise ValueError("PegKnob needs t, peg_d, peg_l > 0 and groove, edge, tip >= 0")
-        if self.tip >= min(self.peg_d / 2, self.peg_l / 2):
+        if min(self.t, self.peg_d, self.peg_l) <= 0 or min(self.groove, self.edge, self.tip, self.back) < 0:
+            raise ValueError("PegKnob needs t, peg_d, peg_l > 0 and groove, edge, tip, back >= 0")
+        if self.tip_style not in PEG_TIPS:
+            raise ValueError(f"tip_style must be one of {', '.join(PEG_TIPS)}")
+        if self.tip_style == "chamfer" and self.tip >= min(self.peg_d / 2, self.peg_l / 2):
             raise ValueError("the pegs' tip chamfer must be under half their diameter and length")
-        g, m = self.groove, self.mid
-        if g and not (self.edge + g < m and m + g < self.t):
-            raise ValueError("the groove (and the face's edge chamfer) must fit in the knob's thickness")
-        room = _inset(pts, self.peg_d / 2 + 0.8)
+        if self.tip_style == "dome" and (self.tip > self.peg_d / 2 or self.tip >= self.peg_l):
+            raise ValueError("the pegs' dome radius must be at most half their diameter and under their length")
+        g, m, b = self.groove, self.mid, self.back
+        if self.edge + b >= self.t:
+            raise ValueError("the face's and the back's chamfers must leave some straight side: edge + back < t")
+        if g and not (self.edge + g < m and m + g < self.t - b):
+            raise ValueError("the groove (and the face's and back's edge chamfers) must fit in the knob's thickness")
+        room = _inset(pts, self.peg_d / 2 + 0.8 + b)
         for x, y in self.pegs:
             if not room or not _inside_convex((x, y), room):
                 raise ValueError(f"the peg at ({x}, {y}) is off the knob: keep 0.8 of its back round each peg")
@@ -500,13 +553,23 @@ class PegKnob:
     def knob(self):
         """The knob as it prints: face on z = 0, pegs up."""
         from .storage import _offset_loft
-        e, g, m, t = self.edge, self.groove, self.mid, self.t
+        e, g, m, t, b = self.edge, self.groove, self.mid, self.t, self.back
         lv = [(0, e)] if e else [(0, 0)]
         lv += [(e, 0)] if e else []
-        lv += [(m - g, 0), (m, g), (m + g, 0), (t, 0)] if g else [(t, 0)]
+        lv += [(m - g, 0), (m, g), (m + g, 0)] if g else []
+        lv += [(t - b, 0), (t, b)] if b else [(t, 0)]
         body = _offset_loft(self._pts, lv)
         r, L, c = self.peg_d / 2, self.peg_l, self.tip
-        peg = lathe([(0, -EPS), (r, -EPS), (r, L - c), (r - c, L), (0, L)])
+        if self.tip_style == "dome" and c:
+            n = 8                                            # the rounding's arc, in 8 steps
+            arc = [(r - c + c * math.cos(math.pi / 2 * i / n), L - c + c * math.sin(math.pi / 2 * i / n)) for i in range(n + 1)]
+            if c >= r - 1e-9:
+                arc[-1] = (0.0, L)
+                peg = lathe([(0, -EPS), (r, -EPS), *arc])
+            else:
+                peg = lathe([(0, -EPS), (r, -EPS), *arc, (0, L)])
+        else:
+            peg = lathe([(0, -EPS), (r, -EPS), (r, L - c), (r - c, L), (0, L)])
         return union()(body, *[translate([x, y, t])(peg) for x, y in self.pegs])
 
     def holes(self, fit: str | float | None = None, depth: float | None = None):
@@ -520,7 +583,8 @@ class PegKnob:
     def interface(self, id: str = "peg-knob") -> dict:
         return {"id": id, "type": "peg-knob", "t_mm": self.t, "peg_d_mm": self.peg_d, "peg_l_mm": self.peg_l,
                 "hole_d_mm": round(self.hole_d, 3), "fit": self.fit, "pegs_mm": [list(p) for p in self.pegs],
-                "groove_mm": self.groove}
+                "groove_mm": self.groove} | ({"back_chamfer_mm": self.back} if self.back else {}) | (
+                    {"tip": "dome", "tip_r_mm": self.tip} if self.tip_style == "dome" else {})
 
 
 def _inside_convex(p, poly) -> bool:
