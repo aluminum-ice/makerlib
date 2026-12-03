@@ -627,8 +627,12 @@ def _edge_stack(shape2d, face_z, direction, edge, steps, convex, room=True):
     return pieces, extra
 
 
+SQUARE_ENDS = ("step", "45")
+_RUNOUT_STEP = 0.1     # a 45 degree run-out's stairs (mm): finer than a print line
+
+
 def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None = None, convex: bool = False,
-                     square=None):
+                     square=None, square_end: str = "step"):
     """Extrude ANY 2D outline (concave, with holes and open slots) from z = 0 to h with its top
     and/or bottom edges given a profile all round, inner edges (holes, slots) included:
 
@@ -652,12 +656,23 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
 
       square   a 2D region: the outline's edges inside it stay square (top and bottom), as where
                a part stands on a flange or meets another: the outline is carried out past them
-               inside the region, profiled, and cut back. With convex=True the outline so
-               carried out must stay convex.
+               inside the region, profiled, and cut back. An edge on the region's own edge (or
+               within EPS of it) counts as inside: a region drawn up to a face ("everything behind
+               the spine's back") squares that face. With convex=True the outline so carried out
+               must stay convex.
+      square_end  where a squared stretch of edge ends at the region's edge:
+               "step"  the profile starts at full size there, with a small end face across it
+                       (on the face itself it starts up to dx inside the region: the insets
+                       are mitred);
+               "45"    the profile runs out at 45 degrees in plan: on the face it grows from
+                       nothing dx inside the region's edge to full size at it, in stairs 0.1 mm
+                       long, so an edge within dx outside the region is part squared too (not
+                       with convex=True)
 
         plate = profiled_extrude(molle_outline, 3, top=0.6, bottom=0.6)      # every edge 0.6 x 45
         cover = profiled_extrude(circle(d=40), 2, top=("round", 1), convex=True)
         clip = profiled_extrude(section, 25, top=0.6, bottom=0.6, square=square([3, 99]).translate([-2, -1]))
+        stop = profiled_extrude(side, 30, top=("round", 1), bottom=("round", 1), square=teeth, square_end="45")
     """
     t, b = _edge(top), _edge(bottom)
     dzt = t[2] if t else 0.0
@@ -666,17 +681,38 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
         raise ValueError(f"the edge profiles ({dzb:g} at the bottom, {dzt:g} at the top) must fit the height {h:g}")
     if steps is not None and steps < 1:
         raise ValueError("steps must be >= 1")
+    if square_end not in SQUARE_ENDS:
+        raise ValueError(f"square_end must be one of {SQUARE_ENDS}: got {square_end!r}")
     if square is not None:
-        m = max([abs(e[1]) for e in (t, b) if e] + [0.0]) + OVERSHOOT
-        body = profiled_extrude(shape2d + offset(delta=m)(shape2d) * square, h, top, bottom, steps, convex)
-        cut = offset(delta=m + OVERSHOOT)(shape2d) * square - shape2d          # what was carried out, cut back
-        return body - translate([0, 0, -OVERSHOOT])(linear_extrude(h + 2 * OVERSHOOT)(cut))
+        return _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end)
     room = h - dzt - dzb > 2e-3
     lo, lo_x = _edge_stack(shape2d, 0.0, 1, b, steps, convex, room) if b else ([], 0.0)
     hi, hi_x = _edge_stack(shape2d, float(h), -1, t, steps, convex, room) if t else ([], 0.0)
     hb = h - dzt - dzb + lo_x + hi_x                         # the straight body, with the layers left to it
     pieces = lo + ([translate([0, 0, dzb - lo_x])(linear_extrude(hb)(shape2d))] if hb > 1e-9 else []) + hi
     return pieces[0] if len(pieces) == 1 else union()(*pieces)
+
+
+def _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end):
+    """profiled_extrude with square=: the outline carried out by more than the profiles' width
+    inside the region (grown by EPS, so the outline's own edges never lie exactly on its edge:
+    a sliver there made OpenSCAD drop the cut), profiled, and cut back to the outline. With
+    square_end="45" the carried-out band steps down to nothing over the profiles' width beyond
+    the region, so the profile runs out at 45 degrees in plan."""
+    d = max([abs(e[1]) for e in (t, b) if e] + [0.0])
+    m = d + OVERSHOOT
+    region = offset(delta=EPS)(square)
+    carried = offset(delta=m)(shape2d) * region
+    if square_end == "45" and d > 0:
+        if convex:
+            raise ValueError("square_end='45' makes the carried-out outline concave: use convex=False")
+        n = max(1, math.ceil(d / _RUNOUT_STEP - 1e-9))
+        stairs = [offset(delta=d * (1 - (j - 0.5) / n))(shape2d) * offset(delta=d * j / n)(region) for j in range(1, n + 1)]
+        carried = union()(carried, *stairs)
+        region = offset(delta=d)(region)
+    body = profiled_extrude(shape2d + carried, h, top, bottom, steps, convex)
+    cut = offset(delta=m + OVERSHOOT)(shape2d) * region - shape2d          # what was carried out, cut back
+    return body - translate([0, 0, -OVERSHOOT])(linear_extrude(h + 2 * OVERSHOOT)(cut))
 
 
 def _flip(edge):
@@ -733,3 +769,167 @@ def hole_fillet(d: float, r: float, t: float, both: bool = True, segments: int =
     else:
         prof += [(R, -t - o)]
     return lathe(_dedupe(prof + [(0.0, -t - o)]))
+
+
+# ---------- round notches, and lofts that twist and scale ----------
+
+def notched_points(d: float, notches: int = 6, notch_d: float = 3.0, depth: float | None = None,
+                   segments: int = 96) -> list[tuple[float, float]]:
+    """The outline of notched_circle as points, counter-clockwise from the first notch (on +x)."""
+    R, rn = d / 2, notch_d / 2
+    depth = rn if depth is None else float(depth)
+    if notches < 1 or rn <= 0 or not 0 < depth < min(notch_d, R):
+        raise ValueError("notched_circle needs notches >= 1, notch_d > 0 and 0 < depth < min(notch_d, d/2): "
+                         f"got {notches}, {notch_d:g}, {depth:g} on a {d:g} circle")
+    c = R - depth + rn                                            # the notch's centre, from the circle's
+    half = math.acos(max(-1.0, min(1.0, (R * R + c * c - rn * rn) / (2 * R * c))))   # its half width, seen from the centre
+    gap = 2 * math.pi / notches - 2 * half
+    if gap <= 1e-6:
+        raise ValueError(f"{notches} notches {notch_d:g} mm across, {depth:g} deep, overlap round a {d:g} mm circle: "
+                         "fewer or smaller notches")
+    psi = math.atan2(R * math.sin(half), R * math.cos(half) - c)  # the notch's edge, seen from its centre
+    n_notch = max(4, math.ceil(max(12, segments // 2) * (2 * math.pi - 2 * psi) / (2 * math.pi)))
+    n_body = max(1, math.ceil(segments * gap / (2 * math.pi)))
+    pts = []
+    for j in range(notches):
+        a = 2 * math.pi * j / notches
+        ca, sa = math.cos(a), math.sin(a)
+        for i in range(n_notch + 1):                              # the notch, clockwise round its centre
+            f = (2 * math.pi - psi) - (2 * math.pi - 2 * psi) * i / n_notch
+            x, y = c + rn * math.cos(f), rn * math.sin(f)
+            pts.append((x * ca - y * sa, x * sa + y * ca))
+        for i in range(1, n_body):                                # the circle, to the next notch
+            t = a + half + gap * i / n_body
+            pts.append((R * math.cos(t), R * math.sin(t)))
+    return pts
+
+
+def notched_circle(d: float, notches: int = 6, notch_d: float = 3.0, depth: float | None = None, segments: int = 96):
+    """2D grip outline: a circle of diameter d with `notches` round notches (scallops), each a
+    circle notch_d across cut `depth` into the edge (default notch_d / 2: centred on the edge), as
+    one polygon. The counterpart of ridged_circle (round ridges) and fluted_circle (V grooves): a
+    paracord end cap's or a knob's scalloped grip. Frame: centred on the origin, the first notch
+    on +x.
+
+        cap = profiled_extrude(notched_circle(18, 6, 4.5, depth=1.5), 4.5, top=1, bottom=1)
+    """
+    return polygon(notched_points(d, notches, notch_d, depth, segments))
+
+
+def _loft_points(outline):
+    if isinstance(outline, (list, tuple)):
+        pts = [(float(p[0]), float(p[1])) for p in outline]
+    else:
+        params = getattr(outline, "_params", None) or {}
+        if type(outline).__name__ != "polygon" or params.get("paths") is not None:
+            raise ValueError("loft needs the outline as a list of (x, y) points or a polygon() of them "
+                             "(e.g. notched_points, ridged_points)")
+        pts = [(float(p[0]), float(p[1])) for p in params["points"]]
+    while len(pts) > 1 and math.dist(pts[0], pts[-1]) < 1e-9:
+        pts.pop()
+    if len(pts) < 3:
+        raise ValueError("a loft's outline needs at least 3 points")
+    area = sum(pts[i - 1][0] * pts[i][1] - pts[i][0] * pts[i - 1][1] for i in range(len(pts))) / 2
+    if abs(area) < 1e-12:
+        raise ValueError("a loft's outline has no area")
+    return pts if area > 0 else pts[::-1]
+
+
+def _as_fn(v, name):
+    """A loft's twist or scale as a function of t = z / h."""
+    if callable(v):
+        return v, True
+    if name == "twist":
+        return (lambda t, a=float(v): a * t), False
+    sx, sy = (float(v), float(v)) if isinstance(v, (int, float)) else (float(v[0]), float(v[1]))
+    return (lambda t: (1 + (sx - 1) * t, 1 + (sy - 1) * t)), False
+
+
+def loft(outline, h: float, twist=0.0, scale=1.0, slices: int | None = None, levels=None, tol: float = 0.02):
+    """A solid from z = 0 to h whose cross-section is a 2D outline (any simple polygon, concave or
+    grooved) turning and scaling about the z axis as it rises, made as one polyhedron (like
+    twisted_vanes and knurl): what linear_extrude(twist=, scale=) does, plus a scale that varies
+    along the height (an hourglass, a sphere, a waist) and a twist that varies too.
+
+    outline  a list of (x, y) points (notched_points, ridged_points, a hexagon...) or a polygon()
+             of them; its own xy frame, turned and scaled about the origin
+    h        the height (mm)
+    twist    degrees turned from z = 0 to h, anticlockwise seen from above as z rises (the way
+             twisted_vanes's hand="right" and a right-hand thread turn; linear_extrude's twist
+             turns the other way), or a function of t = z / h (0 to 1) giving the angle at t
+    scale    the scale at the top (a number, or (sx, sy)), growing linearly from 1 at z = 0, or a
+             function of t giving the scale at t (a number or (sx, sy)): every slice is the outline
+             scaled by it about the origin. It must stay > 0
+    slices   how many layers between z = 0 and h; each is ruled (straight lines from one slice's
+             corners to the next's). Default: one per 2 degrees of twist and, for a function of
+             t, at least one per 0.5 mm
+    levels   the slices' heights instead (mm, rising from 0 to h): put one at every kink of a
+             scale function (a chamfer's start) so the kink stays sharp
+    tol      how far a ruled side may stray from the true twisted surface (mm): a straight side
+             L long turning dtheta radians in one slice sags L * dtheta / 4 in its middle, so
+             long sides are split until they stay within tol
+
+    Overhang: a twisted wall at radius r leans atan(r * dtheta/dz) from vertical (dtheta in
+    radians per mm), so it prints upright while r * twist_rate * pi / 180 <= 1; a scale that
+    grows by more than dz per dz of height overhangs past 45 degrees.
+
+        bead = loft(regular_polygon_points(6, 6), 20, twist=21,
+                    scale=lambda t: 1 + 0.37 * abs(2 * t - 1))     # a twisted hourglass hex
+    """
+    pts = _loft_points(outline)
+    if h <= 0:
+        raise ValueError("a loft's height must be > 0")
+    tw, tw_var = _as_fn(twist, "twist")
+    sc, sc_var = _as_fn(scale, "scale")
+    if levels is not None:
+        zs = sorted(float(z) for z in levels)
+        if len(zs) < 2 or abs(zs[0]) > 1e-9 or abs(zs[-1] - h) > 1e-9 or any(b - a <= 1e-9 for a, b in zip(zs, zs[1:])):
+            raise ValueError("levels must rise from 0 to h, each above the last")
+    else:
+        if slices is None:
+            total = abs(tw(1.0) - tw(0.0)) if not tw_var else max(abs(tw(k / 64) - tw((k - 1) / 64)) for k in range(1, 65)) * 64
+            slices = max(1, math.ceil(total / 2.0))
+            if tw_var or sc_var:
+                slices = max(slices, math.ceil(h / 0.5))
+        if slices < 1:
+            raise ValueError("slices must be >= 1")
+        zs = [h * k / slices for k in range(slices + 1)]
+    turn = max(abs(math.radians(tw(b / h) - tw(a / h))) for a, b in zip(zs, zs[1:]))
+    if turn > 0 and tol > 0:                                               # split long sides of a twisted outline
+        fine = []
+        for i, a in enumerate(pts):
+            b = pts[(i + 1) % len(pts)]
+            k = max(1, math.ceil(math.dist(a, b) * turn / (4 * tol)))
+            fine += [(a[0] + (b[0] - a[0]) * q / k, a[1] + (b[1] - a[1]) * q / k) for q in range(k)]
+        pts = fine
+    n = len(pts)
+    verts = []
+    for z in zs:
+        t = z / h
+        s = sc(t)
+        sx, sy = (float(s), float(s)) if isinstance(s, (int, float)) else (float(s[0]), float(s[1]))
+        if sx <= 0 or sy <= 0:
+            raise ValueError(f"a loft's scale must stay > 0: {s!r} at z = {z:g}")
+        a = math.radians(tw(t))
+        ca, sa = math.cos(a), math.sin(a)
+        verts += [(ca * x * sx - sa * y * sy, sa * x * sx + ca * y * sy, z) for x, y in pts]
+    faces = [list(range(n))]                                               # bottom: clockwise seen from below
+    for k in range(len(zs) - 1):
+        lo, hi = k * n, (k + 1) * n
+        for i in range(n):
+            j = (i + 1) % n
+            faces += [[lo + i, hi + i, hi + j], [lo + i, hi + j, lo + j]]  # clockwise seen from outside
+    top = (len(zs) - 1) * n
+    faces.append([top + i for i in reversed(range(n))])
+    return polyhedron(points=verts, faces=faces)
+
+
+def regular_polygon_points(n: int, r: float, across_flats: bool = False, angle: float = 0.0) -> list[tuple[float, float]]:
+    """A regular n-gon's corners, counter-clockwise, centred on the origin: r is the corner radius
+    (across_flats=True: half the width across the flats), the first corner at `angle` degrees
+    from +x. For loft(): a hex bead is regular_polygon_points(6, 6, across_flats=True)."""
+    if n < 3 or r <= 0:
+        raise ValueError("a regular polygon needs n >= 3 and r > 0")
+    rc = r / math.cos(math.pi / n) if across_flats else r
+    return [(rc * math.cos(math.radians(angle) + 2 * math.pi * i / n), rc * math.sin(math.radians(angle) + 2 * math.pi * i / n))
+            for i in range(n)]
