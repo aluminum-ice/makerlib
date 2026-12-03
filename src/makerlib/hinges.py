@@ -117,7 +117,8 @@ def _perpendicular(axis: str) -> str:
 
 
 # ---------------------------------------------------------------- pinned hinges and latches
-def lug_profile(axis, r: float, top: float | None = None, drop: float | None = None, angle: float = 45.0):
+def lug_profile(axis, r: float, top: float | None = None, drop: float | None = None, angle: float = 45.0,
+                tangent: bool = False):
     """Side view, in (u, v), of a lug or knuckle standing out of a wall: the wall's face is u = 0
     (the wall is at u < 0, the lug overlaps it by EPS), v runs along the wall. The lug holds a pin
     at `axis` = (u, v), with `r` of material round it:
@@ -128,13 +129,17 @@ def lug_profile(axis, r: float, top: float | None = None, drop: float | None = N
 
     Its outer face, at u + r, runs `drop` (default r) below the axis; from there the underside
     slopes back to the wall at `angle` from the wall's normal (45 degrees: prints without support,
-    with the wall standing on the bed). Extrude it along the pin with prism(..., "x").
+    with the wall standing on the bed). tangent=True: no outer face below the axis: the underside
+    leaves the round tangentially (at `angle`) and runs straight back to the wall (drop must be
+    None then). Extrude it along the pin with prism(..., "x").
 
         block = prism(lug_profile((11, 0), 5, drop=7), 15.4, "x")          # a rugged case's hinge block
     """
     au, av = map(float, axis)
     if r <= 0 or au - r < -1e-9:
         raise ValueError("lug_profile needs r > 0 and the pin's material clear of the wall (u - r >= 0)")
+    if tangent:
+        return _lug_tangent(au, av, r, top, drop, angle)
     drop = r if drop is None else float(drop)
     face = au + r
     low = av - drop - face * math.tan(math.radians(90.0 - angle)) if angle < 90 else av - drop
@@ -147,6 +152,25 @@ def lug_profile(axis, r: float, top: float | None = None, drop: float | None = N
         end = translate([au, top - r])(circle(r=r)) if top - r > av else translate([au, av])(circle(r=r))
         pts += [(face, top - r), (-EPS, top)]
     return hull()(polygon(pts), end)
+
+
+def _lug_tangent(au: float, av: float, r: float, top, drop, angle: float):
+    """lug_profile(tangent=True): the underside tangent to the round round the pin."""
+    if drop is not None:
+        raise ValueError("tangent=True sets the underside from the round: leave drop out")
+    if not 0 < angle < 90:
+        raise ValueError("a tangent underside needs 0 < angle < 90")
+    k = math.tan(math.radians(90.0 - angle))                 # the underside falls k per mm toward the wall
+    n = math.hypot(1.0, k)
+    t = (au + r * k / n, av - r / n)                           # where it leaves the round
+    low = t[1] - t[0] * k
+    pts = [(-EPS, low), (0.0, low), t, (au, av)]
+    if top is None:
+        return polygon(pts + [(-EPS, av)]) + translate([au, av])(circle(r=r))
+    if top < av + 1e-9:
+        raise ValueError("the top must be above the axis")
+    end = translate([au, top - r])(circle(r=r)) if top - r > av else translate([au, av])(circle(r=r))
+    return hull()(polygon(pts + [(-EPS, top)]), translate([au, av])(circle(r=r)), end)
 
 
 def hinge_pin(d: float, length: float, flat: float = 0.3, chamfer: float = 0.4):

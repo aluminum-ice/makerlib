@@ -4,8 +4,8 @@ latches that hang from pins. Each is an object holding the shared numbers, with 
 latch or knuckles and for the lugs and holes on the box, so the pieces can't drift apart.
 
   ClipLatch     an over-centre clip latch: a ring round a pin on one half, a spring arm, a C clip
-                that snaps over a pin on the other half, and a lever tail; its lugs, pin holes and
-                pins on the box   (rugged_box, the Flipper Zero case)
+                (or an open hook) that snaps over a pin on the other half, and a lever tail; its
+                lugs, pin holes and pins on the box   (rugged_box, the Flipper Zero case)
   KnuckleHinge  alternating knuckles on two halves round a pin or a screw: the screw grips the
                 end knuckles and turns freely in the middle ones, the stack sized to the screw's
                 length   (rugged_box, the Flipper Zero case's M3x30 hinge)
@@ -15,7 +15,7 @@ Both work in a station frame, one hinge or latch station on a half's wall: x alo
 the wall from the half's rim (the half below, z < 0). Each half is modelled rim up, as printed;
 closed, the other half is turned over onto it.
 
-    latch = ClipLatch()                                   # the Flipper Zero case's: pins 20 apart
+    latch = ClipLatch()                                   # pins 20 apart, an 8 ring on M3
     base += latch.lugs(u=4.76).translate([x, wall_y, rim])
     base -= latch.pin_holes(u=4.76).translate([x, wall_y, rim])
     parts = latch.latch()                                 # print it flat, twice
@@ -25,7 +25,7 @@ import math
 from dataclasses import dataclass
 from solid2 import circle, cylinder, hull, linear_extrude, polygon, rotate, square, translate, union
 
-from .fit import OVERSHOOT, clearance
+from .fit import EPS, OVERSHOOT, clearance
 from .hinges import hinge_pin, lug_profile, pin_hole
 from .screws import shank_d
 from .shapes import arc_points, prism, round_corners
@@ -49,6 +49,9 @@ class ClipLatch:
     (length, degrees out from -y), ending round, tail_d across. Outside corners are rounded by
     round_r. latch() prints flat, the profile on the bed.
 
+    hook="open" leaves out the clip's upper jaw (the one toward the ring): an open hook whose lower
+    jaw, mouth / 2 below the pin's centre, snaps over the pin, the channel running up to the arm.
+
     The clip's jaws spread by (pin_d - mouth) / 2 each as it goes over the pin: that bending
     strain, worked out as a straight cantilever a quarter of the clip's ring long (1.5 * t * spread
     / (pi * r_mean / 2)^2), is checked against max_strain (2 %, PLA).
@@ -58,9 +61,14 @@ class ClipLatch:
     from the wall's face and v from the rim, by default pitch / 2 below it, so the two halves'
     pins are pitch apart when the rims meet.
 
-    The Flipper Zero case's latch is the default: pins 20 apart, an 8 ring on M3 screws (its 3.3
-    holes are ring_fit=clip_fit=0.3), a 3.2 arm bowed out, 23.2 wide. rugged_box's, on printed
-    3.85 pins:
+    The default: pins 20 apart, an 8 ring on M3 screws with a 3.5 ring hole (ring_fit "free") and
+    a 3.25 clip hole (clip_fit "slide"), a 2.85 mouth, a 3.2 arm bowed 2.4 out, a 10.6 tail at 19
+    degrees, 23.2 wide: the Flipper Zero case's size, with a closed C clip. The Flipper Zero
+    case's own latch has 3.3 holes, a 2.6 mouth and an open hook (no upper jaw):
+
+        ClipLatch(ring_fit=0.3, clip_fit=0.3, mouth=2.6, hook="open", max_strain=0.04)
+
+    rugged_box's, on printed 3.85 pins:
 
         ClipLatch(pitch=15, pin_d=3.85, ring_fit=0.65, clip_fit=0.35, mouth=3.1, arm_t=2.4, arm_at=2.8,
                   bow=0, tail=(11.6, 19), tail_d=2.4, width=15.6, max_strain=0.05)   # 4.7 %: a stiff click
@@ -78,10 +86,13 @@ class ClipLatch:
     tail_d: float = 3.2
     width: float = 23.2
     gap: float = 0.2
+    hook: str = "closed"
     round_r: float = 0.4
     max_strain: float = 0.02
 
     def __post_init__(self):
+        if self.hook not in ("closed", "open"):
+            raise ValueError('hook must be "closed" (a C clip) or "open" (no upper jaw)')
         if self.mouth is None:
             self.mouth = self.pin_d - 0.15
         if self.pin_d <= 0 or not 0 < self.mouth < self.pin_d:
@@ -133,7 +144,11 @@ class ClipLatch:
         holes = translate([0, p])(circle(d=self.ring_hole)) + circle(d=self.clip_hole)
         mouth = translate([-ro - OVERSHOOT, -self.mouth / 2])(square([ro + OVERSHOOT, self.mouth]))
         shape = body - holes - mouth
-        return round_corners(shape, self.round_r, side="outside") if self.round_r else shape
+        shape = round_corners(shape, self.round_r, side="outside") if self.round_r else shape
+        if self.hook == "open":                 # no upper jaw: everything between the mouth and the arm, on the wall's side
+            m, top = self.mouth / 2, self.clip_hole / 2
+            shape -= polygon([(-ro - 1, m - EPS), (0.0, m - EPS), (0.0, top), (-0.1, ro), (-0.1, ro + 2), (-ro - 1, ro + 2)])
+        return shape
 
     def latch(self):
         """The latch to print: the profile on the bed, extruded `width` up z."""
@@ -204,7 +219,9 @@ class KnuckleHinge:
     Knuckle widths: A's are a_w each (default: every knuckle the same), B's share what's left;
     gap each side between neighbours. Each knuckle is hinges.lug_profile round the pin at `axis`
     = (u, v), r of material round it: round above the axis, so it turns past the other half's
-    rim, and its underside at 45 degrees so it prints, wall down.
+    rim, and its underside at 45 degrees so it prints, wall down: an outer face `drop` (default r)
+    below the axis, then the slope; or, with tangent=True, the slope straight from the round,
+    tangent to it (as an outer face of r (sqrt 2 - 1) would make it, without the corner).
 
     In the station frame (see the module), both halves alike: a() and b() are each half's
     knuckles, hole_a() and hole_b() their holes (cut them after adding the knuckles and anything
@@ -212,9 +229,11 @@ class KnuckleHinge:
     is turned over onto this one, except with grip="far" (a printed pin that slides through and
     grips only in the last, +x, knuckle): mirror that half's hole in x if it is the half turned over.
 
-    The Flipper Zero case's hinge, an M3x30 through 6.2 / 17.4 / 6.2 knuckles:
+    The Flipper Zero case's hinge, an M3x30 through 6.2 / 17.4 / 6.2 knuckles, their undersides
+    tangent to their rounds:
 
-        h = KnuckleHinge(length=30, pin="M3", a_w=6.2, gap=0.1, axis=(5.86, 0), r=3.4, grip_d=2.85, free_d=3.35)
+        h = KnuckleHinge(length=30, pin="M3", a_w=6.2, gap=0.1, axis=(5.86, 0), r=3.4, grip_d=2.85, free_d=3.35,
+                         tangent=True)
         base += h.a().translate([x, -wall_y, rim]); base -= h.hole_a().translate([x, -wall_y, rim])
     """
     length: float = 30.0
@@ -228,8 +247,11 @@ class KnuckleHinge:
     grip_d: float | None = None
     free_d: float | None = None
     grip: str = "all"
+    tangent: bool = False
 
     def __post_init__(self):
+        if self.tangent and self.drop is not None:
+            raise ValueError("tangent=True sets the knuckles' underside from their round: leave drop out")
         if self.grip_d is None:
             self.grip_d = shank_d(self.pin, "grip") if isinstance(self.pin, str) else self.pin + clearance("snug")
         if self.free_d is None:
@@ -267,6 +289,8 @@ class KnuckleHinge:
         return [(round(x, 4), round(x + w, 4), h) for x, w, h in self._widths()]
 
     def _profile(self):
+        if self.tangent:
+            return lug_profile(self.axis, self.r, tangent=True)
         return lug_profile(self.axis, self.r, drop=self.drop)
 
     def _knuckles(self, half: str):

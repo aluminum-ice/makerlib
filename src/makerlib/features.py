@@ -20,7 +20,7 @@ import math
 from solid2 import circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
 
 from .fit import EPS, OVERSHOOT, clearance
-from .shapes import corner_radii, prism, rounded_rect, stadium_2d
+from .shapes import corner_radii, prism, profiled_cutter, profiled_extrude, rounded_rect, stadium_2d
 from .shapes import teardrop as _teardrop
 from .layout import line
 
@@ -199,7 +199,7 @@ LABEL_STYLES = ("raised", "engraved")
 
 
 def label(txt: str, size: float = 5.0, height: float = 1.0, style: str = "raised", font: str = LABEL_FONT,
-          halign: str = "center", valign: str = "center", spacing: float = 1.0):
+          halign: str = "center", valign: str = "center", spacing: float = 1.0, chamfer: float = 0.0):
     """Text on a top surface at z = 0, centred on the origin by default (halign/valign as in
     OpenSCAD's text()). size is OpenSCAD's text size (about the height of a capital letter).
 
@@ -208,7 +208,15 @@ def label(txt: str, size: float = 5.0, height: float = 1.0, style: str = "raised
               the surface up colours it.
     engraved  a cutter `height` deep (overshooting above): subtract it.
 
+    chamfer   the text's edges at the surface sloped at 45 degrees, `chamfer` wide and deep (up to
+              height): an engraving's walls open out toward the surface (the outline grows by
+              chamfer there); raised text's top edges are bevelled in (the top shrinks by it, so
+              keep strokes over twice the chamfer wide). Built from stacked offset slices (about
+              0.2 mm each, as shapes.profiled_extrude), so it keeps the glyphs' shape.
+
     Keep strokes at least 2 nozzle widths wide: about size >= 4 for a 0.4 mm nozzle.
+
+        lid - label("FLIPPER", size=9, height=0.5, style="engraved", chamfer=0.3)
     """
     if style not in LABEL_STYLES:
         raise ValueError(f"label style must be one of {', '.join(LABEL_STYLES)}")
@@ -216,7 +224,13 @@ def label(txt: str, size: float = 5.0, height: float = 1.0, style: str = "raised
         raise ValueError("label text is empty")
     if size <= 0 or height <= 0:
         raise ValueError("label size and height must be > 0")
+    if not 0 <= chamfer <= height:
+        raise ValueError("the label's chamfer must be between 0 and its height")
     glyphs = text(txt, size=size, font=font, halign=halign, valign=valign, spacing=spacing)
+    if chamfer:
+        if style == "raised":
+            return translate([0, 0, -EPS])(profiled_extrude(glyphs, height + EPS, top=chamfer))
+        return profiled_cutter(glyphs, height, mouth=chamfer)
     if style == "raised":
         return translate([0, 0, -EPS])(linear_extrude(height + EPS)(glyphs))
     return translate([0, 0, -height])(linear_extrude(height + OVERSHOOT)(glyphs))
