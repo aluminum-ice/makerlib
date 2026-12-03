@@ -44,7 +44,7 @@ watertight) to build records and the helpers your tests use:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.0"
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.1"
 ```
 
 The same repository is mirrored on GitHub (`https://github.com/aluminum-ice/makerlib`), if that's
@@ -67,7 +67,7 @@ rod_bracket/
 ```bash
 cp -r examples/rod_bracket ~/my-bracket && cd ~/my-bracket
 python3 -m venv .venv
-.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.0" pytest
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.1" pytest
 
 .venv/bin/python bracket.py --stl                 # stl/bracket.stl and stl/bracket.build.json
 .venv/bin/python bracket.py --rod-d 16 --rod-z 18 --wall 3.5 --stl   # a bigger rod
@@ -589,11 +589,11 @@ public because its "download" was made for it.
 ```toml
 [project]
 dependencies = [
-    "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.0",
+    "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.1",
 ]
 ```
 
-or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.0"`. Pinning
+or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.24.1"`. Pinning
 a tag means a design always rebuilds the same STL, and its build record names the version. To
 move a design to a new release, change the tag, reinstall, rebuild, and look at what changed:
 the geometry hash in each build record says whether the part's shape did.
@@ -609,9 +609,9 @@ is released.
 #   1. the version, in two places: pyproject.toml (version) and src/makerlib/__init__.py (__version__)
 #   2. README.md: the install lines, and the module table for anything new
 make lint && make test
-git commit -am "makerlib 0.24.0: what's new"
-git tag -a v0.24.0 -m "makerlib 0.24.0: what's new"
-git push origin main v0.24.0
+git commit -am "makerlib 0.24.1: what's new"
+git tag -a v0.24.1 -m "makerlib 0.24.1: what's new"
+git push origin main v0.24.1
 ```
 
 Forgejo's CI lints and tests every push (`.forgejo/workflows/`), and the GitHub mirror follows

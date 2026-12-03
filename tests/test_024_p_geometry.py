@@ -74,7 +74,8 @@ def test_circle_quarter_follows_openscads_polygon():
         assert pts[0] == pytest.approx((2, 0)) and pts[-1][0] == pytest.approx(0, abs=1e-12)
         corners = [(2 * math.cos(2 * math.pi * i / n), 2 * math.sin(2 * math.pi * i / n)) for i in range(n)]
         inner = [c for c in corners if c[0] > 1e-9 and c[1] > 1e-9]
-        assert pts[1:-1] == pytest.approx(inner)
+        flat = [v for p in pts[1:-1] for v in p]                         # approx() takes flat sequences only
+        assert flat == pytest.approx([v for c in inner for v in c])
         assert len(pts) == len(inner) + 2
     q = _circle_quarter(1, 1, 1, 180, 96)                                  # (0, 1) round to (1, 0)
     assert q[0] == pytest.approx((0, 1)) and q[-1] == pytest.approx((1, 0))
