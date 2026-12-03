@@ -128,8 +128,9 @@ FITS = ("free", "grip", "insert")
 
 
 def _apply_profile(overrides: dict):
-    """Make SCREWS the defaults with a fit profile's overrides; a bad override leaves SCREWS as it was."""
-    global SCREWS
+    """Make SCREWS the defaults with a fit profile's overrides; a bad override leaves SCREWS as it was.
+    SCREWS is changed in place (0.24; 0.23 put a new dict in its place), so every name bound to it
+    (makerlib.SCREWS, `from makerlib import SCREWS`) sees the profile: a live view of the table."""
     table = copy.deepcopy(_SCREWS_DEFAULT)
     for size, vals in (overrides or {}).items():
         if size not in table:
@@ -139,7 +140,13 @@ def _apply_profile(overrides: dict):
             raise ValueError(f"fit profile: unknown fields for {size}: {sorted(bad)}")
         table[size].update(vals)
         table[size]["src"] = "fit profile"
-    SCREWS = table
+    _set_table(table)
+
+
+def _set_table(table: dict) -> None:
+    """Put `table` in SCREWS, in place (the same dict object: names bound to it stay live)."""
+    SCREWS.clear()
+    SCREWS.update(table)
 
 
 def screw(size: str) -> dict:
