@@ -5,11 +5,12 @@ the maker's specs) or "yours" (measured).
 """
 from __future__ import annotations
 
+import copy
 import math
 
 from solid2 import polygon, rotate_extrude
 
-from .fit import OVERSHOOT
+from .fit import OVERSHOOT, clearance
 
 # AirTags: the same size in both generations, so one design fits both. d is the diameter, t the
 # thickness at the middle (both faces are domed).
@@ -26,21 +27,40 @@ def airtag(gen: str = "gen2") -> dict:
     return dict(AIRTAGS[gen])
 
 
-# An AirTag's side: Apple publishes only 31.9 x 8.0. These are ESTIMATES from the inside of
-# weberflo's AirTag ring (thing 4845088, made for gen 1), which grips the edge: its widest inside
-# (32.49, 0.3 a side over the tag) is 3.2 above its face lip, and its back lip (30.7) holds the tag
-# 4.8 to 5.1 above it. The domes' heights are guesses that add up to 8.0. Measure a tag (gen 2
-# too) before relying on them to 0.2 mm.
+# An AirTag's side: Apple publishes only 31.9 x 8.0. The edge is MEASURED from the inside of
+# weberflo's AirTag ring (thing 4845088, made for gen 1), which grips it: its inside, laid flat with
+# the face lip on the bed, is the tag's edge plus 0.3 a side (the ring is 32.49 inside at its widest
+# over the 31.9 tag), from the face lip's ledge, where the white face rests, round the widest point
+# (2.04 above the ledge) to where the ring turns in to its back lip (3.67 above it). The domes are
+# ESTIMATES: the face's rises 1.34 from the lip's opening (r 13.25) to its apex and the back's 2.99
+# from the edge's top (r 15.10) to its apex, so the whole is Apple's 8.0 (the 4.33 left by the edge
+# shared as 0.9 : 2.0, the earlier estimate's guess). Measure a tag (gen 2 too) before relying on
+# the domes to 0.2 mm.
 #   face_sag     how far the white face's dome rises from its edge to its middle
-#   face_r       the radius where the face's dome meets the rounded edge
+#   face_r       the radius where the face's dome meets its flat rim (the ring's face lip opening)
+#   edge         the edge, measured: (r, z) from the face's rim (at face_r, face_sag) round the
+#                widest point to the back's dome (at back_r, back_z), z above the face's apex
 #   widest_z     the height of the widest point (d) above the face's apex
-#   back_r       the radius where the steel back's dome meets the rounded edge, back_z its height
+#   back_r       the radius where the steel back's dome meets the edge, back_z its height
 #   (the back's apex is at t)
-AIRTAG_SIDES = {
-    gen: {"face_sag": 0.9, "face_r": 13.25, "widest_z": 4.1, "back_r": 15.2, "back_z": 6.0,
-          "src": "est: from the inside of weberflo's AirTag ring (thing 4845088, gen 1); not measured"}
-    for gen in AIRTAGS
-}
+_RING_FIT = 0.3            # weberflo's ring: its inside over the tag's edge, a side
+_RING_INSIDE = (           # its inside (r, z), z above the face lip's ledge (the user's airtag ring.py, INSIDE)
+    (14.499, 0.000), (14.680, 0.055), (14.968, 0.190), (15.268, 0.385), (15.446, 0.529), (15.618, 0.691),
+    (15.853, 0.964), (15.986, 1.162), (16.095, 1.371), (16.207, 1.698), (16.250, 2.037), (16.221, 2.378),
+    (16.123, 2.715), (15.956, 3.043), (15.721, 3.355), (15.400, 3.671))
+_FACE_SAG = 1.34
+
+
+def _sides():
+    edge = tuple((round(r - _RING_FIT, 3), round(z + _FACE_SAG, 3)) for r, z in _RING_INSIDE)
+    widest = max(edge, key=lambda q: q[0])
+    return {"face_sag": _FACE_SAG, "face_r": 13.25, "edge": edge, "widest_z": widest[1],
+            "back_r": edge[-1][0], "back_z": edge[-1][1],
+            "src": "est: the edge measured from the inside of weberflo's AirTag ring (thing 4845088, gen 1), "
+                   "less its 0.3 a side; the domes estimated (to Apple's 8.0)"}
+
+
+AIRTAG_SIDES = {gen: _sides() for gen in AIRTAGS}
 
 
 def _cap(r_edge, sag, z_apex, sign, n):
@@ -50,31 +70,25 @@ def _cap(r_edge, sag, z_apex, sign, n):
     return [(r_edge * k / n, z_apex + sign * (R - math.sqrt(R * R - (r_edge * k / n) ** 2))) for k in range(n + 1)]
 
 
-def _quarter(cr, cz, a, b, a0, a1, n):
-    return [(cr + a * math.cos(math.radians(a0 + (a1 - a0) * k / n)), cz + b * math.sin(math.radians(a0 + (a1 - a0) * k / n)))
-            for k in range(n + 1)]
-
-
-def airtag_profile(gen: str = "gen2", fit: float = 0.0, segments: int = 24) -> list[tuple[float, float]]:
+def airtag_profile(gen: str = "gen2", fit: str | float = 0.0, segments: int = 24) -> list[tuple[float, float]]:
     """An AirTag's side profile as (r, z) points, for lathe(): lying on its white face, z = 0 at
     the face's apex and t at the steel back's apex, from the axis at the face round the edge to
-    the axis at the back. The domes are spherical caps and the edge two quarter ellipses meeting
-    at the widest point (d at widest_z). An ESTIMATE (see AIRTAG_SIDES): good for cavity heights
-    and lip checks to a few tenths. fit (TOTAL, mm) grows it all round by fit / 2, for the space
-    it needs.
+    the axis at the back. The domes are spherical caps (estimates) and the edge is measured from
+    a ring that grips it (see AIRTAG_SIDES; the widest point, d, is at widest_z): good for cavity
+    heights and lip checks to a few tenths. fit (TOTAL: mm, or a fit name) grows it all round by
+    fit / 2, for the space it needs.
 
         tag = lathe(airtag_profile())                 # the tag, to check a case against
     """
-    a, s = airtag(gen), AIRTAG_SIDES[gen]
+    a, s, fit = airtag(gen), AIRTAG_SIDES[gen], clearance(fit)
     if fit < 0:
         raise ValueError("fit must be >= 0")
     R, t, g = a["d"] / 2, a["t"], fit / 2
-    zw = s["widest_z"]
-    face = _cap(s["face_r"], s["face_sag"], 0.0, 1, segments)
-    lower = _quarter(s["face_r"], zw, R - s["face_r"], zw - s["face_sag"], 270, 360, segments)[1:]
-    upper = _quarter(s["back_r"], zw, R - s["back_r"], s["back_z"] - zw, 0, 90, segments)[1:]
-    back = _cap(s["back_r"], t - s["back_z"], t, -1, segments)[::-1][1:]
-    pts = face + lower + upper + back
+    dr = R - max(r for r, _ in s["edge"])                # a tag of another diameter: its edge moved out
+    face = _cap(s["face_r"], s["face_sag"], 0.0, 1, segments)[:-1] + [(s["face_r"], s["face_sag"])]
+    edge = [(r + dr, z) for r, z in s["edge"]]
+    back = _cap(s["back_r"] + dr, t - s["back_z"], t, -1, segments)[::-1][1:]
+    pts = face + edge + back
     if g:                                              # grown square to the axis and along it, about the middle
         zm = t / 2
         pts = [(r + g * (r / R if r < R else 1.0), z + g * (1 if z > zm else -1)) for r, z in pts]
@@ -82,7 +96,7 @@ def airtag_profile(gen: str = "gen2", fit: float = 0.0, segments: int = 24) -> l
     return pts
 
 
-def airtag_pocket(depth: float, fit: float = 0.2, gen: str = "gen2", side: str = "face", segments: int = 24):
+def airtag_pocket(depth: float, fit: str | float = 0.2, gen: str = "gen2", side: str = "face", segments: int = 24):
     """Cutter for a pocket an AirTag drops into: the tag lies with `side` ("face": the white face,
     or "back") on the pocket's floor, and the pocket follows the tag's lower half (grown by fit / 2,
     fit TOTAL in mm) up to its widest point, then rises straight at that width to the entry face
@@ -182,11 +196,11 @@ DEVICES = {"flipper_zero": FLIPPER_ZERO, "flipper_wifi_devboard": FLIPPER_WIFI_D
 
 
 def device(name: str) -> dict:
-    """A device's record (a copy) from DEVICES: "flipper_zero", "flipper_wifi_devboard",
+    """A device's record from DEVICES, a deep copy (change it freely): "flipper_zero", "flipper_wifi_devboard",
     "raspberry_pi_4b".
 
         d = device("flipper_wifi_devboard"); px, py = d["posts"]
     """
     if name not in DEVICES:
         raise ValueError(f"unknown device {name!r}; known: {', '.join(DEVICES)}")
-    return dict(DEVICES[name])
+    return copy.deepcopy(DEVICES[name])

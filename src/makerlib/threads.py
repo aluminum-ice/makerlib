@@ -282,11 +282,25 @@ def _width_at(tooth, pitch: float, r: float) -> float:
     return w
 
 
-def _steepest(tooth, pitch: float) -> float:
+FLANK_SPAN = 0.1     # mm of height a polygon profile's flank is measured over (under a layer)
+
+
+def _steepest(tooth, pitch: float, span: float = 0.0) -> float:
     """The profile's steepest face, in degrees from vertical (0 a wall, 90 a flat ceiling): how far
-    it overhangs when the thread's axis stands upright."""
-    pts = list(tooth) + [(tooth[0][0] + pitch, tooth[0][1])]
-    return max(math.degrees(math.atan2(abs(rb - ra), abs(zb - za))) for (za, ra), (zb, rb) in zip(pts, pts[1:]))
+    it overhangs when the thread's axis stands upright. span > 0 measures each face from a point to
+    the first point at least span higher: a polygon section's corners put points a hair apart in
+    z, and the chord between two of them is the slope of one facet of the section, not the flank's
+    (a 200-gon eccentric circle read 59.5 degrees where its flank is 51.5)."""
+    n = len(tooth)
+    pts = list(tooth) + [(z + pitch, r) for z, r in tooth] + [(tooth[0][0] + 2 * pitch, tooth[0][1])]
+    best = 0.0
+    for i in range(n):
+        j = i + 1
+        while span > 0 and j < 2 * n and pts[j][0] - pts[i][0] < span - 1e-12:
+            j += 1
+        (za, ra), (zb, rb) = pts[i], pts[j]
+        best = max(best, math.degrees(math.atan2(abs(rb - ra), abs(zb - za))))
+    return best
 
 
 BORE_MODES = ("grow", "scale")
@@ -570,7 +584,8 @@ class Thread:
           backlash_mm     the axial play when the rod sits in the middle of the hole: the hole's
                           groove less the rod's tooth, measured midway down the engaged depth
           overhang_deg    the steepest face of the rod's and the hole's profile, from vertical, with
-                          the axis upright (45 prints without support; ISO's 60 degree thread: 60)
+                          the axis upright (45 prints without support; ISO's 60 degree thread: 60); a
+                          polygon profile's over FLANK_SPAN (0.1 mm) of height, not facet by facet
           tooth_mm        the rod's tooth width at mid-depth
         and, for partial arcs, arc_deg and the crest line's z range (arc_z_mm).
 
@@ -582,9 +597,10 @@ class Thread:
         hole = self._profile_pts(bmaj / 2, True)
         engaged = R - bmin / 2
         r_mid = R - engaged / 2
+        span = min(FLANK_SPAN, self.pitch / 8) if self.profile == "polygon" else 0.0
         rec = {"engagement_mm": round(engaged, 3), "engagement": round(engaged / self.depth, 3),
                "backlash_mm": round(_width_at(hole, self.pitch, r_mid) - _width_at(rod, self.pitch, r_mid), 3),
-               "overhang_deg": round(max(_steepest(rod, self.pitch), _steepest(hole, self.pitch)), 1),
+               "overhang_deg": round(max(_steepest(rod, self.pitch, span), _steepest(hole, self.pitch, span)), 1),
                "tooth_mm": round(_width_at(rod, self.pitch, R - self.depth / 2), 3)}
         if self.arc is not None:
             half = self.arc / 720.0 * self.lead_per_turn
