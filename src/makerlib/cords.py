@@ -35,6 +35,9 @@ from solid2 import circle, cylinder, hull, linear_extrude, polygon, rotate, sphe
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import lathe
 
+__all__ = ["CORDS", "STRENGTH_N", "cord_d", "bundle_d", "cord_hole_d", "cord_hole", "cord_tunnel",
+           "bail", "cord_interface"]
+
 # name: (diameter mm, where it comes from)
 CORDS = {
     "550": (4.0, "paracord type III (MIL-C-5040H, 550 lbf); 5/32 in quoted, sellers 3.8-4.0"),

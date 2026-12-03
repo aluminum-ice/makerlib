@@ -143,13 +143,14 @@ def test_testing_mesh_reads_3mf_in_mm(tmp_path):
 
 @T.needs_openscad
 def test_testing_render_goes_through_recipe_render(tmp_path):
-    """A binary STL, as a build writes (0.22.0 wrote ASCII, 3-4 times the size), and the fn header kept."""
+    """A binary STL, as a build writes (0.22.0 wrote ASCII, 3-4 times the size); 0.23: the fn as a
+    build gives it, let($fn = fn) round the object (recipe.with_fn), instead of a `$fn = fn;` header."""
     from solid2 import cylinder
     m = T.render(tmp_path, cylinder(r=5, h=2), "c", fn=24)
     data = (tmp_path / "c.stl").read_bytes()
     n = int.from_bytes(data[80:84], "little")
     assert len(data) == 84 + 50 * n and n == len(m.faces)
-    assert (tmp_path / "c.scad").read_text().startswith("$fn = 24;\n")
+    assert (tmp_path / "c.scad").read_text().startswith("let($fn = 24)")
     assert m.volume == pytest.approx(24 * 0.5 * 25 * math.sin(2 * math.pi / 24) * 2, rel=1e-5)
 
 

@@ -23,6 +23,8 @@ from solid2 import translate
 from .fit import OVERSHOOT, clearance
 from .shapes import teardrop_rod
 
+__all__ = ["MAGNETS", "magnet_size", "magnet_pocket_size", "magnet_pocket", "magnet_interface"]
+
 # disc magnets, "<diameter>x<thickness>" in mm; "src" as in the screw table
 MAGNETS = {
     "3x1": dict(d=3.0, t=1.0, src="std"),

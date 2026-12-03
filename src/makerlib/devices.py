@@ -12,6 +12,10 @@ from solid2 import polygon, rotate_extrude
 
 from .fit import OVERSHOOT, clearance
 
+__all__ = ["AIRTAGS", "airtag", "AIRTAG_SIDES", "airtag_profile", "airtag_pocket",
+           "airtag_widest_z", "FLIPPER_ZERO", "FLIPPER_WIFI_DEVBOARD", "RASPBERRY_PI_4B", "DEVICES",
+           "device"]
+
 # AirTags: the same size in both generations, so one design fits both. d is the diameter, t the
 # thickness at the middle (both faces are domed).
 AIRTAGS = {
@@ -96,10 +100,10 @@ def airtag_profile(gen: str = "gen2", fit: str | float = 0.0, segments: int = 24
     return pts
 
 
-def airtag_pocket(depth: float, fit: str | float = 0.2, gen: str = "gen2", side: str = "face", segments: int = 24):
+def airtag_pocket(depth: float, fit: str | float = "snug", gen: str = "gen2", side: str = "face", segments: int = 24):
     """Cutter for a pocket an AirTag drops into: the tag lies with `side` ("face": the white face,
     or "back") on the pocket's floor, and the pocket follows the tag's lower half (grown by fit / 2,
-    fit TOTAL in mm) up to its widest point, then rises straight at that width to the entry face
+    fit TOTAL: mm or a fit name; default "snug", 0.2) up to its widest point, then rises straight at that width to the entry face
     (so nothing undercuts it). Frame: the entry face at z = 0, the floor at z = -depth (where the
     tag's domed apex touches); it runs OVERSHOOT above z = 0. depth below the widest point leaves
     the tag standing proud.
