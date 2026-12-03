@@ -3,6 +3,8 @@ Cut-out features: connector windows, rounded cut-out boxes, vent slots, bores, r
 slots round a tube (ring_slot) and a dial's numbers (arc_scale). And two things that stand out of a
 vertical face and still print without support: a pull handle (pull_handle) and the ramp under a
 knob or boss (support_wedge). And a knob printed on its own with pegs, and their holes (PegKnob).
+And the socket a pole slides into (pole_bore) and the record of it (pole_interface): in
+makerlib.clips up to 0.22, still imported from there.
 
 Window cutters are centred on the origin in X and Z and run through a wall along +Y, from
 y = -OVERSHOOT to y = wall + OVERSHOOT. Rotate them for other faces. rounded_cutout is
@@ -20,8 +22,8 @@ import math
 from dataclasses import dataclass
 from solid2 import circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
 
-from .fit import EPS, OVERSHOOT, clearance
-from .shapes import corner_radii, prism, profiled_cutter, profiled_extrude, rounded_rect, stadium_2d
+from .fit import EPS, OVERSHOOT, clearance, hole
+from .shapes import corner_radii, lathe, prism, profiled_cutter, profiled_extrude, rounded_rect, stadium_2d
 from .shapes import teardrop as _teardrop
 from .layout import line
 
@@ -212,8 +214,7 @@ def dome_cutter(a: float, depth: float, dome: float, segments: int = 48):
     centre = -depth - dome + big_r                       # the sphere's centre, on the axis
     arc = [(a * i / segments, centre - math.sqrt(max(0.0, big_r ** 2 - (a * i / segments) ** 2)))
            for i in range(segments + 1)]
-    profile = polygon([(0.0, OVERSHOOT), *arc, (a, OVERSHOOT)])
-    return rotate_extrude()(profile)
+    return lathe([(0.0, OVERSHOOT), *arc, (a, OVERSHOOT)])
 
 
 LABEL_FONT = "Liberation Sans"      # ships with OpenSCAD on every platform; metric twin of Helvetica/Arial
@@ -470,7 +471,8 @@ class PegKnob:
     tip: float = 0.4
 
     def __post_init__(self):
-        from .patterns import _inset, _is_convex, _outline_points
+        from ._points import _inset, _is_convex
+        from .patterns import _outline_points
         pts = _outline_points(self.shape2d)
         if pts is None or not _is_convex(pts):
             raise ValueError("PegKnob needs a convex outline: points or polygon() / square() / circle()")
@@ -504,7 +506,7 @@ class PegKnob:
         lv += [(m - g, 0), (m, g), (m + g, 0), (t, 0)] if g else [(t, 0)]
         body = _offset_loft(self._pts, lv)
         r, L, c = self.peg_d / 2, self.peg_l, self.tip
-        peg = rotate_extrude()(polygon([(0, -EPS), (r, -EPS), (r, L - c), (r - c, L), (0, L)]))
+        peg = lathe([(0, -EPS), (r, -EPS), (r, L - c), (r - c, L), (0, L)])
         return union()(body, *[translate([x, y, t])(peg) for x, y in self.pegs])
 
     def holes(self, fit: str | float | None = None, depth: float | None = None):
@@ -531,3 +533,52 @@ def peg_knob(shape2d, t: float = 9.0, pegs=((-4.33, 0.0), (4.33, 0.0)), peg_d: f
              **kw) -> PegKnob:
     """PegKnob(shape2d, t, pegs, peg_d, peg_l, ...): .knob() and .holes(fit)."""
     return PegKnob(shape2d, t, tuple(tuple(p) for p in pegs), peg_d, peg_l, **kw)
+
+
+# ---------------------------------------------------------------- pole sockets
+POLE_ENDS = ("open", "flat", "cone")
+
+
+def pole_bore(d: float, depth: float, fit: str | float = "slide", end: str = "open", teardrop_up: bool = False,
+              cap: float | None = None, lead: float = 0.0):
+    """Cutter for a socket a pole (a tube or rod of diameter d) slides into, along +z from its
+    mouth at z = 0 (overshooting below) to `depth`; the hole is d plus the fit.
+
+      end="open"   it runs on through (OVERSHOOT past depth): a ring the pole passes through
+      end="flat"   a flat bottom at depth
+      end="cone"   a 45 degree cone beyond depth (to depth + its radius), so a socket printed
+                   mouth down roofs itself without support; the pole stops at depth
+      teardrop_up  the hole's section gets a 45 degree point toward +y, for a socket printed
+                   lying on its side with +y up (shapes.teardrop); not with end="cone"
+      cap          cuts the point off flat at cap above the axis (keep the wall above it: the
+                   tube's outer radius less a couple of mm); a short flat bridges cleanly
+      lead         a 45 degree chamfer this deep round the mouth, so the pole finds the hole
+
+        mast_cup = tube(40.4, 1, 30) ... - pole_bore(32.4, 26, end="flat").translate([0, 0, -EPS])
+    """
+    if d <= 0 or depth <= 0:
+        raise ValueError("pole_bore needs d > 0 and depth > 0")
+    if end not in POLE_ENDS:
+        raise ValueError(f"end must be one of {POLE_ENDS}")
+    if teardrop_up and end == "cone":
+        raise ValueError("a cone end roofs a socket printed upright; a teardrop one lies down: choose one")
+    dd = hole(d, fit)
+    if cap is not None and not teardrop_up:
+        raise ValueError("cap only applies to a teardrop bore")
+    if lead < 0 or lead >= depth:
+        raise ValueError("lead must be >= 0 and less than the depth")
+    section = _teardrop(dd, cap=cap) if teardrop_up else circle(d=dd)
+    top = depth + (OVERSHOOT if end == "open" else 0.0)
+    cut = translate([0, 0, -OVERSHOOT])(linear_extrude(top + OVERSHOOT)(section))
+    if end == "cone":
+        cut += translate([0, 0, depth - EPS])(cylinder(d1=dd, d2=0, h=dd / 2 + EPS))
+    if lead > 0:
+        h = lead + OVERSHOOT
+        cut += translate([0, 0, -OVERSHOOT])(cylinder(d1=dd + 2 * h, d2=dd, h=h))
+    return cut
+
+
+def pole_interface(d: float, fit: str | float = "slide", id: str = "pole") -> dict:
+    """The record two parts on one pole share: the pole's diameter and the bore round it."""
+    return {"id": id, "type": "pole", "pole_d_mm": d, "bore_d_mm": round(hole(d, fit), 3),
+            "clearance_total_mm": clearance(fit)}

@@ -8,9 +8,8 @@ from __future__ import annotations
 import copy
 import math
 
-from solid2 import polygon, rotate_extrude
-
 from .fit import OVERSHOOT, clearance
+from .shapes import lathe
 
 __all__ = ["AIRTAGS", "airtag", "AIRTAG_SIDES", "airtag_profile", "airtag_pocket",
            "airtag_widest_z", "FLIPPER_ZERO", "FLIPPER_WIFI_DEVBOARD", "RASPBERRY_PI_4B", "DEVICES",
@@ -127,7 +126,7 @@ def airtag_pocket(depth: float, fit: str | float = "snug", gen: str = "gen2", si
             break
         prof.append((r1, z1))
     prof += [(prof[-1][0], OVERSHOOT), (0.0, OVERSHOOT)]
-    return rotate_extrude()(polygon([(max(0.0, r), z) for r, z in prof]))
+    return lathe(prof)
 
 
 def airtag_widest_z(gen: str = "gen2", side: str = "face") -> float:

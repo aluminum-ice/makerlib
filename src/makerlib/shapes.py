@@ -1063,3 +1063,98 @@ def loft(outline, h: float, twist=0.0, scale=1.0, slices: int | None = None, lev
         ca, sa = math.cos(a), math.sin(a)
         rings.append([(ca * x * sx - sa * y * sy, sa * x * sx + ca * y * sy, z) for x, y in pts])
     return ring_solid(rings)
+
+
+# ---------------------------------------------------------------- fillets between lines and circles
+# (round_clip's and SpringClip's: in makerlib.clips up to 0.22)
+_BAND = 0.2      # how far into a circle (a share of its radius) a fillet's band reaches: past the
+                 # facets of a circle drawn with 5 or more of them (1 - cos(36 degrees) = 0.19)
+
+
+def _band(o, rho: float, p, q):
+    """The strip of the circle (centre o, radius rho) between the chord p-q of two points on it
+    and the same chord moved _BAND * rho in toward the centre. A fillet that meets the circle at
+    a tangent point is drawn against the true circle, but OpenSCAD draws the circle with flat
+    facets, which can sag inside the chord from the tangent point to the corner: a hairline notch
+    between the two. Adding this strip with the fillet (or taking it away with a rounded corner)
+    covers the sag."""
+    def inward(v):
+        dx, dy = v[0] - o[0], v[1] - o[1]
+        k = max(0.0, 1 - _BAND * rho / max(math.hypot(dx, dy), 1e-9))
+        return (o[0] + k * dx, o[1] + k * dy)
+    return polygon([tuple(p), tuple(q), inward(q), inward(p)])
+
+
+def _corner_patch(A, D, n, o, rho: float, r: float):
+    """The corner between a line and a circle, rounded by a circle of radius r tangent to both:
+    the line through A along the unit vector D, the rounding circle's centre on its side n (unit,
+    normal to D) and outside the circle (centre o, radius rho). Returns the region between the
+    corner, the two tangent points and the rounding arc (add it: a fillet in a concave corner;
+    subtract it: a convex corner rounded), as polygon - circle; None if r doesn't fit. The corner
+    taken is the one further along D. "band" is the strip inside the circle along the chord from
+    the tangent point to the corner (_band), to add or take away with the shape (None when the
+    line misses the circle: the shape then reaches the centre)."""
+    wx, wy = A[0] + r * n[0] - o[0], A[1] + r * n[1] - o[1]
+    wd = wx * D[0] + wy * D[1]
+    disc = wd * wd - (wx * wx + wy * wy) + (rho + r) ** 2
+    if disc < 0:
+        return None
+    lam = -wd + math.sqrt(disc)
+    c = (A[0] + r * n[0] + lam * D[0], A[1] + r * n[1] + lam * D[1])
+    t1 = (c[0] - r * n[0], c[1] - r * n[1])
+    k = rho / (rho + r)
+    t2 = (o[0] + k * (c[0] - o[0]), o[1] + k * (c[1] - o[1]))
+    vx, vy = A[0] - o[0], A[1] - o[1]
+    vd = vx * D[0] + vy * D[1]
+    disc2 = vd * vd - (vx * vx + vy * vy) + rho * rho
+    if disc2 >= 0:                                     # the line crosses the circle: the corner's point
+        mu = -vd + math.sqrt(disc2)
+        pts = [(A[0] + mu * D[0], A[1] + mu * D[1]), t1, c, t2]
+        band = _band(o, rho, t2, pts[0])
+    else:                                              # it misses it: bridge the gap from the centre
+        pts = [(A[0] - vd * D[0], A[1] - vd * D[1]), t1, c, t2, tuple(o)]
+        band = None
+    return {"shape": polygon(pts) - translate(list(c))(circle(r=r)), "lam": lam, "t1": t1, "t2": t2, "c": c,
+            "x": pts[0], "band": band}
+
+
+def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
+    """A fillet of radius r between two circles (o1, r1: a plate's rounded corner; o2, r2: the
+    ring), the one toward s along y; x is a point inside both the plate and the ring, where the
+    plate's face crosses the ring. None if r doesn't fit. "band": as _corner_patch's, on the ring
+    from the tangent point to x."""
+    dx, dy = o2[0] - o1[0], o2[1] - o1[1]
+    d = math.hypot(dx, dy)
+    a, b = r1 + r, r2 + r
+    if d < 1e-9 or d > a + b or d < abs(a - b):
+        return None
+    m = (a * a - b * b + d * d) / (2 * d)
+    h = math.sqrt(max(0.0, a * a - m * m))
+    px, py = o1[0] + m * dx / d, o1[1] + m * dy / d
+    cs = [(px - h * dy / d, py + h * dx / d), (px + h * dy / d, py - h * dx / d)]
+    c = max(cs, key=lambda q: s * q[1])
+    t1 = (o1[0] + r1 * (c[0] - o1[0]) / a, o1[1] + r1 * (c[1] - o1[1]) / a)
+    t2 = (o2[0] + r2 * (c[0] - o2[0]) / b, o2[1] + r2 * (c[1] - o2[1]) / b)
+    return {"shape": polygon([tuple(o1), t1, c, t2, tuple(x)]) - translate(list(c))(circle(r=r)), "t1": t1,
+            "band": _band(o2, r2, t2, x)}
+
+
+def _outside_circle(di: float, outside):
+    """round_clip's eccentric outside: (centre, radius) of the circle `out` bigger in radius than
+    the inner one, tangent to the two wall lines."""
+    if not isinstance(outside, dict) or set(outside) - {"out", "walls"} or "out" not in outside or "walls" not in outside:
+        raise ValueError("outside takes dict(out=, walls=((dir, wall), (dir, wall)))")
+    out = float(outside["out"])
+    (a1, w1), (a2, w2) = outside["walls"]
+    R = di / 2 + out
+    u1 = (math.cos(math.radians(a1)), math.sin(math.radians(a1)))
+    u2 = (math.cos(math.radians(a2)), math.sin(math.radians(a2)))
+    det = u1[0] * u2[1] - u1[1] * u2[0]
+    if out <= 0 or min(w1, w2) <= 0 or abs(det) < 1e-6:
+        raise ValueError("outside needs out > 0, walls > 0 and two wall directions that are not parallel")
+    b1, b2 = di / 2 + w1 - R, di / 2 + w2 - R                    # o . u_i = b_i: the circle touches line i
+    o = ((b1 * u2[1] - b2 * u1[1]) / det, (u1[0] * b2 - u2[0] * b1) / det)
+    if math.hypot(*o) + di / 2 >= R - 0.1:
+        raise ValueError("the outside circle doesn't go round the inner one (less than 0.1 mm of wall somewhere): "
+                         "a bigger out or walls closer to it")
+    return o, R

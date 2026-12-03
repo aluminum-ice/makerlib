@@ -4,14 +4,17 @@ makerlib: reusable building blocks for parametric 3D-printed parts (Python + sol
     from makerlib import *
 
 Modules
-  fit       clearances (EPS, clearance(), hole(), slot(), pocket(), fit profiles), strain limits by material
-            (strain_limit, materials: once / repeated, along / across the layers)
+  fit       clearances (EPS, clearance(), hole(), slot(), pocket(), fit profiles; FIT_NAMES, "press" to "pip"),
+            strain limits by material (strain_limit, materials: once / repeated, along / across the layers)
   flex      beam strain formulas (cantilever, tapered_cantilever, cantilever_sections, gusset_cantilever,
-            fixed_beam, c_ring, film_bend, deflection_for, ring_ovalize, ring_stretch, clamped_plate, torsion) and the
-            strain check every flexing block uses (build records list each block's headroom and parts)
+            fixed_beam, c_ring, film_bend, deflection_for, ring_ovalize, ring_stretch, clamped_plate, torsion), the
+            Flexing base every flexing block shares, and the strain check they use (check_strain for a recipe's
+            own: over the limit is refused; build records list each block's headroom and parts)
   shapes    rounded_rect, rounded_box, rounded_polygon, round_corners, prism, views, flatted_circle, rounded_cuboid,
-            sweep_outline, fillet_ring, round_ring, chamfer_ring, arc_slot, teardrop, teardrop_rod, fluted_circle, lathe,
-            arc_points, ridged_circle, chamfered_cylinder, rounded_cylinder, stadium, profiled_extrude,
+            sweep_outline, edge_ring (round, chamfer or fillet a ring's edge, inside or out), fillet_ring, round_ring,
+            chamfer_ring, arc_slot, teardrop, teardrop_rod, fluted_circle, lathe,
+            arc_points, ridged_circle, chamfered_cylinder (edge specs at either end), rounded_cylinder, stadium,
+            profiled_extrude (fast= opt-in),
             profiled_cutter (square= with a step or 45° end), hole_fillet, loft (twisted, scaled solids from any
             outline), notched_circle, regular_polygon_points, ...
   paths     TrackPath (lines and arcs by arc length, angles, offsets), outline_path, sweep_path (part of a path,
@@ -22,12 +25,14 @@ Modules
             bolt_length, head_fits and the screw table
   seals     ORingGland (face/piston/rod O-ring grooves with a hard stop), FlatGasket, oring/pick_ring (AS568, ISO 3601-1)
   cords     cord sizes, cord_hole, cord_tunnel, bail
-  layout    place, corners, grid, line, polar, mirror_copy, row (n items with walls between), hex_grid
+  layout    place, corners, grid, line, polar, mirror_copy, row (n items with walls between), hex_grid, orient
+            (turn a part modelled along +z to another axis)
   patterns  hole_pattern presets (Pi B, Pi Zero, 2.5in drive, fans, Bambu H2 exhaust), standoffs, perforation
-            (hex/round/slot hole fields with count and open area, keepout_mode), bottle-cage bolts, wrap_pattern
-            (printable textures wrapped on a body)
-  features  port_cutout, window, tube_window, rounded_cutout, vent_slots, bore (teardrop too), recess, label,
-            ring_slot, arc_scale, pull_handle, support_wedge, PegKnob
+            (hex/round/slot hole fields with count and open area, keepout_mode; Perforation.plate), bottle-cage
+            bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in)
+  features  port_cutout, window, tube_window, rounded_cutout, vent_slots (merge2d= opt-in), bore (teardrop too),
+            recess, label, label_2d, ring_slot, arc_scale (merge2d= opt-in), pull_handle, support_wedge, PegKnob,
+            pole_bore, pole_interface
   storage   profile_tray (bins and drawers from their end view), DrawerFit (a drawer and its cavity), hex_profile,
             KeyedModule (carcasses that tile), SpineTray (spine_tray, spine_bin), cell_tray
   magnets   magnet_pocket and the disc magnet table
@@ -41,36 +46,38 @@ Modules
   webbing   webbing_slot (open J or closed strap slot), webbing_plate (MOLLE bases, translators), WEBBING, PALS
   acoustics pipe_frequency, pipe_length (whistles, flutes, chimes), note_frequency, nearest_note, cents
   rails     slide_rail (C-channel under-shelf rail), rail_interface
-  joints    PanelGroove, WallScrews, LipJoint (optional snap bead, rounded or placed, vertical gap, swapped lip,
-            stretches split by masks()), TongueGroove, SnapPeg,
-            mate, SlideKey (T-rail and T-slot, lead-ins, detent) (each makes both sides of the joint)
+  joints    PanelGroove, WallScrews, LipJoint (optional snap bead, rounded or placed, vertical gap, swapped lip),
+            SplitLip (stretches split by masks()), edge_band, TongueGroove, mate (each makes both sides of the joint)
+  slidekey  SlideKey (T-rail and T-slot, lead-ins, detent; still importable from joints)
+  flexures  SnapHook, FlexTab, FlexStrip, DetentBeam, inset_slot, SpringClip, SeamClip, SnapPeg (snap tabs,
+            flexure buttons, belt clips, seam clips, snap pegs; each checks its bending strain; still importable
+            from clips, SnapPeg from joints)
   clips     u_clip (round or square), round_clip (gap direction, lead-in lip, eccentric outside, fillets), round_clip_2d,
-            clip_interface, pole_bore, pole_interface, SnapHook, FlexTab, FlexStrip, DetentBeam, inset_slot,
-            SpringClip, SeamClip (snap tabs, flexure buttons, belt clips, seam clips; each checks its bending strain)
-  latches   ClipLatch (an over-centre clip latch, a C clip or open hook, its lugs and pins), KnuckleHinge (knuckles
-            on a pin or screw)
-  hinges    SnapPivot (a tapered peg and its slotted socket, for pinless hinges and latches), orient,
-            lug_profile, hinge_pin, pin_hole (pinned hinges and latches with printed pins), TiltJoint (a
-            tilting bracket: a tongue in a fork, locked by a bolt in an arc slot), PipJoint (a print-in-place pivot,
-            "pip" fit)
+            clip_interface
+  latches   ClipLatch (an over-centre clip latch, a C clip or open hook, its lugs and pins)
+  hinges    SnapPivot (a tapered peg and its slotted socket, for pinless hinges and latches),
+            lug_profile, hinge_pin, pin_hole (pinned hinges and latches with printed pins), KnuckleHinge (knuckles
+            on a pin or screw; still importable from latches), TiltJoint (a tilting bracket: a tongue in a fork,
+            locked by a bolt in an arc slot), PipJoint (a print-in-place pivot, "pip" fit)
   slices    slice_z, arrange, cut: print a part in layers, keep one side of a plane
   interfaces  check_mate: do two parts' interface records agree?
-  recipe    Recipe: CLI flags, --schema, --stl, build.json provenance
+  recipe    Recipe: CLI flags, --schema, --stl, build.json provenance; facets, current_fn (how many sides
+            OpenSCAD gives a circle at the part's $fn)
 """
-__version__ = "0.22.1"
+__version__ = "0.23.0"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
-                  USES, LAYERS)
+                  USES, LAYERS, FIT_NAMES)
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, taper_factor, cantilever_sections, gusset_cantilever,
                    fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,
-                   StrainWarning)
+                   StrainWarning, Flexing, check_strain)
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadium, shell, slab,
                      chamfer_corners_2d, gusset, tube, box, rounded_polygon, prism, views, flatted_circle, corner_radii, CORNERS,
                      rounded_cuboid, sweep_outline, fillet_ring, round_ring, chamfer_ring, arc_slot, fluted_circle,
                      arc_points, lathe, teardrop, teardrop_rod, ridged_circle, ridged_points, chamfered_cylinder,
                      rounded_cylinder, profiled_extrude, profiled_cutter, hole_fillet, SQUARE_ENDS, loft, notched_points,
-                     notched_circle, regular_polygon_points)
+                     notched_circle, regular_polygon_points, edge_ring, EDGE_FACES, EDGE_SIDES)
 from .paths import TrackPath, outline_path, sweep_path, stroke_2d
 from .tambour import Tambour
 from .screws import (screw_interface, screw_hole, screw_slot, nut_trap, screw, shank_d, bolt_length, head_fits, SCREWS, BOLT_LENGTHS, hex_head,
@@ -80,7 +87,7 @@ from .patterns import (hole_pattern, custom_pattern, standoffs, HolePattern, PRE
                        KEEPOUT_MODES, wrap_pattern, WRAP_MOTIFS, BOTTLE_CAGE_SPACING)
 from .features import (port_cutout, port_size, window, tube_window, rounded_cutout, vent_slots, bore, recess, dome_cutter, label, ring_slot,
                        arc_scale, pull_handle, support_wedge, PORTS,
-                       LABEL_FONT, LABEL_STYLES, PegKnob, peg_knob)
+                       LABEL_FONT, LABEL_STYLES, PegKnob, peg_knob, label_2d)
 from .storage import profile_tray, DrawerFit, hex_profile, FIT_SIDES, KeyedModule, SpineTray, spine_tray, spine_bin, cell_tray
 from .threads import Thread, thread_depth, THREAD_ANGLES, THREAD_ENDS, THREAD_PROFILES, BORE_MODES
 from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G
@@ -92,10 +99,10 @@ from .hose import LocLine, LOCLINE, twisted_vanes
 from .webbing import webbing_slot, webbing_plate, tangent_core, WEBBING, PALS
 from .acoustics import pipe_frequency, pipe_length, note_frequency, nearest_note, cents, speed_of_sound
 from .magnets import magnet_pocket, magnet_pocket_size, magnet_size, magnet_interface, MAGNETS
-from .recipe import Recipe, Params, render, mesh_report, stl_fingerprint
+from .recipe import Recipe, Params, render, mesh_report, stl_fingerprint, facets, current_fn
 from .rails import slide_rail, rail_geometry, rail_interface
 from .joints import (PanelGroove, WallScrews, LipJoint, TongueGroove, SnapPeg, groove_ring, groove_width, panel_thickness, mate,
-                     SlideKey)
+                     SlideKey, SplitLip, edge_band)
 from .clips import (u_clip, round_clip, round_clip_2d, clip_interface, opening_for, pole_bore, pole_interface, POLE_ENDS,
                     SnapHook, snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
                     bend_strain, fixed_fixed_strain, SeamClip, seam_clip)

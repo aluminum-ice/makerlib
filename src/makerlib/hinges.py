@@ -16,6 +16,9 @@ Hinges and pivots printed without hardware, and the pieces of pinned ones.
                 ("pip"), 45 degree cones to hold it, and a bed relief so it doesn't fuse
                                                                   (toilet roll keeper)
 
+orient (turn a part modelled along +z to another axis) is in makerlib.layout since 0.23, and
+still imported from here.
+
 Snap pivots:
 
 The peg is a cone frustum standing out of one part's face; the socket in the other part is the
@@ -34,37 +37,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-import numpy as np
-from solid2 import (circle, cylinder, hull, linear_extrude, mirror, multmatrix, offset, polygon, rotate, rotate_extrude,
-                    square, translate, union)
+from solid2 import (circle, cylinder, hull, linear_extrude, mirror, offset, polygon, rotate, rotate_extrude, square,
+                    translate, union)
 
 from .fit import EPS, OVERSHOOT, clearance
 from .features import arc_scale
+from .layout import _AXES, _vec, orient  # noqa: F401  (moved to layout in 0.23)
 from .screws import bolt_length as _bolt_length, screw as _screw, shank_d as _shank_d
 from .shapes import arc_slot, lathe, prism
 from .shapes import teardrop as _teardrop
-
-_AXES = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
-
-
-def _vec(name: str):
-    if name not in _AXES:
-        raise ValueError(f"direction must be one of {', '.join(_AXES)}")
-    return np.array(_AXES[name], dtype=float)
-
-
-def orient(obj, axis: str = "+z", slot: str = "-y"):
-    """Turn a part modelled along +z (with its slot along -y) so +z points along `axis` and -y
-    along `slot` (directions "+x", "-z", ...; they must be perpendicular)."""
-    a, s = _vec(axis), _vec(slot)
-    if abs(a @ s) > 1e-9:
-        raise ValueError("axis and slot must be perpendicular")
-    ey, ez = -s, a
-    ex = np.cross(ey, ez)
-    m = np.eye(4)
-    m[:3, 0], m[:3, 1], m[:3, 2] = ex, ey, ez
-    return multmatrix(m.tolist())(obj)
-
 
 @dataclass(frozen=True)
 class SnapPivot:
@@ -98,7 +79,7 @@ class SnapPivot:
     def peg(self, axis: str = "+z"):
         """The peg: from EPS inside its face (so it fuses) out to `length` along `axis`."""
         r0, r1, h = self.d / 2, self.tip_d / 2, self.length
-        body = rotate_extrude()(polygon([(0, -EPS), (r0, -EPS), (r0, 0.0), (r1, h), (0, h)]))
+        body = lathe([(0, -EPS), (r0, -EPS), (r0, 0.0), (r1, h), (0, h)])
         return orient(body, axis, _perpendicular(axis))
 
     def socket(self, axis: str = "+z", slot: str | None = None, slot_len: float = 0.0):
@@ -191,8 +172,8 @@ def hinge_pin(d: float, length: float, flat: float = 0.3, chamfer: float = 0.4):
     if not 0 <= flat < d / 2 or chamfer < 0 or length <= 2 * chamfer:
         raise ValueError("hinge_pin needs 0 <= flat < d/2 and a length over twice the chamfer")
     a = d / 2
-    body = rotate([0, 90, 0])(rotate_extrude()(polygon([(0, 0), (a - chamfer, 0), (a, chamfer), (a, length - chamfer),
-                                                       (a - chamfer, length), (0, length)])))
+    body = rotate([0, 90, 0])(lathe([(0, 0), (a - chamfer, 0), (a, chamfer), (a, length - chamfer),
+                                     (a - chamfer, length), (0, length)]))
     if not flat:
         return body
     cut = translate([-1, -d, -a - 1])(linear_extrude(1 + flat)(square([length + 2, 2 * d])))
@@ -243,11 +224,12 @@ class KnuckleHinge:
     the other's, is `length`: the screw's length under its head (an M3x30: 30).
 
     Knuckle widths: A's are a_w each (default: every knuckle the same), B's share what's left;
-    gap each side between neighbours. Each knuckle is hinges.lug_profile round the pin at `axis`
-    = (u, v), r of material round it: round above the axis, so it turns past the other half's
-    rim, and its underside at 45 degrees so it prints, wall down: an outer face `drop` (default r)
-    below the axis, then the slope; or, with tangent=True, the slope straight from the round,
-    tangent to it (as an outer face of r (sqrt 2 - 1) would make it, without the corner).
+    gap each side between neighbours (mm or a fit name: default "press", 0.1). Each knuckle is
+    hinges.lug_profile round the pin at `axis` = (u, v), r of material round it: round above the
+    axis, so it turns past the other half's rim, and its underside at 45 degrees so it prints,
+    wall down: an outer face `drop` (default r) below the axis, then the slope; or, with
+    tangent=True, the slope straight from the round, tangent to it (as an outer face of
+    r (sqrt 2 - 1) would make it, without the corner).
 
     In a station frame, both halves alike (as makerlib.latches': x along the pin, centred on the
     station; y = u out from the wall's outer face, the wall at y < 0; z = v along the wall from the
@@ -268,7 +250,7 @@ class KnuckleHinge:
     pin: str | float = "M3"
     knuckles: int = 3
     a_w: float | None = None
-    gap: float = 0.1
+    gap: str | float = "press"
     axis: tuple = (5.0, 0.0)
     r: float = 3.4
     drop: float | None = None
@@ -289,7 +271,7 @@ class KnuckleHinge:
             raise ValueError("a knuckle hinge needs an odd number of knuckles, 3 or more (A's at both ends)")
         if self.grip not in GRIPS:
             raise ValueError(f"grip must be one of {GRIPS}")
-        if self.gap < 0 or self.r <= 0:
+        if clearance(self.gap) < 0 or self.r <= 0:
             raise ValueError("KnuckleHinge needs gap >= 0 and r > 0")
         if not 0 < self.grip_d <= self.free_d:
             raise ValueError("the grip hole must be no bigger than the free hole")
@@ -301,7 +283,7 @@ class KnuckleHinge:
             raise ValueError("the knuckles come out under 1 mm wide: a longer stack, fewer knuckles or a smaller a_w")
 
     def _widths(self):
-        n, g, L = self.knuckles, self.gap, self.length
+        n, g, L = self.knuckles, clearance(self.gap), self.length
         na, nb = (n + 1) // 2, (n - 1) // 2
         a = (L - (n - 1) * g) / n if self.a_w is None else self.a_w
         b = (L - na * a - (n - 1) * g) / nb
@@ -354,7 +336,7 @@ class KnuckleHinge:
         profile (r round the axis; tangent, or the outer face drop_mm below the axis)."""
         return {"id": id, "type": "knuckle-hinge", "pin": self.pin, "length_mm": self.length,
                 "axis_mm": list(self.axis), "grip_d_mm": self.grip_d, "free_d_mm": self.free_d,
-                "knuckles": [[a, b, h] for a, b, h in self.spans()], "gap_mm": self.gap, "grip": self.grip,
+                "knuckles": [[a, b, h] for a, b, h in self.spans()], "gap_mm": clearance(self.gap), "grip": self.grip,
                 "r_mm": self.r, "tangent": self.tangent,
                 "drop_mm": None if self.tangent else (self.r if self.drop is None else self.drop)}
 
@@ -471,14 +453,14 @@ class TiltJoint:
 
 
 # ---------------------------------------------------------------- print-in-place pivots
-PIP_FIT = 0.8      # "pip": total clearance on a print-in-place joint's upright faces (0.4 a side)
+PIP_FIT = 0.8      # fit "pip" (fit.clearance("pip")): total clearance on a print-in-place joint's upright faces (0.4 a side)
 
 
 def pip_clearance(fit: str | float) -> float:
-    """Total clearance for a print-in-place fit: "pip" is 0.8 (0.4 radial: the toilet roll
-    keeper's 0.25 fuses or drags; 0.35 to 0.4 is the usual starting point; calibrate with a
-    coupon), other names and numbers as fit.clearance()."""
-    return PIP_FIT if fit == "pip" else clearance(fit)
+    """Total clearance for a print-in-place fit: fit.clearance(), whose "pip" is 0.8 (0.4
+    radial: the toilet roll keeper's 0.25 fuses or drags; 0.35 to 0.4 is the usual starting
+    point; calibrate with a coupon). Kept as before; clearance("pip") is the same number."""
+    return clearance(fit)
 
 
 @dataclass
@@ -559,7 +541,7 @@ class PipJoint:
     @property
     def gap(self) -> float:
         """The radial gap on upright faces: half the fit."""
-        return pip_clearance(self.fit) / 2
+        return clearance(self.fit) / 2
 
     def _bed(self) -> bool:
         return bool(self.relief) and self._pts[0][1] == 0

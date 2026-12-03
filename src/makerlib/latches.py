@@ -54,7 +54,8 @@ class ClipLatch(flex.Flexing):
     max_strain sets it outright). With hook="open" there is one jaw, which opens the ring half as
     far.
 
-    On the box, each pin goes through a pair of lugs either side of the latch (gap each side):
+    On the box, each pin goes through a pair of lugs either side of the latch (gap each side, mm
+    or a fit name: default "snug", 0.2):
     lugs(u, v) and pin_holes(u, v) in a half's station frame (see the module), the pin at u out
     from the wall's face and v from the rim, by default pitch / 2 below it, so the two halves'
     pins are pitch apart when the rims meet.
@@ -83,7 +84,7 @@ class ClipLatch(flex.Flexing):
     tail: tuple = (10.6, 19.0)
     tail_d: float = 3.2
     width: float = 23.2
-    gap: float = 0.2
+    gap: str | float = "snug"
     hook: str = "closed"
     round_r: float = 0.4
     KIND = "clip-latch"
@@ -101,7 +102,7 @@ class ClipLatch(flex.Flexing):
             raise ValueError("the ring and the clip need at least 0.8 mm of wall round their holes: a bigger ring_d")
         if self.pitch <= self.ring_d:
             raise ValueError("the pins must be further apart than the ring's diameter")
-        if min(self.arm_t, self.tail_d, self.width) <= 0 or self.bow < 0 or self.gap < 0 or self.round_r < 0:
+        if min(self.arm_t, self.tail_d, self.width) <= 0 or self.bow < 0 or clearance(self.gap) < 0 or self.round_r < 0:
             raise ValueError("ClipLatch needs arm_t, tail_d, width > 0 and bow, gap, round_r >= 0")
         if self.tail[0] <= 0:
             raise ValueError("the tail needs a length")
@@ -269,7 +270,7 @@ class ClipLatch(flex.Flexing):
 
     def lug_inner(self) -> float:
         """The lugs' inner faces, from the station's middle."""
-        return self.width / 2 + self.gap
+        return self.width / 2 + clearance(self.gap)
 
     def pin_length(self, lug_w: float = 3.5) -> float:
         """Across both lugs: the pin's length."""
@@ -308,5 +309,5 @@ class ClipLatch(flex.Flexing):
     def interface(self, id: str = "clip-latch") -> dict:
         return {"id": id, "type": "clip-latch", "pitch_mm": self.pitch, "pin_d_mm": self.pin_d,
                 "ring_hole_mm": round(self.ring_hole, 3), "clip_hole_mm": round(self.clip_hole, 3),
-                "mouth_mm": round(self.mouth, 3), "width_mm": self.width, "gap_mm": self.gap,
+                "mouth_mm": round(self.mouth, 3), "width_mm": self.width, "gap_mm": clearance(self.gap),
                 **self.strain_report()}

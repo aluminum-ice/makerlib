@@ -31,7 +31,8 @@ from solid2 import intersection, linear_extrude, mirror, polygon, polyhedron, ro
 from .fit import EPS, OVERSHOOT, clearance
 from .joints import CLEAR_SIDES, _split_clearance
 from .layout import row
-from .patterns import _bbox, _inset, _is_convex, _outline_points
+from ._points import _inset, _is_convex, regular_polygon_points, ring_caps, ring_sides
+from .patterns import _bbox, _outline_points
 from .shapes import prism
 from .slidekey import SlideKey
 
@@ -46,7 +47,7 @@ def hex_profile(across_flats: float, center: bool = False):
     if across_flats <= 0:
         raise ValueError("across_flats must be > 0")
     r = across_flats / math.sqrt(3)
-    pts = [(r * math.cos(math.radians(60 * i)), r * math.sin(math.radians(60 * i))) for i in range(6)]
+    pts = regular_polygon_points(6, r)
     return polygon(pts if center else [(x + r, y + across_flats / 2) for x, y in pts])
 
 
@@ -213,11 +214,7 @@ def _loft(lower, z0: float, upper, z1: float):
     if len(upper) != n:
         raise ValueError("a loft needs outlines with the same corners")
     verts = [(x, y, z0) for x, y in lower] + [(x, y, z1) for x, y in upper]
-    faces = [list(range(n)), [n + i for i in reversed(range(n))]]
-    for j in range(n):
-        a, a1, b, b1 = j, (j + 1) % n, n + j, n + (j + 1) % n
-        faces += [[a, b, b1], [a, b1, a1]]
-    return polyhedron(points=verts, faces=faces)
+    return polyhedron(points=verts, faces=[*ring_caps(2, n), *ring_sides(2, n)])
 
 
 FIT_SIDES = CLEAR_SIDES                 # which side takes the fit: shared with joints.mate
@@ -382,12 +379,7 @@ def _offset_loft(pts, levels):
         rings.append([(x, y, float(z)) for x, y in ring])
     n, m = len(pts), len(rings)
     verts = [p for r in rings for p in r]
-    faces = [list(range(n)), [(m - 1) * n + i for i in reversed(range(n))]]
-    for k in range(m - 1):
-        for j in range(n):
-            a, a1, b, b1 = k * n + j, k * n + (j + 1) % n, (k + 1) * n + j, (k + 1) * n + (j + 1) % n
-            faces.append([a, b, b1, a1])
-    return polyhedron(points=verts, faces=faces)
+    return polyhedron(points=verts, faces=[*ring_caps(m, n), *ring_sides(m, n, quads=True)])
 
 
 def _cut_corners(pts, c: float):
@@ -710,7 +702,8 @@ class SpineTray:
             face = self._uc + self.spine_t / 2
         x0, _, x1, _ = _bbox(pts)
         win = [(face, f), (x1 + 1, f), (x1 + 1, t), (face, t)]
-        from .patterns import _clip, _clean
+        from ._points import _clean
+        from .patterns import _clip
         out = _clean(_clip(pts, win))
         return [(u - face, v - f) for u, v in out] if len(out) >= 3 else []
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import dataclasses
 import itertools
 import math
-from dataclasses import dataclass
+from dataclasses import KW_ONLY, dataclass
 import numpy as np
 from solid2 import cube, translate, rotate, linear_extrude, polygon, polyhedron, mirror
 
@@ -82,7 +82,7 @@ GENDERS = ("m", "f")
 
 
 @dataclass
-class SlideKey:
+class SlideKey(_flex.Flexing):
     """A sliding T-joint: a T-rail (male) standing out of one part's face and the T-slot (female)
     it slides along in the other's, from one set of numbers. Modules that slide together side by
     side (the HIVE Evo's hexagons, Modular Drawers' squares), a part hung on a wall rail, bins on
@@ -120,8 +120,8 @@ class SlideKey:
     (a module is slid on and left), "across": the strip runs along the print's z, so it bends
     across the layers: 1.5 %). The bump stands detent - fit / 2 into the notch with the faces
     touching (at least 0.2), its flanks at 45 degrees and its top detent_land flat; the notch is
-    the bump grown by notch_fit, right across the head, and must leave 0.5 of the head. Both sit
-    at detent_at along the joint (default the middle). It holds while the faces are held together
+    the bump grown by notch_fit (mm or a fit name: default "press", 0.1), right across the head,
+    and must leave 0.5 of the head. Both sit at detent_at along the joint (default the middle). It holds while the faces are held together
     (a module resting on the one below, the neighbours round it): a lone pair pulled apart by its
     fit / 2 of play rides over a bump that engages less than that (the Evo's 0.8: 0.3 of 0.5).
 
@@ -154,11 +154,13 @@ class SlideKey:
     detent_slit: float = 1.0
     detent_land: float = 1.0
     detent_at: float | None = None
-    notch_fit: float = 0.1
-    max_strain: float | None = None
-    material: str | None = None
+    notch_fit: str | float = "press"
+    _: KW_ONLY
     use: str = "once"
     layers: str = "across"
+    KIND = "slide-key"
+    WHAT = "the detent strip"
+    FIX = "a smaller detent bump, a longer detent_l or a thinner wall behind the slot (detent_t)"
 
     def __post_init__(self):
         c = clearance(self.fit)
@@ -214,23 +216,27 @@ class SlideKey:
     def _bump_w(self) -> float:
         return self.neck_w if self.detent_w is None else float(self.detent_w)
 
+    @property
+    def _notch(self) -> float:
+        """notch_fit in mm (a fit name: fit.clearance; the default "press" is 0.1)."""
+        return clearance(self.notch_fit)
+
     def _check_detent(self):
         c, b = self.clearance, self.detent
-        if min(self.detent_l, self.detent_t, self.detent_slit, self._bump_w) <= 0 or min(self.detent_land, self.notch_fit) < 0:
+        if min(self.detent_l, self.detent_t, self.detent_slit, self._bump_w) <= 0 or min(self.detent_land, self._notch) < 0:
             raise ValueError("the detent needs detent_l, detent_t, detent_slit, detent_w > 0 and detent_land, notch_fit >= 0")
         if b - c / 2 < 0.2 - 1e-9:
             raise ValueError(f"the detent's bump ({b:g}) must stand at least 0.2 past the rail's head, which sits "
                              f"fit/2 = {c / 2:g} below the slot's floor: a bump of {c / 2 + 0.2:.2f} or more")
-        if self.head_t - (b - c / 2 + self.notch_fit) < 0.5 - 1e-9:
+        if self.head_t - (b - c / 2 + self._notch) < 0.5 - 1e-9:
             raise ValueError(f"the notch for a {b:g} bump leaves under 0.5 of the rail's {self.head_t:g} head: "
                              "a smaller bump, a closer fit or a thicker head")
         if self._bump_w / 2 + self.detent_slit > self.slot_w / 2 + 1e-9:
             raise ValueError("the detent's strip and its slits must fit across the slot's head (detent_w / 2 + "
                              f"detent_slit <= {self.slot_w / 2:g})")
-        if 2 * b + self.detent_land + 2 * self.notch_fit >= self.detent_l / 2:
+        if 2 * b + self.detent_land + 2 * self._notch >= self.detent_l / 2:
             raise ValueError("the detent's bump is too long for its strip: a longer detent_l")
-        _flex.check_block(self, "slide-key", "the detent strip", self.strain(),
-                          "a smaller detent bump, a longer detent_l or a thinner wall behind the slot (detent_t)")
+        self.check_strain()
 
     def strain(self) -> float:
         """The detent strip's bending strain as the rail's head passes its bump (0 without a detent)."""
@@ -305,7 +311,7 @@ class SlideKey:
         if s1:
             body = body * translate([0, 0, z1])(mirror([0, 0, 1])(wedge()))
         if self.detent:
-            body -= self._bump(length, self.notch_fit)
+            body -= self._bump(length, self._notch)
         return body
 
     def slot(self, length: float, ends: str = "both"):
@@ -392,5 +398,5 @@ class SlideKey:
         if self.detent:
             out["detent_mm"] = {"bump": self.detent, "engage": round(self.detent - c / 2, 3), "strip": [
                 self._bump_w, self.detent_l, self.detent_t], "slit": self.detent_slit, "at": self.detent_at}
-            out.update(_flex.report(self, self.strain()))
+            out.update(self.strain_report())
         return out

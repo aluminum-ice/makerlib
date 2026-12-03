@@ -16,6 +16,8 @@ Flexures: parts that spring, cut into a part or standing on it, and clips that h
   SpringClip   a belt clip: spine, loop and a spring arm with a bead or a curled tip
                (spring_clip)   (MOLLE clip)
   SeamClip     a C clip locking two neighbours across their seam (seam_clip)   (HIVE storage)
+  SnapPeg      a split peg that snaps into its socket and holds   (stacked trays; in
+               makerlib.joints up to 0.22, still imported from there)
   bend_strain  1.5 * t * deflection / L^2 (flex.cantilever): a cantilever's strain (SnapHook's,
                without a gusset)
   fixed_fixed_strain  12 * t * deflection / L^2 (flex.fixed_beam): a beam held at both ends, pushed
@@ -36,7 +38,8 @@ from solid2 import circle, cube, cylinder, translate, hull, mirror, polygon, lin
 
 from . import flex
 from .fit import EPS, OVERSHOOT, clearance
-from .shapes import arc_points, prism
+from .shapes import _outside_circle, arc_points, lathe, prism
+from .slidekey import _bump_pts
 
 
 # ---------------------------------------------------------------- strain
@@ -222,10 +225,8 @@ def _detent_bump_2d(w: float, zc: float, h: float, land: float, grow: float = 0.
     """A detent's bump in section (x across, y standing for the height): standing h out toward -x
     from a wall face at x = w, its flanks at 45 degrees and its top `land` flat, centred on y =
     zc, reaching 0.3 into the wall; grow > 0 grows it all round (offset delta) into the notch it
-    clicks into (DetentBeam's; SlideKey's bump is the same section)."""
-    half = h + land / 2
-    sec = polygon([(w + 0.3, zc - half), (w, zc - half), (w - h, zc - land / 2), (w - h, zc + land / 2),
-                   (w, zc + half), (w + 0.3, zc + half)])
+    clicks into (DetentBeam's; SlideKey's bump is the same section: slidekey._bump_pts)."""
+    sec = polygon(_bump_pts(w, h, land, zc, 0.3, along_flank=False))
     return offset(delta=grow)(sec) if grow else sec
 
 
@@ -525,7 +526,8 @@ class DetentBeam(flex.Flexing):
     part's top under its flange). wall_bump() is the bump to add to the pocket's wall, which faces the
     part fit/2 away (x = clearance(fit) / 2), the wall on x > that: `bump` high toward -x, its
     flanks at 45 degrees and its top `land` flat, bump_l along y, at the beam's middle height
-    (both reach 0.3 into the wall).
+    (both reach 0.3 into the wall). The beam's notch is the bump grown by notch_fit (mm or a fit
+    name: default "press", 0.1).
 
     The beam is pushed in by the bump as the part goes in; the worst case, the part against that
     wall, bends it the whole bump: 12 * t * bump / length^2 (fixed_fixed_strain), checked against
@@ -552,7 +554,7 @@ class DetentBeam(flex.Flexing):
     bump_l: float = 4.0
     land: float = 0.2
     fit: str | float = "groove"
-    notch_fit: float = 0.1
+    notch_fit: str | float = "press"
     _: KW_ONLY
     flexes: bool = True
     KIND = "detent-beam"
@@ -560,22 +562,27 @@ class DetentBeam(flex.Flexing):
     FIX = "make the bump smaller, the beam longer or thinner"
 
     def __post_init__(self):
-        c = clearance(self.fit)
+        c, nf = clearance(self.fit), self._notch
         if min(self.length, self.t, self.height, self.gap, self.bump, self.bump_l) <= 0 or min(self.top_gap, self.land,
-                                                                                                 self.notch_fit) < 0:
+                                                                                                 nf) < 0:
             raise ValueError("DetentBeam needs length, t, height, gap, bump, bump_l > 0 and top_gap, land, notch_fit >= 0")
         if self.bump <= c / 2:
             raise ValueError(f"the bump ({self.bump:g}) must stand out further than the fit's room each side "
                              f"({c / 2:g}), or the part just passes it: a bigger bump or a closer fit")
-        if self.gap < 2 * self.bump - c / 2 + self.notch_fit + 0.1 - 1e-9:
+        if self.gap < 2 * self.bump - c / 2 + nf + 0.1 - 1e-9:
             raise ValueError("no room behind the beam for it to bend in past the bump (and the bulge behind its "
-                             f"notch): a gap of at least {2 * self.bump - c / 2 + self.notch_fit + 0.1:.2f}")
-        if 2 * (self.bump + self.notch_fit) + self.land > self.height:
+                             f"notch): a gap of at least {2 * self.bump - c / 2 + nf + 0.1:.2f}")
+        if 2 * (self.bump + nf) + self.land > self.height:
             raise ValueError("the bump and its notch are taller than the beam: a smaller bump or a taller beam")
-        if self.bump_l + 2 * self.notch_fit > self.length / 2:
+        if self.bump_l + 2 * nf > self.length / 2:
             raise ValueError("the bump is too long for the beam: at most half its length")
         if self.flexes:
             self.check_strain()
+
+    @property
+    def _notch(self) -> float:
+        """notch_fit in mm (a fit name: fit.clearance; the default "press" is 0.1)."""
+        return clearance(self.notch_fit)
 
     def strain(self) -> float:
         return fixed_fixed_strain(self.t, self.bump, self.length)
@@ -599,9 +606,10 @@ class DetentBeam(flex.Flexing):
         beam_top = h if self.top_gap else h + 2 * OVERSHOOT
         beam = translate([-t, -L / 2 - OVERSHOOT, -2 * OVERSHOOT])(cube([t + 2 * OVERSHOOT, L + 2 * OVERSHOOT,
                                                                           beam_top + 2 * OVERSHOOT]))
-        n_len = self.bump_l + 2 * self.notch_fit
-        notch = self._along_y(self._section(self.notch_fit), n_len)
-        d = self.bump + self.notch_fit + 1.0
+        nf = self._notch
+        n_len = self.bump_l + 2 * nf
+        notch = self._along_y(self._section(nf), n_len)
+        d = self.bump + nf + 1.0
         inside = translate([-d, -n_len, -d])(cube([d + EPS, 2 * n_len, h + 2 * d]))   # EPS: the bulge fuses to the beam
         bulge = translate([-t, 0, 0])(notch * inside)
         return slot - (beam - notch + bulge)
@@ -720,7 +728,6 @@ class SpringClip(flex.Flexing):
         """The eccentric loop outside, ((x, y) of its centre, its radius): the circle loop_out
         bigger in radius than the loop's inside, tangent to the floor (y = 0) and to the line
         loop_side outside the loop at its side, as round_clip's eccentric outside."""
-        from .clips import _outside_circle                # clips imports this module: not at the top
         side = self.arm_t if self.loop_side is None else self.loop_side
         fl = self._floor()
         if self.loop_out <= 0 or side <= 0:
@@ -994,3 +1001,102 @@ def seam_clip(**kw):
         clip = seam_clip(lip_edge=7, lip_t=2, chamfer=2.5, plate_t=1.2, barb=0.5, length=12)
     """
     return SeamClip(**kw).solid()
+
+
+# ---------------------------------------------------------------- snap pegs
+@dataclass
+class SnapPeg(flex.Flexing):
+    """A split peg that snaps into its socket and holds: parts that stack (trays in a rack, a lid
+    on a box) stay together when you pick them up, and come apart again with a firm pull.
+
+    The peg is a cylinder d across and h tall with a slit down its middle, so its tip is two
+    prongs. Near the tip a barb stands `barb` proud all round; it meets the socket's neck on a 45
+    degree lead-in, the prongs flex in, and it springs out into the socket's groove. `release` is
+    the barb's back face, from the peg's axis: 45 degrees comes apart with a firm pull, 90 is a
+    flat shoulder that doesn't.
+
+        sp = SnapPeg(d=5, h=9)
+        tray = posts + sp.peg().translate([x, y, top]) - sp.socket().translate([x, y, 0])
+
+    peg() stands on z = 0, its tip at h; socket() is the cutting tool, its mouth at z = 0 going up
+    (with a lead-in, running OVERSHOOT below). Both print upright without support: the barb's and
+    the groove's faces are 45 degrees or steeper. The prongs' bending strain as the barb passes
+    the neck is checked against the limit for material / use / layers (PLA, "repeated": 2 %;
+    max_strain sets it outright): a short, fat peg with a big barb would crack, so it's refused."""
+    d: float = 5.0
+    h: float = 9.0
+    barb: float = 0.3
+    slit: float = 1.2
+    slit_h: float | None = None
+    release: float = 45.0
+    fit: str | float = "snug"
+    tip: float = 0.5
+    KIND = "snap-peg"
+    WHAT = "the prongs passing the neck"
+    FIX = "make the peg longer or the barb smaller"
+
+    def __post_init__(self):
+        if self.slit_h is None:
+            self.slit_h = 0.75 * self.h
+        if not 0 < self.barb < self.d / 4 or not 0 < self.slit < self.d / 2:
+            raise ValueError("SnapPeg needs 0 < barb < d/4 and 0 < slit < d/2")
+        if self.slit < 2 * self.barb + 0.2:
+            raise ValueError(f"the slit ({self.slit}) must be wider than both prongs' travel, 2 x barb + 0.2")
+        if not 30 <= self.release <= 90:
+            raise ValueError("release is the barb's back face from the axis: 30 to 90 degrees")
+        if self.barb_z() < 1.0 or self.slit_h > self.h - 1.0:
+            raise ValueError("the peg is too short for its barb and slit")
+        self.check_strain()
+
+    def travel(self) -> float:
+        """How far each prong is pushed in as the barb passes the neck: barb - clearance(fit) / 2
+        (the socket is cut clearance / 2 bigger in radius than the peg; as LipJoint's bead)."""
+        return max(0.0, self.barb - clearance(self.fit) / 2)
+
+    def prong_c(self) -> float:
+        """How far the prong's outermost fibre is from its section's centroid (mm): the section is
+        the peg's circle (d) cut by the slit, a circular segment, its chord slit / 2 off the axis;
+        it bends toward the slit, about the axis through its centroid parallel to the chord. The
+        larger of the arc side's r - x and the chord side's x - slit / 2 (x: the centroid,
+        2 (r^2 - a^2)^1.5 / (3 A) from the axis, A the segment's area)."""
+        r, a = self.d / 2, self.slit / 2
+        area = r * r * math.acos(a / r) - a * math.sqrt(r * r - a * a)
+        x = 2 * (r * r - a * a) ** 1.5 / (3 * area)
+        return max(r - x, x - a)
+
+    def strain(self) -> float:
+        """The prongs' peak bending strain as the barb passes the neck: each prong a cantilever
+        slit_h long, pushed travel() at its tip, its outer fibre prong_c() from the neutral axis:
+        3 c travel / slit_h^2 (flex.cantilever of a section 2 c thick; 1.5 t d / L^2 for a
+        rectangle). makerlib 0.22.0 pushed it the whole barb and took the prong as a rectangle
+        (d - slit) / 2 thick: 1.5x too far and 17 % too thin at the defaults."""
+        return flex.cantilever(2 * self.prong_c(), self.travel(), self.slit_h)
+
+    def _rise(self) -> float:
+        return 0.0 if self.release >= 90 else self.barb / math.tan(math.radians(self.release))
+
+    def barb_z(self) -> float:
+        """Where the barb's back face starts: the socket's neck ends here."""
+        return self.h - (self.barb + self.tip) - 0.6 - self._rise()
+
+    def _profile(self, grow: float = 0.0, top: float = 0.0):
+        r0, zc = self.d / 2 + grow, self.barb_z()
+        rb = r0 + self.barb
+        return [(r0, zc), (rb, zc + self._rise()), (rb, zc + self._rise() + 0.6), (r0 - self.tip, self.h),
+                (r0 - self.tip, self.h + top)]
+
+    def peg(self):
+        r0 = self.d / 2
+        body = lathe([(0, 0), (r0, 0), *self._profile(), (0, self.h)])
+        cut = translate([-self.slit / 2, -self.d, self.h - self.slit_h])(cube([self.slit, 2 * self.d, self.slit_h + OVERSHOOT]))
+        return body - cut
+
+    def socket(self):
+        g = clearance(self.fit) / 2
+        r0, lead, o = self.d / 2 + g, 0.6, OVERSHOOT
+        mouth = [(0, -o), (r0 + lead + o, -o), (r0, lead)]
+        return lathe(mouth + self._profile(g, top=0.5) + [(0, self.h + 0.5)])
+
+    def interface(self, id: str = "snap-peg") -> dict:
+        return {"id": id, "type": "snap-peg", "d_mm": self.d, "h_mm": self.h, "barb_mm": self.barb,
+                "release_deg": self.release, "fit": self.fit, **self.strain_report()}

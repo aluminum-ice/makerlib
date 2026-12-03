@@ -271,11 +271,14 @@ def test_all_lists_the_public_names(name):
 
 
 def test_star_import_unchanged(tmp_path):
-    """makerlib's own namespace is the integrator's (__init__); the modules' __all__ change nothing in it."""
+    """makerlib's own namespace is the integrator's (__init__); the modules' __all__ change nothing in it:
+    0.23 only adds the names its __init__ exports."""
     old = old_makerlib(_factory(tmp_path), "v0.22.1")
     new = {n for n, v in vars(ml).items() if not n.startswith("_") and not isinstance(v, type(ml))}
     was = {n for n, v in vars(old).items() if not n.startswith("_") and not isinstance(v, type(ml))}
-    assert new == was
+    assert new - was == {"FIT_NAMES", "Flexing", "check_strain", "edge_ring", "EDGE_FACES", "EDGE_SIDES", "label_2d",
+                         "facets", "current_fn", "SplitLip", "edge_band"}
+    assert was <= new
 
 
 def test_interface_records_have_id_and_type():
