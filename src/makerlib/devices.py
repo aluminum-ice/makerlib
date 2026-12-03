@@ -161,11 +161,29 @@ FLIPPER_WIFI_DEVBOARD = {
            "1.6 FR4, not measured) (docs.flipper.net/development/hardware/wifi-developer-board)",
 }
 
-DEVICES = {"flipper_zero": FLIPPER_ZERO, "flipper_wifi_devboard": FLIPPER_WIFI_DEVBOARD}
+# The Raspberry Pi 4 Model B, in the mechanical drawing's frame: x along the long edge from the end
+# away from the USB and Ethernet ports, y across it from the edge with USB-C, the micro-HDMI ports
+# and the audio jack. Port positions are centres; heights are above the board's top.
+RASPBERRY_PI_4B = {
+    "board": (85.0, 56.0), "corner_r": 3.0,
+    "pcb_t": 1.4,                              # the usual Pi PCB; not on the drawing
+    "holes": {"inset": (3.5, 3.5), "spacing": (58.0, 49.0), "d": 2.7, "screw": "M2.5"},
+    "edge_ports": {"usb_c": 11.2, "hdmi0": 26.0, "hdmi1": 39.5, "audio": 53.5},   # along x, on the y = 0 edge
+    "end_ports": {"usb_a_1": 9.0, "usb_a_2": 27.0, "ethernet": 45.75},            # along y, on the x = 85 end
+    "heights": {"usb_c": 3.2, "hdmi": 3.0, "audio": 6.0, "usb_a": 16.0, "ethernet": 13.5, "gpio": 8.5},
+    "gpio": {"centre_x": 32.5, "centre_y_from_far_edge": 3.5, "pins": 40},
+    "src": "std: Raspberry Pi 4 Model B mechanical drawing, RP-008343-DS "
+           "(datasheets.raspberrypi.com/rpi4/raspberry-pi-4-mechanical-drawing.pdf); pcb_t the usual 1.4, "
+           "not on the drawing",
+}
+
+DEVICES = {"flipper_zero": FLIPPER_ZERO, "flipper_wifi_devboard": FLIPPER_WIFI_DEVBOARD,
+           "raspberry_pi_4b": RASPBERRY_PI_4B}
 
 
 def device(name: str) -> dict:
-    """A device's record (a copy) from DEVICES: "flipper_zero", "flipper_wifi_devboard".
+    """A device's record (a copy) from DEVICES: "flipper_zero", "flipper_wifi_devboard",
+    "raspberry_pi_4b".
 
         d = device("flipper_wifi_devboard"); px, py = d["posts"]
     """

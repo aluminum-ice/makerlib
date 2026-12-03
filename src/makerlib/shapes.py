@@ -10,7 +10,7 @@ Conventions (match the existing designs):
 from __future__ import annotations
 import math
 from solid2 import (square, circle, offset, hull, linear_extrude, translate, cube, cylinder, polygon, rotate,
-                    rotate_extrude, sphere, mirror, union, polyhedron)
+                    rotate_extrude, sphere, mirror, union, polyhedron, intersection)
 
 from .fit import EPS, OVERSHOOT
 
@@ -258,11 +258,19 @@ def rounded_cuboid(size, r: float = 2.0, center: bool = False):
     return translate([-x / 2, -y / 2, -z / 2])(body) if center else body
 
 
-def sweep_outline(size, r: float, profile2d):
+_FAR = 1e4                    # a half-plane's extent: bigger than any part
+
+
+def sweep_outline(size, r: float, profile2d, reach: float | None = None):
     """Sweep a 2D profile all round the outline of a centred rounded rectangle (size, corner
     radius r): straight prisms along the sides and quarter turns (rotate_extrude) at the corners.
     The profile is drawn in (u, z): u measured outward from the outline (u < 0 is inside it), z
-    up. The basis of fillet_ring and round_ring; any edge profile works (a chamfer, a bead)."""
+    up. The basis of fillet_ring and round_ring; any edge profile works (a chamfer, a bead).
+
+    reach: how far the profile runs inside the outline (its most negative u, as a positive
+    number). Where it runs past a corner's centre (reach > r), the corners' profile is cut at
+    their axis: OpenSCAD refuses a rotate_extrude whose profile crosses the axis and leaves that
+    corner out of the part (a chamfer as big as the corner radius, with its EPS overlap, did)."""
     x, y = _xy(size)
     if r < 0 or 2 * r > min(x, y) + 1e-9:
         raise ValueError(f"corner radius {r} does not fit a {x} x {y} rectangle")
@@ -274,7 +282,10 @@ def sweep_outline(size, r: float, profile2d):
     if ly > 1e-9:          # the sides facing +x and -x: profile (u, z) -> (x, z) along y
         side = translate([x / 2, -ly / 2, 0])(prism(profile2d, ly, "y"))
         pieces += [side, mirror([1, 0, 0])(side)]
-    corner = rotate_extrude(angle=90)(translate([r, 0])(profile2d))
+    corner_profile = translate([r, 0])(profile2d)
+    if reach is not None and reach > r:                  # keep the corners' profile off the axis
+        corner_profile = intersection()(corner_profile, translate([0, -_FAR])(square([_FAR, 2 * _FAR])))
+    corner = rotate_extrude(angle=90)(corner_profile)
     for i, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
         pieces.append(translate([sx * lx / 2, sy * ly / 2, 0])(rotate([0, 0, 90 * i])(corner)))
     return union()(*pieces)
@@ -288,7 +299,7 @@ def fillet_ring(size, r: float, fillet: float):
         raise ValueError("fillet must be > 0")
     f = fillet
     prof = translate([-EPS, -EPS])(square([f + EPS, f + EPS])) - translate([f, f])(circle(r=f))
-    return sweep_outline(size, r, prof)
+    return sweep_outline(size, r, prof, reach=EPS)
 
 
 def round_ring(size, r: float, rounding: float, bottom: bool = False, inside: bool = False):
@@ -311,7 +322,7 @@ def round_ring(size, r: float, rounding: float, bottom: bool = False, inside: bo
         prof = mirror([1, 0])(prof)
         if r < OVERSHOOT:
             raise ValueError(f"an inside rounding needs a corner radius of at least {OVERSHOOT}")
-    ring = sweep_outline(size, r, prof)
+    ring = sweep_outline(size, r, prof, reach=OVERSHOOT if inside else ro)
     return mirror([0, 0, 1])(ring) if bottom else ring
 
 
@@ -336,7 +347,7 @@ def chamfer_ring(size, r: float, c: float, bottom: bool = False, inside: bool = 
         prof = mirror([1, 0])(prof)
         if r < o:
             raise ValueError(f"an inside chamfer needs a corner radius of at least {o}")
-    ring = sweep_outline(size, r, prof)
+    ring = sweep_outline(size, r, prof, reach=o if inside else c + EPS)
     return mirror([0, 0, 1])(ring) if bottom else ring
 
 

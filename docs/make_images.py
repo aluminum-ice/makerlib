@@ -199,6 +199,24 @@ GALLERIES = {
         ("perforation(keepout_mode='drop')", "holes on the pads left out whole", "slab(square([60, 40]), 0, 2) - perforation(square([60, 40]), size=8, keepouts=[square([10, 14]).translate([-1, 13]), square([10, 14]).translate([51, 13])], keepout_mode='drop', depth=2).cutter.translate([0, 0, 2])"),
         ("twisted_vanes", "fins as thick at the tip as at the root", "twisted_vanes(4, 1.2, 10, 20, twist_rate=4, straight=(0, 6), envelope=[(3, 0), (10, 0), (10, 20), (3, 20)])"),
     ]),
+    "release022": ("0.22: seals, threads, cords and modules that tile", [
+        ('Thread(arc=)', 'three partial lugs, their ends tapered', 'Thread(25.39, None, 7, starts=3, lead_per_turn=14.04, profile="round", depth=1.2, fit=0.4, arc=126, arc_taper=15).rod(lead="none")'),
+        ('ORingGland', 'a face groove: 25 % squeeze, a hard stop', '[(half(cylinder(d=30, h=4) - ORingGland("18x2.5").cutter().translate([0, 0, 4])), GREY, 1), (half(ORingGland("18x2.5").ring_solid().translate([0, 0, 4])), BLUE, 1)]'),
+        ('cord_hole', "550 paracord's bore, countersunk both ends", 'half(cylinder(d=12, h=20) - cord_hole("550", 20).translate([0, 0, 20]))'),
+        ('screw_hole(head=)', 'a pin-Torx button head and a hex nut seat', 'half(cube([30, 16, 6]).translate([-15, -8, 0]) - screw_hole("M5", 6, head="button", sink=0.5, security="pin-torx").translate([-7, 0, 6]) - screw_hole("M4", 6, head="hex").translate([7, 0, 6]))'),
+        ('SlideKey', 'a T-rail and its T-slot, lead-in and mouth', '[(p, c, 1.0) for p, c in zip(SlideKey().test_pair(length=20), (BLUE, ORANGE))]'),
+        ('KeyedModule + hex_grid', 'hex modules that tile, rails and slots', '[(KeyedModule(hex_profile(71, center=True), 40).body().translate([x, y, 0]), c, 1.0) for (x, y), c in zip(hex_grid(2, 2, 81).points, (BLUE, ORANGE, GREEN, GREY))]'),
+        ('SpineTray', 'a drawer, bins hung on its spine', '(lambda st: [(st.tray(), GREY, 1.0), (st.seat(st.bin(3), 0), BLUE, 1.0), (st.seat(st.bin(1, "left"), 0, "left"), ORANGE, 1.0), (st.seat(st.bin(2, "left"), 1, "left"), GREEN, 1.0)])(SpineTray(KeyedModule(hex_profile(71, center=True)).drawer_profile()))'),
+        ('cell_tray', 'an Altoids tin insert, 3 x 2 cells', 'cell_tray(rounded_rect([90.17, 55.58], 12.5), 19.05, 1.5, 2, cells=(3, 2), floor_r=1.4)'),
+        ('PipJoint', 'a print-in-place spindle in its frame, halved', '(lambda pj: [(half(pj.shaft()), ORANGE, 1.0), (half(tube(32, 1, 30) - pj.bore()), GREY, 1.0)])(PipJoint(((10, 0), (10, 5), (5.3, 9.7), (5.3, 20), (9.7, 24.4), (9.7, 30))))'),
+        ('SeamClip', 'locks two neighbours across their seam', 'SeamClip(lip_edge=7, lip_t=2, chamfer=2.5, plate_t=1.2, barb=0.5, length=12).solid()'),
+        ('FlexStrip(strip_t=, ramp=)', 'a thinned strip with a ramp and catch', '[(cube([60, 24, 2]).translate([-30, -12, -2]) - FlexStrip(span=40, width=8, plate_t=2, strip_t=1.2, travel=1.2, ramp=(6, 1.2, 1)).cutter(), GREY, 1), (FlexStrip(span=40, width=8, plate_t=2, strip_t=1.2, travel=1.2, ramp=(6, 1.2, 1)).nub_solid(), ORANGE, 1)]'),
+        ('loft', 'a twisted hourglass hex bead', 'loft(regular_polygon_points(6, 6, across_flats=True), 20, twist=21, scale=lambda t: 1 + 0.37 * abs(2 * t - 1), levels=[2 * k for k in range(11)]) - cylinder(d=4.5, h=50, center=True)'),
+        ('notched_circle', "a paracord end cap's scallops", 'profiled_extrude(notched_circle(18, 6, 4.5, 1.5), 6, top=1, bottom=1) - cylinder(d=5, h=20, center=True)'),
+        ('wrap_pattern', 'fish scales, filled at 45° underneath', 'wrap_pattern(16, 31, "scales", per_row=16, pitch=2.9, depth=1.6, size=6.4, band=(4.9, 31)) - cylinder(d=23, h=40).translate([0, 0, 2])'),
+        ('airtag_pocket', 'an AirTag in its pocket, halved', '[(half(cube([40, 40, 9]).translate([-20, -20, 0]) - airtag_pocket(9.0, 0.2).translate([0, 0, 9])), BLUE, 1), (half(lathe(airtag_profile()).translate([0, 0, 0.1])), GREY, 1)]'),
+        ('profiled_extrude(square_end=)', 'square along a strip, run out at 45°', 'profiled_extrude(square([40, 12]), 6, top=("round", 1.5), bottom=("round", 1.5), square=square([20, 5]).translate([10, -5]), square_end="45")'),
+    ]),
 }
 
 
