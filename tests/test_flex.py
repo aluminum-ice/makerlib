@@ -193,10 +193,8 @@ def test_geometry_is_unchanged_from_v0200(tmp_path_factory):
     ]
     for new, was in pairs:
         assert new.as_scad() == was.as_scad()
-    path = ml.outline_path([44, 74], 22)
-    old_path = old.outline_path([44, 74], 22)
-    assert (Tambour(20).channel(path, path.s_at(150), path.s_at(-60)).as_scad()
-            == old.Tambour(20).channel(old_path, old_path.s_at(150), old_path.s_at(-60)).as_scad())
+    # Tambour.channel is not compared: 0.21 rebuilt sweep_path so its pieces meet face to face (the
+    # 0.20 overlap left open seams); tests/test_geom021_paths_tambour.py checks the new channel.
 
 
 def test_default_strains_are_unchanged_from_v0200(tmp_path_factory):
