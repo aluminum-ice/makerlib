@@ -8,25 +8,29 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
                   bead, a vertical gap, and stretches where the lip changes side   (Shutter Box)
   TongueGroove    a tongue on one half's rim in a groove round the other's, with an optional
                   printed gasket: a dust and splash proof seal   (rugged_box)
+  SplitLip        a LipJoint with stretches, whose halves are cut from one body by masks(z)
+                  (LipJoint(..., stretches=...) makes one)
+  edge_band       the band along a convex outline's inside whose width changes with z: a bead or
+                  a groove round a face (LipJoint's)
+  SnapPeg         a split peg that snaps into its socket and holds (stacked trays)
   mate            a part and the hole it goes into, from one 2D outline   (phomemo rod and walls)
-  SlideKey        a sliding T-joint: a T-rail on one part, the T-slot it slides along in the other,
-                  lead-ins and flared mouths at the ends, an optional detent   (HIVE Evo modules)
+  SlideKey        a sliding T-joint (in makerlib.slidekey since 0.23; still importable from here)
 
     groove = PanelGroove(outer=(68.85, 33.85), panel_t=1.35, depth=6)        # width = 1.35 + groove fit
     base  -= groove.cutter().translate([1.25, 1.25, 1.5])
     panel  = groove.panel(68.5, 28)
 """
 from __future__ import annotations
-import itertools
 import math
-from dataclasses import dataclass, field
-import numpy as np
-from solid2 import cube, translate, rotate, offset, linear_extrude, union, cylinder, polygon, polyhedron, hull, mirror
+from dataclasses import dataclass, field, fields
+from solid2 import cube, translate, rotate, offset, linear_extrude, union, polygon, hull, mirror
 
 from . import flex as _flex
+from .features import bore
 from .fit import EPS, OVERSHOOT, clearance, slot
 from .screws import screw_hole, shank_d
 from .shapes import sweep_outline
+from .slidekey import GENDERS, KEY_ENDS, SlideKey, _convex_polyhedron, _wedge  # noqa: F401  (moved to slidekey in 0.23)
 
 
 # ---------------------------------------------------------------- panel groove
@@ -106,7 +110,7 @@ class WallScrews:
         in the base frame. y_from_top also drills the same pattern measured from the panel's top
         edge (for a lid screwed to the panel's other edge)."""
         sx, sz = seat
-        hole = translate([0, 0, -OVERSHOOT])(cylinder(d=self.hole_d, h=t + 2 * OVERSHOOT))
+        hole = bore(self.hole_d, t, "z")
         pts = [(x - sx, self.z - sz) for x in self.xs]
         if y_from_top is not None:
             pts += [(x - sx, y_from_top - (self.z - sz)) for x in self.xs]
@@ -118,6 +122,57 @@ class WallScrews:
     def interface(self, id="wall-screws", **extra) -> dict:
         return {"id": id, "type": "wall-screws", "size": self.size, "hole_d_mm": self.hole_d,
                 "positions_xz_mm": self.positions(), **extra}
+
+
+# ---------------------------------------------------------------- a band round an outline's inside
+def _inset2d(outline2d, d: float):
+    """The outline offset by d (delta: corners stay sharp); 0 leaves it as it is."""
+    return offset(delta=d)(outline2d) if d else outline2d
+
+
+def _frusta(outline2d, pts):
+    """{(p, z): p inside the outline offset by d(z)}, d piecewise linear through pts [(z, d)]:
+    hulls between thin slices (exact for a convex outline)."""
+    parts = []
+    for (za, da), (zb, db) in zip(pts, pts[1:]):
+        lo = translate([0, 0, za])(linear_extrude(EPS)(_inset2d(outline2d, da)))
+        hi = translate([0, 0, zb - EPS])(linear_extrude(EPS)(_inset2d(outline2d, db)))
+        parts.append(hull()(lo, hi))
+    return union()(*parts)
+
+
+def _plate(outline2d, d: float, z0: float, z1: float):
+    return translate([0, 0, z0])(linear_extrude(z1 - z0)(_inset2d(outline2d, d)))
+
+
+def edge_band(outline2d, d: float, zu, outward: bool = False, face: float | None = None, reach: float = 1.0):
+    """A band along the inside of a CONVEX outline whose width changes with height: a bead
+    standing out of a face that follows the outline d in from it, or the groove for one, or a
+    rounded or chamfered edge (subtract it). LipJoint's beads and grooves are made with it.
+
+    d        the face: the line d in from the outline (offset(delta=-d)), mm
+    zu       [(z, u), ...] with z rising: the band's width u (mm, >= 0) at height z, straight
+             between the points. The band runs from the first z to the last
+    outward  False: the band reaches in from the face, to d + u(z) in from the outline (a bead
+             on the inside of an outer ring, a groove cut into an inner lip's outside).
+             True: it stands out of the face toward the outline, to d - u(z) in (a bead on an
+             inner lip's outside, a groove cut into an outer ring's inside)
+    face     where the band's flat side is, mm in from the outline (default d): a little past d
+             (d - EPS inward, d + EPS outward) fuses a bead into its face; a groove's flat side
+             can sit anywhere the band reaches past
+    reach    outward only: how far past the band's ends (along z) its flat side is cut, mm
+
+    Frame: the outline's xy, z as given. Each stretch between two points is a hull of two thin
+    slices, so a concave outline's band is filled across its hollows.
+
+        ring += edge_band(outline, 1.2, [(10, 0), (10.5, 0.5), (11.5, 0.5), (12, 0)], face=1.2 - EPS)
+    """
+    if len(zu) < 2 or any(b[0] < a[0] for a, b in zip(zu, zu[1:])):
+        raise ValueError("edge_band needs at least two (z, u) points with z rising")
+    f = d if face is None else face
+    if not outward:
+        return _plate(outline2d, -f, zu[0][0], zu[-1][0]) - _frusta(outline2d, [(z, -d - u) for z, u in zu])
+    return _frusta(outline2d, [(z, -d + u) for z, u in zu]) - _plate(outline2d, -f, zu[0][0] - reach, zu[-1][0] + reach)
 
 
 # ---------------------------------------------------------------- lip joint
@@ -154,20 +209,8 @@ class LipJoint:
                  (default lip_h / 2)
 
     Stretches (a box whose lip changes thickness and side round it, as the Shutter Box cases):
-    stretches is a list of dict(region=, ring_t=, owner=, ends=, bead=), each a stretch of the
-    joint: region a CONVEX 2D shape that covers that stretch of the wall and reaches well past
-    it (more than lip_h + gap) inside, outside and along it wherever it doesn't end a stretch;
-    ring_t the outer piece's thickness there (default ring_t: the lip, inside it, is the rest of
-    the wall less clearance/2); owner "lower" (default: the lower half's lip stands up past the
-    joint, the upper half's outer piece comes down to it) or "upper" (the upper half's lip hangs
-    down past the joint, the lower half's outer piece comes up to it); ends=True slopes the
-    lip's and its recess's ends at 45 degrees where the region's edges cross the wall (the lip
-    gets shorter toward its tip, the recess toward its floor: no overhang either way), each lip
-    end end_clear short of its recess's; bead (default: when bead > 0) puts the snap bead on
-    that stretch, on the upper half's piece. The outside's split stays at one height all round.
-    The two halves are cut from ONE body with masks(z): (lower, upper), each to intersect the
-    body with; z is the joint (the outside's split). Inside a lip's face line the lip takes
-    everything in its height (give `wall` to stop it at the wall's inside).
+    give stretches=[...] and LipJoint makes a SplitLip, whose two halves are cut from one body
+    with masks(z) (see SplitLip).
 
         lj = LipJoint(rounded_rect([60, 40], 6), lip_h=4, ring_t=1.2, bead=0.5, bead_flat=1, flex=20)
         lower = lower - lj.recess(z_top=20)
@@ -191,6 +234,13 @@ class LipJoint:
     material: str | None = None
     use: str = "repeated"
     layers: str = "along"
+
+    def __new__(cls, *args, **kwargs):
+        if cls is LipJoint:                  # LipJoint(..., stretches=[...]) makes a SplitLip
+            at = [f.name for f in fields(cls)].index("stretches")
+            if kwargs.get("stretches", args[at] if len(args) > at else None) is not None:
+                cls = SplitLip
+        return super().__new__(cls)
 
     def __post_init__(self):
         self._check_options()
@@ -221,26 +271,6 @@ class LipJoint:
                                  "move it (bead_z) or make it smaller")
         if self.end_clear < 0:
             raise ValueError("end_clear must be >= 0")
-        if self.stretches is not None:
-            if self.swap is not None:
-                raise ValueError("give stretches or swap, not both: a stretch with owner='upper' is a swapped one")
-            if not self.stretches:
-                raise ValueError("stretches is a list of dict(region=, ring_t=, owner=, ends=, bead=)")
-            for st in self._stretch_list():
-                if st["ring_t"] <= 0 or (self.wall is not None and self.wall - st["ring_t"] - c / 2 < 0.4):
-                    raise ValueError("each stretch's ring_t must be > 0 and leave its lip 0.4 thick inside the wall")
-
-    def _stretch_list(self):
-        out = []
-        for st in self.stretches:
-            if not isinstance(st, dict) or "region" not in st or set(st) - {"region", "ring_t", "owner", "ends", "bead"}:
-                raise ValueError("each stretch is dict(region=, ring_t=, owner=, ends=, bead=): region is needed")
-            owner = st.get("owner", "lower")
-            if owner not in ("lower", "upper"):
-                raise ValueError('a stretch\'s owner (the half whose lip reaches past the joint) is "lower" or "upper"')
-            out.append({"region": st["region"], "ring_t": float(st.get("ring_t", self.ring_t)), "owner": owner,
-                        "ends": bool(st.get("ends", False)), "bead": bool(st.get("bead", self.bead > 0)) and self.bead > 0})
-        return out
 
     @property
     def recess_t(self):
@@ -250,12 +280,10 @@ class LipJoint:
         return not self.bead and self.swap is None
 
     def strain(self) -> float:
-        """The bead's bending strain as it passes the lip (0 with no bead). With stretches, the
-        largest of strains(): each bead stretch bends its own piece."""
+        """The bead's bending strain as it passes the lip (0 with no bead). A SplitLip's is the
+        largest of its strains(): each bead stretch bends its own piece."""
         if not self.bead:
             return 0.0
-        if self.stretches is not None:
-            return max(self.strains(), default=0.0)
         t = self.ring_t if self.swap is None else max(self.ring_t, self.wall - self.recess_t)
         return self._bead_strain(t)
 
@@ -264,68 +292,10 @@ class LipJoint:
         return _flex.cantilever(t, self.bead - clearance(self.fit) / 2, flex)
 
     def strains(self) -> list:
-        """With stretches: the bead's strain on each stretch, in order (0 where it has no bead).
-        The bead is on the upper half's piece: its outer piece, the stretch's ring_t, where the
-        lower half owns the lip; its lip, wall - ring_t - clearance / 2 (the thicker of the two
-        when wall is given, as with swap), where the upper half does."""
-        if self.stretches is None or not self.bead:
-            return []
-        c = clearance(self.fit)
-        out = []
-        for st in self._stretch_list():
-            t = st["ring_t"]
-            if st["owner"] == "upper" and self.wall is not None:
-                t = max(t, self.wall - t - c / 2)
-            out.append(self._bead_strain(t) if st["bead"] else 0.0)
-        return out
+        """The bead's strain on each stretch: [] (a SplitLip has stretches)."""
+        return []
 
     # -- helpers for the bead, the groove and the swap
-    def _offset(self, d: float):
-        return offset(delta=d)(self.outline) if d else self.outline
-
-    def _core(self, pts):
-        """{(p, z): p inside the outline offset by d(z)}, d piecewise linear through pts [(z, d)]:
-        hulls between slices (exact for a convex outline)."""
-        parts = []
-        for (za, da), (zb, db) in zip(pts, pts[1:]):
-            lo = translate([0, 0, za])(linear_extrude(EPS)(self._offset(da)))
-            hi = translate([0, 0, zb - EPS])(linear_extrude(EPS)(self._offset(db)))
-            parts.append(hull()(lo, hi))
-        return union()(*parts)
-
-    def _slab(self, d: float, z0: float, z1: float):
-        return translate([0, 0, z0])(linear_extrude(z1 - z0)(self._offset(d)))
-
-    def _bead_z(self, zc: float):
-        b, f = self.bead, self.bead_flat / 2
-        return zc - f - b, zc - f, zc + f, zc + f + b
-
-    def _bead(self, zc: float, outward: bool):
-        """The bead round a face, centred at zc: inward from the ring's face, or (outward=True)
-        outward from the inner lip's face."""
-        z1, z2, z3, z4 = self._bead_z(zc)
-        b = self.bead
-        if not outward:
-            f = -self.ring_t
-            return self._slab(f + EPS, z1, z4) - self._core([(z1, f), (z2, f - b), (z3, f - b), (z4, f)])
-        f = -self.recess_t
-        return self._core([(z1, f), (z2, f + b), (z3, f + b), (z4, f)]) - self._slab(f - EPS, z1 - 1, z4 + 1)
-
-    def _groove(self, zc: float, outward: bool):
-        """The bead's groove, with the clearance round it: flanks c further out, the floor c/2
-        deeper, c/2 longer at each end."""
-        c = clearance(self.fit)
-        z1, z2, z3, z4 = self._bead_z(zc)
-        g, h = self.bead + c / 2, c / 2
-        zs = (z1 - h, z2 - h, z3 + h, z4 + h)
-        if not outward:
-            f = -self.ring_t
-            core = self._core([(zs[0], f - h), (zs[1], f - g), (zs[2], f - g), (zs[3], f - h)])
-            return self._slab(f, zs[0], zs[3]) - core
-        f = -self.recess_t
-        core = self._core([(zs[0], f + h), (zs[1], f + g), (zs[2], f + g), (zs[3], f + h)])
-        return core - self._slab(-self.ring_t, zs[0] - 1, zs[3] + 1)
-
     def _bead_mid(self, z_bottom: float) -> float:
         """The bead's middle, for a lip whose bottom is at z_bottom."""
         return z_bottom + (self.lip_h / 2 if self.bead_z is None else self.bead_z)
@@ -347,37 +317,23 @@ class LipJoint:
         return lower, [(z3, b), (z3 + b, 0.0)]
 
     def _bead_any(self, zc: float, outward: bool, ring_t: float):
-        """_bead for any ring_t and bead profile."""
-        lower, upper = self._bead_pts(zc)
-        pts = lower + upper
-        z1, z4 = pts[0][0], pts[-1][0]
+        """The bead (any profile) for a piece ring_t thick: inward from the outer piece's face
+        (fused EPS into it), or (outward=True) outward from the inner lip's face."""
+        pts = [p for side in self._bead_pts(zc) for p in side]
         if not outward:
-            f = -ring_t
-            return self._slab(f + EPS, z1, z4) - self._core([(z, f - u) for z, u in pts])
-        f = -(ring_t + clearance(self.fit) / 2)
-        return self._core([(z, f + u) for z, u in pts]) - self._slab(f - EPS, z1 - 1, z4 + 1)
+            return edge_band(self.outline, ring_t, pts, face=ring_t - EPS)
+        d = ring_t + clearance(self.fit) / 2
+        return edge_band(self.outline, d, pts, outward=True, face=d + EPS)
 
     def _groove_any(self, zc: float, outward: bool, ring_t: float):
-        """_groove for any ring_t and bead profile: the bead grown by half the clearance."""
+        """The bead's groove: the bead grown by half the clearance (flanks and floor), cut into
+        the inner lip (or, outward=True, into the outer piece's face)."""
         h = clearance(self.fit) / 2
         lower, upper = self._bead_pts(zc)
         pts = [(z - h, u + h) for z, u in lower] + [(z + h, u + h) for z, u in upper]
-        z1, z4 = pts[0][0], pts[-1][0]
         if not outward:
-            f = -ring_t
-            return self._slab(f, z1, z4) - self._core([(z, f - u) for z, u in pts])
-        f = -(ring_t + h)
-        return self._core([(z, f + u) for z, u in pts]) - self._slab(-ring_t, z1 - 1, z4 + 1)
-
-    def _beadf(self, zc: float, outward: bool):
-        if self.bead_r:
-            return self._bead_any(zc, outward, self.ring_t)
-        return self._bead(zc, outward)
-
-    def _groovef(self, zc: float, outward: bool):
-        if self.bead_r:
-            return self._groove_any(zc, outward, self.ring_t)
-        return self._groove(zc, outward)
+            return edge_band(self.outline, ring_t, pts)
+        return edge_band(self.outline, ring_t + h, pts, outward=True, face=ring_t)
 
     def _region(self, shape2d, z0: float, z1: float):
         return translate([0, 0, z0])(linear_extrude(z1 - z0)(shape2d))
@@ -405,13 +361,13 @@ class LipJoint:
             band = (band - s_out) + inner * s_in
         cut = self._region(band, zs, z_top + OVERSHOOT)
         if self.bead:
-            groove = self._groovef(zc, outward=False)
+            groove = self._groove_any(zc, False, self.ring_t)
             if self.swap is None:
                 cut += groove
             else:
                 top = z_top + OVERSHOOT
                 cut += groove * self._region(self._not(s_out), zs - 1, top)
-                cut += self._groovef(zc, outward=True) * self._region(s_in, zs - 1, top)
+                cut += self._groove_any(zc, True, self.ring_t) * self._region(s_in, zs - 1, top)
         return cut
 
     def ring(self, z0: float, hanging: bool = False):
@@ -432,18 +388,107 @@ class LipJoint:
         if self.swap is None:
             out = self._region(band, z0 - h, top)
             if self.bead:
-                out += self._beadf(zc, outward=False)
+                out += self._bead_any(zc, False, self.ring_t)
         else:
             lip = offset(delta=-self.recess_t)(self.outline) - offset(delta=-self.wall)(self.outline)
             out = self._region(band - self.swap, z0 - h, top) + self._region(lip * self.swap, z0 - self.lip_h, top)
             if self.gap:
                 out += self._region(band * self.swap, z0 - self.gap, top)
             if self.bead:
-                out += self._beadf(zc, outward=False) * self._region(self._not(self.swap), z0 - h - 1, top)
-                out += self._beadf(zc, outward=True) * self._region(self.swap, z0 - h - 1, top)
+                out += self._bead_any(zc, False, self.ring_t) * self._region(self._not(self.swap), z0 - h - 1, top)
+                out += self._bead_any(zc, True, self.ring_t) * self._region(self.swap, z0 - h - 1, top)
         if hanging:
             return out
         return translate([0, 0, z0])(mirror([0, 0, 1])(translate([0, 0, -z0])(out)))
+
+    def masks(self, z: float, reach: float = 500.0):
+        """A SplitLip's (with stretches); without them use recess() and ring()."""
+        raise ValueError("masks() splits a joint with stretches; without them use recess() and ring()")
+
+    def interface(self, id="lip-joint") -> dict:
+        out = {"id": id, "type": "lip-joint", "lip_h_mm": self.lip_h, "ring_t_mm": self.ring_t,
+               "recess_t_mm": round(self.recess_t, 3), "clearance_total_mm": clearance(self.fit)}
+        if self.gap:
+            out["gap_mm"] = self.gap
+        if self.bead:
+            out.update(bead_mm=[self.bead, self.bead_flat], **_flex.report(self, self.strain()))
+        if self.swap is not None:
+            out["swapped"] = True
+        if self.bead and (self.bead_r or self.bead_z is not None):
+            out.update(bead_r_mm=self.bead_r, bead_z_mm=self.lip_h / 2 if self.bead_z is None else self.bead_z)
+        return out
+
+
+class SplitLip(LipJoint):
+    """A LipJoint whose lip changes thickness and side round the box (the Shutter Box cases),
+    its two halves cut from ONE body with masks(z). LipJoint(..., stretches=[...]) makes one;
+    the fields are LipJoint's, and stretches is needed.
+
+    stretches is a list of dict(region=, ring_t=, owner=, ends=, bead=), each a stretch of the
+    joint: region a CONVEX 2D shape that covers that stretch of the wall and reaches well past
+    it (more than lip_h + gap) inside, outside and along it wherever it doesn't end a stretch;
+    ring_t the outer piece's thickness there (default ring_t: the lip, inside it, is the rest of
+    the wall less clearance/2); owner "lower" (default: the lower half's lip stands up past the
+    joint, the upper half's outer piece comes down to it) or "upper" (the upper half's lip hangs
+    down past the joint, the lower half's outer piece comes up to it); ends=True slopes the
+    lip's and its recess's ends at 45 degrees where the region's edges cross the wall (the lip
+    gets shorter toward its tip, the recess toward its floor: no overhang either way), each lip
+    end end_clear short of its recess's; bead (default: when bead > 0) puts the snap bead on
+    that stretch, on the upper half's piece. The outside's split stays at one height all round.
+    The two halves are cut from ONE body with masks(z): (lower, upper), each to intersect the
+    body with; z is the joint (the outside's split). Inside a lip's face line the lip takes
+    everything in its height (give `wall` to stop it at the wall's inside).
+
+        lj = LipJoint(outline, lip_h=4, gap=1, stretches=[dict(region=left, ring_t=1.2),
+                                                         dict(region=right, ring_t=2, owner="upper")])
+        lower, upper = lj.masks(z=20)
+        bottom, top = body * lower, body * upper
+    """
+
+    def _check_options(self):
+        super()._check_options()
+        c = clearance(self.fit)
+        if self.stretches is None:
+            raise ValueError("a SplitLip needs stretches: a list of dict(region=, ring_t=, owner=, ends=, bead=)")
+        if self.swap is not None:
+            raise ValueError("give stretches or swap, not both: a stretch with owner='upper' is a swapped one")
+        if not self.stretches:
+            raise ValueError("stretches is a list of dict(region=, ring_t=, owner=, ends=, bead=)")
+        for st in self._stretch_list():
+            if st["ring_t"] <= 0 or (self.wall is not None and self.wall - st["ring_t"] - c / 2 < 0.4):
+                raise ValueError("each stretch's ring_t must be > 0 and leave its lip 0.4 thick inside the wall")
+
+    def _stretch_list(self):
+        out = []
+        for st in self.stretches:
+            if not isinstance(st, dict) or "region" not in st or set(st) - {"region", "ring_t", "owner", "ends", "bead"}:
+                raise ValueError("each stretch is dict(region=, ring_t=, owner=, ends=, bead=): region is needed")
+            owner = st.get("owner", "lower")
+            if owner not in ("lower", "upper"):
+                raise ValueError('a stretch\'s owner (the half whose lip reaches past the joint) is "lower" or "upper"')
+            out.append({"region": st["region"], "ring_t": float(st.get("ring_t", self.ring_t)), "owner": owner,
+                        "ends": bool(st.get("ends", False)), "bead": bool(st.get("bead", self.bead > 0)) and self.bead > 0})
+        return out
+
+    def strain(self) -> float:
+        """The largest of strains() (0 with no bead): each bead stretch bends its own piece."""
+        return max(self.strains(), default=0.0) if self.bead else 0.0
+
+    def strains(self) -> list:
+        """With stretches: the bead's strain on each stretch, in order (0 where it has no bead).
+        The bead is on the upper half's piece: its outer piece, the stretch's ring_t, where the
+        lower half owns the lip; its lip, wall - ring_t - clearance / 2 (the thicker of the two
+        when wall is given, as with swap), where the upper half does."""
+        if self.stretches is None or not self.bead:
+            return []
+        c = clearance(self.fit)
+        out = []
+        for st in self._stretch_list():
+            t = st["ring_t"]
+            if st["owner"] == "upper" and self.wall is not None:
+                t = max(t, self.wall - t - c / 2)
+            out.append(self._bead_strain(t) if st["bead"] else 0.0)
+        return out
 
     def _ends(self, region, z_root: float, z_tip: float, shrink: float, slope: bool):
         """The stretch's region as a prism from z_root to z_tip (either way up), shrunk by
@@ -462,8 +507,6 @@ class LipJoint:
         """(lower, upper): where each half's material is, for a joint with stretches, in the box's
         assembled frame; z is the joint (the outside's split). Intersect the one-piece body with
         each: lower = body * m[0]. Each reaches `reach` beyond z (down, up)."""
-        if self.stretches is None:
-            raise ValueError("masks() splits a joint with stretches; without them use recess() and ring()")
         c, g, H = clearance(self.fit), self.gap, self.lip_h
         plan = offset(delta=OVERSHOOT + 1)(self.outline)
         lower_add, lower_cut, upper_add, upper_cut = [], [], [], []
@@ -506,31 +549,31 @@ class LipJoint:
         return lower, upper
 
     def interface(self, id="lip-joint") -> dict:
-        out = {"id": id, "type": "lip-joint", "lip_h_mm": self.lip_h, "ring_t_mm": self.ring_t,
-               "recess_t_mm": round(self.recess_t, 3), "clearance_total_mm": clearance(self.fit)}
-        if self.gap:
-            out["gap_mm"] = self.gap
-        if self.bead:
-            out.update(bead_mm=[self.bead, self.bead_flat], **_flex.report(self, self.strain()))
-        if self.swap is not None:
-            out["swapped"] = True
-        if self.bead and (self.bead_r or self.bead_z is not None):
-            out.update(bead_r_mm=self.bead_r, bead_z_mm=self.lip_h / 2 if self.bead_z is None else self.bead_z)
-        if self.stretches is not None:
-            out["stretches"] = [{"ring_t_mm": st["ring_t"], "owner": st["owner"], "sloped_ends": st["ends"],
-                                 "bead": st["bead"]} for st in self._stretch_list()]
-            for st, e in zip(out["stretches"], self.strains()):
-                if st["bead"]:
-                    st["strain"] = round(e, 4)
-            if all("ring_t" in st for st in self.stretches):       # every stretch has its own: the joint's is unused
-                del out["ring_t_mm"], out["recess_t_mm"]
-            if self.end_clear:
-                out["end_clear_mm"] = self.end_clear
+        out = super().interface(id)
+        out["stretches"] = [{"ring_t_mm": st["ring_t"], "owner": st["owner"], "sloped_ends": st["ends"],
+                             "bead": st["bead"]} for st in self._stretch_list()]
+        for st, e in zip(out["stretches"], self.strains()):
+            if st["bead"]:
+                st["strain"] = round(e, 4)
+        if all("ring_t" in st for st in self.stretches):       # every stretch has its own: the joint's is unused
+            del out["ring_t_mm"], out["recess_t_mm"]
+        if self.end_clear:
+            out["end_clear_mm"] = self.end_clear
         return out
 
 
 # ---------------------------------------------------------------- part and hole from one outline
-MATE_SIDES = ("hole", "part", "both")
+CLEAR_SIDES = ("hole", "part", "both")
+MATE_SIDES = CLEAR_SIDES            # mate's name for them (storage.FIT_SIDES is DrawerFit's)
+
+
+def _split_clearance(fit: str | float, clear: str) -> tuple:
+    """(shrink, grow): how far a part's outline moves in and its hole's out, when the fit's
+    total clearance goes on clear = "hole", "part" or "both" (half each). mate and DrawerFit."""
+    if clear not in CLEAR_SIDES:
+        raise ValueError(f"clear must be one of {', '.join(CLEAR_SIDES)}")
+    c = clearance(fit)
+    return {"hole": (0.0, c / 2), "part": (c / 2, 0.0), "both": (c / 4, c / 4)}[clear]
 
 
 def mate(profile2d, fit: str | float = "slide", clear: str = "hole"):
@@ -547,10 +590,7 @@ def mate(profile2d, fit: str | float = "slide", clear: str = "hole"):
 
         rod_end, socket = mate(flatted_circle(7.6, 6.0), "groove", clear="part")
     """
-    if clear not in MATE_SIDES:
-        raise ValueError(f"clear must be one of {', '.join(MATE_SIDES)}")
-    c = clearance(fit)
-    shrink, grow = {"hole": (0.0, c / 2), "part": (c / 2, 0.0), "both": (c / 4, c / 4)}[clear]
+    shrink, grow = _split_clearance(fit, clear)
     part = offset(delta=-shrink)(profile2d) if shrink else profile2d
     hole = offset(delta=grow)(profile2d) if grow else profile2d
     return part, hole
@@ -734,362 +774,3 @@ class SnapPeg:
     def interface(self, id: str = "snap-peg") -> dict:
         return {"id": id, "type": "snap-peg", "d_mm": self.d, "h_mm": self.h, "barb_mm": self.barb,
                 "release_deg": self.release, "fit": self.fit, **_flex.report(self, self.strain())}
-
-
-# ---------------------------------------------------------------- sliding T-joint
-def _convex_polyhedron(points):
-    """The convex hull of `points` (x, y, z) as one polyhedron: each face found from the points
-    and wound the way OpenSCAD wants (clockwise seen from outside). For small solids (wedges)."""
-    p = np.array(points, dtype=float)
-    faces, seen = [], set()
-    for i, j, k in itertools.combinations(range(len(p)), 3):
-        n = np.cross(p[j] - p[i], p[k] - p[i])
-        if np.linalg.norm(n) < 1e-9:
-            continue
-        n /= np.linalg.norm(n)
-        d = p - p[i]
-        side = d @ n
-        if side.max() > 1e-7 and side.min() < -1e-7:
-            continue                                   # not a face: points on both sides
-        on = tuple(sorted(int(m) for m in np.nonzero(np.abs(side) <= 1e-7)[0]))
-        if on in seen:
-            continue
-        seen.add(on)
-        out = n if side.min() < -1e-7 else -n          # outward: away from the other points
-        fc = p[list(on)].mean(axis=0)
-        e1 = p[on[0]] - fc
-        e1 /= np.linalg.norm(e1)
-        e2 = np.cross(out, e1)
-        ang = sorted(on, key=lambda m: math.atan2((p[m] - fc) @ e2, (p[m] - fc) @ e1))
-        faces.append(list(reversed(ang)))              # counter-clockwise about `out`, reversed
-    return polyhedron(points=[list(map(float, q)) for q in p], faces=faces)
-
-
-def _wedge(sv, f):
-    """A convex solid over the polygon `sv` in the (s, v) plane, s along z and v along y, between
-    x = -f(s, v) and x = f(s, v), f linear: the lead-in and flare cutters of SlideKey."""
-    pts = []
-    for s, v in sv:
-        u = f(s, v)
-        pts += [(u, v, s), (-u, v, s)]
-    return _convex_polyhedron(pts)
-
-
-KEY_ENDS = ("both", "start", "end", "none")
-GENDERS = ("m", "f")
-
-
-@dataclass
-class SlideKey:
-    """A sliding T-joint: a T-rail (male) standing out of one part's face and the T-slot (female)
-    it slides along in the other's, from one set of numbers. Modules that slide together side by
-    side (the HIVE Evo's hexagons, Modular Drawers' squares), a part hung on a wall rail, bins on
-    a drawer's spine.
-
-    The section, in the joint's frame: u across the joint, v out of the male part's face (v = 0,
-    the male part on v < 0) and into the female part (on v > 0; the faces touch). The rail is a
-    neck neck_w wide and neck_l tall, then a head head_w wide and head_t thick. The slot is the
-    rail grown by fit / 2 on every side, with the faces touching: a neck neck_w + fit wide and a
-    lip neck_l - fit / 2 thick, a head head_w + fit wide down to neck_l + head_t + fit / 2
-    (slot_depth). So the rail has fit / 2 of play sideways and fit / 2 of separation play. The
-    HIVE Evo (measured): 9 x 2 / 14 x 1, fit 1.0 (0.5 a side): 10 / 15 slot, lip 1.5, depth 3.5.
-
-    fit         total clearance across the joint, a name or mm (default the Evo's 1.0)
-    corner      a 45 degree chamfer on the head's four outer corners, mm (the Evo wall mount: 0.2);
-                the slot's head corners get the same, which leaves them further from the rail's
-    slot_chamfer  a 45 degree chamfer round the slot's mouth and its lip-to-head step, mm, so a
-                fast printer's bulging inside corners stay out of the gap (the Evo "Fast Print"
-                module: 0.5)
-    lead        the rail's ends: its top ramps up at `lead` degrees from the joint's axis (45),
-    lead_rate   and its head widens from the neck's width at lead_rate mm a side per mm along the
-                joint (0.707), measured past the ramp, so the head's sides lean back at the same
-                rate: the rail finds the slot's mouth even a little off line (the Evo's rails)
-    flare       the slot's mouth: its lip opens out over the last `flare` mm at each end, at
-                lead_rate mm a side per mm (and per mm toward the face), so the rail's head finds
-                it (the Evo's: 6.04 = its 2.5 end chamfer + 2.5 x sqrt 2, cut through the chamfer)
-
-    A detent (default off) keeps neighbours from sliding apart along the joint (a module dragged
-    out by its drawer): a bump on the slot's floor and a matching notch across the rail's head.
-    The floor behind the slot is detent_t thick (the wall the slot leaves: KeyedModule sets it);
-    two slits either side of the bump, detent_l long and detent_slit wide, free a strip of it,
-    detent_w wide (default neck_w), to bend away as the rail's head rides over the bump: a strip
-    held at both ends, pushed `detent` (the bump's height, the worst case: faces held together),
-    12 t d / L^2 (flex.fixed_beam), checked against material / use / layers (default PLA, "once"
-    (a module is slid on and left), "across": the strip runs along the print's z, so it bends
-    across the layers: 1.5 %). The bump stands detent - fit / 2 into the notch with the faces
-    touching (at least 0.2), its flanks at 45 degrees and its top detent_land flat; the notch is
-    the bump grown by notch_fit, right across the head, and must leave 0.5 of the head. Both sit
-    at detent_at along the joint (default the middle). It holds while the faces are held together
-    (a module resting on the one below, the neighbours round it): a lone pair pulled apart by its
-    fit / 2 of play rides over a bump that engages less than that (the Evo's 0.8: 0.3 of 0.5).
-
-    Frames: male_2d() and female_2d() are the sections (u, v) (the rail from v = -EPS, the slot
-    cutter from v = -OVERSHOOT). rail(length) and slot(length) run them along z from 0 to length
-    (x = u, y = v): the rail on a male face at y = 0, the slot cut into a female part on y > 0,
-    through both ends. on_face(p0, p1, gender) puts either on an edge of a counter-clockwise
-    outline, at its middle: the rail standing out, the slot cutting in. test_pair() makes the
-    two test pieces.
-
-        key = SlideKey()                                   # the HIVE Evo's
-        body += key.on_face((40.5, 23.4), (0, 46.8), "m", length=80, inset=2.5)
-        mount = key.rail(24, ends="end") + plate           # a wall rail, standing on its plate
-        a, b = key.test_pair()                             # print these first
-    """
-    neck_w: float = 9.0
-    neck_l: float = 2.0
-    head_w: float = 14.0
-    head_t: float = 1.0
-    fit: str | float = 1.0
-    corner: float = 0.0
-    slot_chamfer: float = 0.0
-    lead: float = 45.0
-    lead_rate: float = 0.7071
-    flare: float = 6.0355
-    detent: float = 0.0
-    detent_l: float = 36.0
-    detent_t: float = 1.5
-    detent_w: float | None = None
-    detent_slit: float = 1.0
-    detent_land: float = 1.0
-    detent_at: float | None = None
-    notch_fit: float = 0.1
-    max_strain: float | None = None
-    material: str | None = None
-    use: str = "once"
-    layers: str = "across"
-
-    def __post_init__(self):
-        c = clearance(self.fit)
-        if min(self.neck_w, self.neck_l, self.head_t) <= 0 or c < 0:
-            raise ValueError("SlideKey needs neck_w, neck_l, head_t > 0 and fit >= 0")
-        if self.head_w <= self.neck_w:
-            raise ValueError("the head must be wider than the neck (head_w > neck_w), or nothing holds")
-        if self.lip <= 0.2:
-            raise ValueError(f"the slot's lip (neck_l - fit/2 = {self.lip:g}) is too thin: a longer neck or a closer fit")
-        if self.corner < 0 or self.corner > min(self.head_t / 2, (self.head_w - self.neck_w) / 2):
-            raise ValueError("corner chamfers the head's corners: 0 to half the head's thickness and its overhang")
-        if self.slot_chamfer < 0 or 2 * self.slot_chamfer >= self.lip or \
-                (self.neck_w + c) / 2 + self.slot_chamfer >= (self.head_w + c) / 2:
-            raise ValueError("slot_chamfer must be >= 0, under half the lip, and leave the lip under the head")
-        if not 10 <= self.lead <= 90 or self.lead_rate <= 0 or self.flare < 0:
-            raise ValueError("SlideKey needs 10 <= lead <= 90 degrees, lead_rate > 0 and flare >= 0")
-        if self.flare and self.flare <= (self.lip + EPS) / self._tan:
-            raise ValueError(f"the flare ({self.flare}) must be longer than the lip at the lead angle "
-                             f"({self.lip / self._tan:.2f})")
-        if self.detent:
-            self._check_detent()
-
-    # -- the numbers
-    @property
-    def clearance(self) -> float:
-        return clearance(self.fit)
-
-    @property
-    def height(self) -> float:
-        """How far the rail stands out of its face."""
-        return self.neck_l + self.head_t
-
-    @property
-    def lip(self) -> float:
-        """The slot's lip: the female part's wall over the head, neck_l - fit / 2."""
-        return self.neck_l - self.clearance / 2
-
-    @property
-    def slot_depth(self) -> float:
-        """How deep the slot goes into the female part: neck_l + head_t + fit / 2."""
-        return self.height + self.clearance / 2
-
-    @property
-    def slot_w(self) -> float:
-        """The slot's head width, head_w + fit: what a face must have room for."""
-        return self.head_w + self.clearance
-
-    @property
-    def _tan(self) -> float:
-        return math.tan(math.radians(self.lead)) if self.lead < 90 else 1e9
-
-    @property
-    def _bump_w(self) -> float:
-        return self.neck_w if self.detent_w is None else float(self.detent_w)
-
-    def _check_detent(self):
-        c, b = self.clearance, self.detent
-        if min(self.detent_l, self.detent_t, self.detent_slit, self._bump_w) <= 0 or min(self.detent_land, self.notch_fit) < 0:
-            raise ValueError("the detent needs detent_l, detent_t, detent_slit, detent_w > 0 and detent_land, notch_fit >= 0")
-        if b - c / 2 < 0.2 - 1e-9:
-            raise ValueError(f"the detent's bump ({b:g}) must stand at least 0.2 past the rail's head, which sits "
-                             f"fit/2 = {c / 2:g} below the slot's floor: a bump of {c / 2 + 0.2:.2f} or more")
-        if self.head_t - (b - c / 2 + self.notch_fit) < 0.5 - 1e-9:
-            raise ValueError(f"the notch for a {b:g} bump leaves under 0.5 of the rail's {self.head_t:g} head: "
-                             "a smaller bump, a closer fit or a thicker head")
-        if self._bump_w / 2 + self.detent_slit > self.slot_w / 2 + 1e-9:
-            raise ValueError("the detent's strip and its slits must fit across the slot's head (detent_w / 2 + "
-                             f"detent_slit <= {self.slot_w / 2:g})")
-        if 2 * b + self.detent_land + 2 * self.notch_fit >= self.detent_l / 2:
-            raise ValueError("the detent's bump is too long for its strip: a longer detent_l")
-        _flex.check_block(self, "slide-key", "the detent strip", self.strain(),
-                          "a smaller detent bump, a longer detent_l or a thinner wall behind the slot (detent_t)")
-
-    def strain(self) -> float:
-        """The detent strip's bending strain as the rail's head passes its bump (0 without a detent)."""
-        if not self.detent:
-            return 0.0
-        return _flex.fixed_beam(self.detent_t, self.detent, self.detent_l, "fixed")
-
-    # -- sections
-    def _male_pts(self, base: float = 0.0):
-        a, h, H1, H, k = self.neck_w / 2, self.head_w / 2, self.neck_l, self.height, self.corner
-        right = [(a, base), (a, H1)]
-        right += [(h - k, H1), (h, H1 + k), (h, H - k), (h - k, H)] if k else [(h, H1), (h, H)]
-        return right + [(-u, v) for u, v in reversed(right)]
-
-    def _female_pts(self):
-        c = self.clearance
-        a, h, tl, D = (self.neck_w + c) / 2, (self.head_w + c) / 2, self.lip, self.slot_depth
-        s, k, o = self.slot_chamfer, self.corner, OVERSHOOT
-        right = [(a + s + o, -o), (a, s), (a, tl - s), (a + s, tl)] if s else [(a, -o), (a, tl)]
-        right += [(h - k, tl), (h, tl + k), (h, D - k), (h - k, D)] if k else [(h, tl), (h, D)]
-        return right + [(-u, v) for u, v in reversed(right)]
-
-    def male_2d(self):
-        """The rail's section: u across, from v = -EPS (into its part) to height."""
-        return polygon(self._male_pts(-EPS))
-
-    def female_2d(self):
-        """The slot's section, a cutter: from v = -OVERSHOOT (outside the female part's face) to
-        slot_depth."""
-        return polygon(self._female_pts())
-
-    # -- along the joint
-    def _ends(self, ends: str):
-        if ends not in KEY_ENDS:
-            raise ValueError(f"ends must be one of {', '.join(KEY_ENDS)}")
-        return ends in ("both", "start"), ends in ("both", "end")
-
-    def _at(self, length: float) -> float:
-        return length / 2 if self.detent_at is None else float(self.detent_at)
-
-    def _bump(self, length: float, grow: float = 0.0):
-        """The detent's bump, grown by `grow` (the notch): a trapezoid along z, its base on the
-        slot's floor, across detent_w; the notch right across the head, so the sideways play stays. The section is drawn in (v, z): prism's x axis
-        mapping (u, v, w) -> (w, u, v) turns it into (y, z) and runs it along x."""
-        D, b, z = self.slot_depth, self.detent + grow, self._at(length)
-        half = self.detent_land / 2 + grow * math.tan(math.radians(22.5))
-        e = b + EPS                                        # the flanks at 45 degrees on into the floor (EPS)
-        sec = polygon([(D + EPS, z - half - e), (D - b, z - half), (D - b, z + half), (D + EPS, z + half + e)])
-        w = self.head_w + 2 * OVERSHOOT if grow else self._bump_w     # the notch runs right across the head
-        return translate([-w / 2, 0, 0])(rotate([90, 0, 90])(linear_extrude(w)(sec)))
-
-    def rail(self, length: float, ends: str = "both", inset: float = 0.0):
-        """The rail along z from 0 to length on a face at y = 0 (from y = -EPS, into the part),
-        x = u. ends: which ends get the lead-in ("both", "start" at z = 0, "end", "none"); each
-        lead-in starts `inset` in from its end (the rail is absent before it: the Evo's 2.5 end
-        chamfer). With a detent, the notch across the head at detent_at."""
-        s0, s1 = self._ends(ends)
-        if length <= 0 or inset < 0:
-            raise ValueError("a rail needs length > 0 and inset >= 0")
-        z0, z1 = (inset if s0 else 0.0), (length - inset if s1 else length)
-        if z1 - z0 <= 0:
-            raise ValueError("the insets leave no rail")
-        body = translate([0, 0, z0])(linear_extrude(z1 - z0)(self.male_2d()))
-        t, H, a, r = self._tan, self.height + 1.0, self.neck_w / 2, self.lead_rate
-        S = z1 - z0
-        if (s0 or s1) and S <= H / t:
-            raise ValueError(f"the rail ({S:.2f} between its insets) is shorter than its lead-in ramp ({H / t:.2f})")
-
-        def wedge():
-            return _wedge([(0, -1.0), (S, -1.0), (S, H), (H / t, H), (0, 0)], lambda s, v: a + r * (s - v / t))
-        if s0:
-            body = body * translate([0, 0, z0])(wedge())
-        if s1:
-            body = body * translate([0, 0, z1])(mirror([0, 0, 1])(wedge()))
-        if self.detent:
-            body -= self._bump(length, self.notch_fit)
-        return body
-
-    def slot(self, length: float, ends: str = "both"):
-        """Cutter for the slot along z from 0 to length (overshooting both ends) in a part on
-        y > 0, x = u. ends: which ends flare open ("both", "start" at z = 0, "end", "none").
-        With a detent, the bump is left standing on the slot's floor at detent_at and the two
-        slits run detent_t (+ OVERSHOOT) through the floor beside it."""
-        s0, s1 = self._ends(ends)
-        if length <= 0:
-            raise ValueError("a slot needs length > 0")
-        o = OVERSHOOT
-        cut = translate([0, 0, -o])(linear_extrude(length + 2 * o)(self.female_2d()))
-        if self.flare:
-            F, t, vt, af, r = self.flare, self._tan, self.lip + EPS, (self.neck_w + self.clearance) / 2, self.lead_rate
-
-            def wedge():
-                return _wedge([(-o, -o), (F + o / t, -o), (F - vt / t, vt), (-o, vt)],
-                              lambda s, v: af + r * (F - s - v / t))
-            if s0:
-                cut += wedge()
-            if s1:
-                cut += translate([0, 0, length])(mirror([0, 0, 1])(wedge()))
-        if self.detent:
-            z, L, w, g = self._at(length), self.detent_l, self._bump_w, self.detent_slit
-            if z - L / 2 < 0 or z + L / 2 > length:
-                raise ValueError(f"the detent strip ({L:g} long at {z:g}) runs off the {length:g} slot")
-            cut -= self._bump(length)
-            D = self.slot_depth
-            for x in (w / 2, -w / 2 - g):
-                cut += translate([x, D - EPS, z - L / 2])(cube([g, self.detent_t + EPS + o, L]))
-        return cut
-
-    # -- placing it
-    def on_face(self, p0, p1, gender: str, length: float | None = None, ends: str = "both", inset: float = 0.0,
-                at: float = 0.5):
-        """The rail ("m") or the slot cutter ("f") on the edge p0 -> p1 of a counter-clockwise
-        outline (the part inside it), centred `at` (0..1) along the edge: the rail standing out of
-        it, the slot cutting in. Without `length`, the 2D section (for a 2D outline); with it,
-        rail(length, ends, inset) or slot(length, ends) running along z from 0."""
-        if gender not in GENDERS:
-            raise ValueError('gender is "m" (the rail) or "f" (the slot)')
-        (x0, y0), (x1, y1) = p0, p1
-        L = math.hypot(x1 - x0, y1 - y0)
-        if L <= 0:
-            raise ValueError("the edge has no length")
-        nx, ny = (y1 - y0) / L, -(x1 - x0) / L                    # outward, for a counter-clockwise outline
-        if gender == "f":
-            nx, ny = -nx, -ny
-        if length is None:
-            obj = self.male_2d() if gender == "m" else self.female_2d()
-        else:
-            obj = self.rail(length, ends, inset) if gender == "m" else self.slot(length, ends)
-        ang = math.degrees(math.atan2(ny, nx)) - 90.0
-        pos = [x0 + at * (x1 - x0), y0 + at * (y1 - y0)] + ([] if length is None else [0])
-        return translate(pos)(rotate(ang)(obj) if length is None else rotate([0, 0, ang])(obj))
-
-    def test_pair(self, width: float = 24.0, wall: float = 5.0, length: float = 15.0, detent: bool = False):
-        """(rail piece, slot piece): two blocks `width` wide (x) and `wall` thick (y), `length`
-        tall (z), the rail on one (y = -wall to 0) and the slot in the other (y = 0 to wall), with
-        the lead-in and the flare at z = 0, in their mated position. Each prints standing as it is.
-        Slide them together before printing whole modules. The detent is left out unless
-        detent=True (and the pieces are long enough for its strip)."""
-        if width < self.slot_w + 2 * 0.8 or wall < self.slot_depth + 0.8:
-            raise ValueError(f"the test pieces need width >= {self.slot_w + 1.6:g} and wall >= {self.slot_depth + 0.8:g}")
-        key = self if detent else SlideKey(**{**self.__dict__, "detent": 0.0})
-        if detent and key.detent:
-            key = SlideKey(**{**self.__dict__, "detent_t": wall - self.slot_depth})
-        a = translate([-width / 2, -wall, 0])(cube([width, wall, length])) + key.rail(length, ends="start")
-        b = translate([-width / 2, 0, 0])(cube([width, wall, length])) - key.slot(length, ends="start")
-        return a, b
-
-    def interface(self, id: str = "slide-key") -> dict:
-        c = self.clearance
-        out = {"id": id, "type": "slide-key", "fit": self.fit, "clearance_total_mm": c,
-               "play_mm": {"side": round(c / 2, 3), "apart": round(c / 2, 3)},
-               "rail_mm": {"neck": [self.neck_w, self.neck_l], "head": [self.head_w, self.head_t]},
-               "slot_mm": {"neck": [round(self.neck_w + c, 3), round(self.lip, 3)],
-                           "head": [round(self.slot_w, 3), round(self.head_t + c, 3)], "depth": round(self.slot_depth, 3)},
-               "lead_deg": self.lead, "lead_rate": self.lead_rate, "flare_mm": self.flare}
-        if self.corner:
-            out["corner_mm"] = self.corner
-        if self.slot_chamfer:
-            out["slot_chamfer_mm"] = self.slot_chamfer
-        if self.detent:
-            out["detent_mm"] = {"bump": self.detent, "engage": round(self.detent - c / 2, 3), "strip": [
-                self._bump_w, self.detent_l, self.detent_t], "slit": self.detent_slit, "at": self.detent_at}
-            out.update(_flex.report(self, self.strain()))
-        return out

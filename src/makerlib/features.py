@@ -124,15 +124,26 @@ def rounded_cutout(size, r=0.0, axis: str = "y", corners="all", span=None):
 
 
 def vent_slots(n: int, length: float = 20.0, width: float = 1.5, pitch: float = 3.0,
-               depth: float = 3.0, rounded: bool = False):
+               depth: float = 3.0, rounded: bool = False, merge2d: bool = False):
     """n parallel slots, each `length` along X and `width` along Y, spaced `pitch` along Y,
-    cutting from z = -OVERSHOOT up through a plate of thickness `depth`. Corner-anchored at the first slot."""
+    cutting from z = -OVERSHOOT up through a plate of thickness `depth`. Corner-anchored at the first slot.
+
+    merge2d=True unions the slots in 2D and extrudes them once, instead of extruding each and
+    unioning the solids: the same cut, much faster to render with rounded slots (30 rounded
+    80 x 1.5 slots in a plate: 10.6 s -> 1.1 s), but OpenSCAD's 2D union puts the round ends'
+    corners on its 1/65536 mm grid, so the STL is not byte-for-byte (fingerprint) the same as
+    the default's. Square slots on whole-number or binary-fraction pitches come out the same.
+    """
     prof = stadium_2d(length, width) if rounded else rounded_rect([length, width], 0)
+    if merge2d:
+        flat = union()(*[translate([x, y])(prof) for x, y in line(n, pitch, "y")])
+        return translate([0, 0, -OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(flat))
     one = translate([0, 0, -OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(prof))
     return union()(*[translate([x, y, 0])(one) for x, y in line(n, pitch, "y")])
 
 
-def bore(d: float, length: float, axis: str = "x", fit: str | float | None = None, teardrop: bool = False):
+def bore(d: float, length: float, axis: str = "x", fit: str | float | None = None, teardrop: bool = False,
+         overshoot=OVERSHOOT):
     """Cutter for a round hole right through a part along x, y or z: a cylinder on that axis
     from 0 to `length`, overshooting both ends. fit adds a clearance to d (hole(d, fit)); None
     cuts d exactly. Translate it so the axis runs through the hole's centre.
@@ -142,16 +153,26 @@ def bore(d: float, length: float, axis: str = "x", fit: str | float | None = Non
 
     teardrop=True (axis x or y) gives the hole a 45 degree point on top (+z), so a hole lying
     down prints without support (shapes.teardrop).
+
+    overshoot  how far it runs past each end (default OVERSHOOT), or (start, end): (0, OVERSHOOT)
+    for a blind hole from 0 to length whose mouth is at `length` (translate it down by its depth).
+    The round-hole cutter the other blocks build on (WallScrews.panel_holes, PegKnob.holes).
     """
     if d <= 0 or length <= 0:
         raise ValueError("bore d and length must be > 0")
     if teardrop and axis == "z":
         raise ValueError("a teardrop bore lies down: axis x or y")
     dd = d + (clearance(fit) if fit is not None else 0.0)
-    shift = [0.0, 0.0, 0.0]
-    shift["xyz".index(axis)] = -OVERSHOOT
+    lo, hi = (overshoot, overshoot) if isinstance(overshoot, (int, float)) else map(float, overshoot)
+    if lo < 0 or hi < 0:
+        raise ValueError("bore's overshoot must be >= 0")
     section = _teardrop(dd) if teardrop else circle(d=dd)
-    return translate(shift)(prism(section, length + 2 * OVERSHOOT, axis))
+    rod = prism(section, length + 2 * lo if lo == hi else length + lo + hi, axis)
+    if not lo:
+        return rod
+    shift = [0.0, 0.0, 0.0]
+    shift["xyz".index(axis)] = -lo
+    return translate(shift)(rod)
 
 
 def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 0.0, segments: int = 48):
@@ -199,6 +220,21 @@ LABEL_FONT = "Liberation Sans"      # ships with OpenSCAD on every platform; met
 LABEL_STYLES = ("raised", "engraved")
 
 
+def label_2d(txt: str, size: float = 5.0, font: str = LABEL_FONT, halign: str = "center", valign: str = "center",
+             spacing: float = 1.0):
+    """The text's 2D outline, as label() extrudes it (OpenSCAD's text()): to union with other 2D
+    marks and extrude once (arc_scale(merge2d=True)), or to offset or engrave yourself. Centred
+    on the origin by default; size is about a capital letter's height.
+
+        plate - linear_extrude(1)(label_2d("A1", 6) + square([8, 0.6]).translate([-4, -5]))
+    """
+    if not txt:
+        raise ValueError("label text is empty")
+    if size <= 0:
+        raise ValueError("label size must be > 0")
+    return text(txt, size=size, font=font, halign=halign, valign=valign, spacing=spacing)
+
+
 def label(txt: str, size: float = 5.0, height: float = 1.0, style: str = "raised", font: str = LABEL_FONT,
           halign: str = "center", valign: str = "center", spacing: float = 1.0, chamfer: float = 0.0):
     """Text on a top surface at z = 0, centred on the origin by default (halign/valign as in
@@ -227,7 +263,7 @@ def label(txt: str, size: float = 5.0, height: float = 1.0, style: str = "raised
         raise ValueError("label size and height must be > 0")
     if not 0 <= chamfer <= height:
         raise ValueError("the label's chamfer must be between 0 and its height")
-    glyphs = text(txt, size=size, font=font, halign=halign, valign=valign, spacing=spacing)
+    glyphs = label_2d(txt, size, font, halign, valign, spacing)
     if chamfer:
         if style == "raised":
             return translate([0, 0, -EPS])(profiled_extrude(glyphs, height + EPS, top=chamfer))
@@ -258,7 +294,7 @@ def ring_slot(r_in: float, r_out: float, a0: float, a1: float, width: float):
 
 def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 3.0, height: float = 0.6,
               style: str = "engraved", ticks: tuple[float, float] | None = None, tick_w: float = 0.6,
-              every: int = 1, fmt: str = "{:g}", font: str = LABEL_FONT):
+              every: int = 1, fmt: str = "{:g}", font: str = LABEL_FONT, merge2d: bool = False):
     """A dial's marks on a top surface at z = 0, every `step` degrees from a0 to a1 (counter-
     clockwise from +x about the origin): a number on every `every`-th mark, the angle itself (fmt
     formats it), centred at radius r and reading outward along its radius (turned over past 90 and
@@ -270,11 +306,31 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
     Neighbouring numbers need room: a digit is about `size` tall across the radius, so keep
     (r - half a number's length) * radians(step * every) above size + 0.5.
 
+    merge2d=True unions the numbers and ticks in 2D (label_2d) and extrudes them once instead of
+    unioning a solid for each: the same marks, about 4x faster to render (2.8 s -> 0.7 s for
+    TiltJoint's scale), but OpenSCAD's 2D union puts the turned glyphs' corners on its 1/65536 mm
+    grid, so the STL is not byte-for-byte (fingerprint) the same as the default's.
+
         cheek - arc_scale(12.5, 5, 85, 10, every=2, ticks=(15.25, 16.75)).rotate([90, 0, 0])   # a -y face
     """
     if step <= 0 or a1 < a0 or every < 1:
         raise ValueError("arc_scale needs step > 0, a1 >= a0 and every >= 1")
+    if style not in LABEL_STYLES:
+        raise ValueError(f"label style must be one of {', '.join(LABEL_STYLES)}")
     n = int(math.floor((a1 - a0) / step + 1e-9))
+    if merge2d:
+        if height <= 0:
+            raise ValueError("label size and height must be > 0")
+        flat = []
+        for i in range(n + 1):
+            a = a0 + i * step
+            if i % every == 0:
+                turn = a + 180 if 90 < a % 360 < 270 else a
+                flat.append(rotate(a)(translate([r, 0])(rotate(turn - a)(label_2d(fmt.format(a), size, font)))))
+            if ticks:
+                flat.append(rotate(a)(translate([ticks[0], -tick_w / 2])(square([ticks[1] - ticks[0], tick_w]))))
+        z0, h = (-height, height + OVERSHOOT) if style == "engraved" else (-EPS, height + EPS)
+        return translate([0, 0, z0])(linear_extrude(h)(union()(*flat)))
     marks = []
     for i in range(n + 1):
         a = a0 + i * step
@@ -457,7 +513,7 @@ class PegKnob:
         depth = self.peg_l + 0.5 if depth is None else float(depth)
         if depth <= 0:
             raise ValueError("the holes need depth > 0")
-        return union()(*[translate([x, y, -depth])(cylinder(d=d, h=depth + OVERSHOOT)) for x, y in self.pegs])
+        return union()(*[translate([x, y, -depth])(bore(d, depth, "z", overshoot=(0.0, OVERSHOOT))) for x, y in self.pegs])
 
     def interface(self, id: str = "peg-knob") -> dict:
         return {"id": id, "type": "peg-knob", "t_mm": self.t, "peg_d_mm": self.peg_d, "peg_l_mm": self.peg_l,
