@@ -135,6 +135,23 @@ def _flag(name):
     return "--" + name.replace("_", "-")
 
 
+def _fit_or_raw(v):
+    """A fit parameter's value: fit.fit_value's (a name, or a float), or v as given when it is
+    neither (check() reports it)."""
+    try:
+        return _fit.fit_value(v)
+    except ValueError:
+        return v
+
+
+def _is_fit(v) -> bool:
+    try:
+        _fit.fit_value(v)
+    except ValueError:
+        return False
+    return True
+
+
 def _sha256(path):
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -192,7 +209,15 @@ class Recipe:
         return self.file.parent
 
     # ---------- declaration ----------
-    def param(self, name, default, unit="mm", group="main", help="", min=None, max=None, choices=None):
+    def param(self, name, default, unit="mm", group="main", help="", min=None, max=None, choices=None, fit=None):
+        """Declare a parameter: its default (its type is the parameter's), unit, group (for --help),
+        help, and min/max or choices.
+
+        fit: whether it is a fit (makerlib 0.24). A fit parameter takes a fit name from its choices
+        or a number, the total clearance in mm (0 or more; "0.35" on the command line and 0.35 in a
+        params file both become 0.35), which clearance(), hole() and the blocks take as they take a
+        name. None (the default): a parameter whose default is a fit name and whose choices are all
+        the fit names (choices=FIT_NAMES, or list(fits())) is one; fit=False keeps it to its names."""
         if name in self.spec and name != "fn":
             raise ValueError(f"parameter {name!r} declared twice")
         if name in RESERVED:
@@ -200,8 +225,17 @@ class Recipe:
                              f"(reserved: {', '.join(sorted(RESERVED))}): give it another name")
         if choices is not None and default not in choices:
             raise ValueError(f"{name}: default {default!r} not in choices")
+        if fit is None:
+            fit = (isinstance(default, str) and choices is not None and default in _fit.FIT_NAMES
+                   and set(choices) == set(_fit.FIT_NAMES))
+        elif fit and choices is not None and not set(choices) <= set(_fit.FIT_NAMES):
+            raise ValueError(f"{name}: a fit parameter's choices must be fit names ({', '.join(_fit.FIT_NAMES)})")
+        if fit:
+            _fit.fit_value(default)
         self.spec[name] = dict(default=default, unit=unit, group=group, help=help, min=min, max=max,
                                choices=list(choices) if choices else None, type=type(default).__name__)
+        if fit:
+            self.spec[name]["fit"] = True
         if "fn" in self.spec and name != "fn":   # keep the render group last in --help
             self.spec["fn"] = self.spec.pop("fn")
         return self
@@ -257,6 +291,9 @@ class Recipe:
         p = self.defaults()
         for k, v in overrides.items():
             want = type(self.spec[k]["default"])
+            if self.spec[k].get("fit"):
+                p[k] = _fit_or_raw(v)
+                continue
             p[k] = want(v) if want in (int, float) and not isinstance(v, bool) else v
         errors = self.check(p)
         if errors:
@@ -267,6 +304,11 @@ class Recipe:
         errs = []
         for n, s in self.spec.items():
             v = p[n]
+            if s.get("fit"):
+                if isinstance(v, str) and s["choices"] and v not in s["choices"] or not _is_fit(v):
+                    errs.append(f"{_flag(n)} {v!r} is not one of {s['choices'] or list(_fit.FIT_NAMES)} or a clearance "
+                                "in mm (0 or more)")
+                continue
             if s["choices"] and v not in s["choices"]:
                 errs.append(f"{_flag(n)} {v!r} is not one of {s['choices']}")
             if s["min"] is not None and v < s["min"] or s["max"] is not None and v > s["max"]:
@@ -351,6 +393,10 @@ class Recipe:
                 text = f"{s['help']} (default {d}{' ' + u if u else ''}{rng})"
                 if isinstance(d, bool):
                     g.add_argument(_flag(n), dest=n, action=argparse.BooleanOptionalAction, default=None, help=text)
+                elif s.get("fit"):
+                    names = "|".join(s["choices"] or _fit.FIT_NAMES)
+                    g.add_argument(_flag(n), dest=n, type=str, default=None, metavar="{" + names + "}|MM",
+                                   help=f"{s['help']} (default {d}; a fit name or a clearance in mm)")
                 else:
                     g.add_argument(_flag(n), dest=n, type=type(d), default=None, choices=s["choices"],
                                    metavar=None if s["choices"] else (u.upper() or "N"), help=text)
