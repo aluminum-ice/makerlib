@@ -332,6 +332,23 @@ class Perforation:
                 "row_pitch_mm": round(self.row_pitch, 4)}
 
 
+KEEPOUT_MODES = ("clip", "drop", "avoid")
+
+
+def _inside(pt, poly) -> bool:
+    """Is pt inside (or on the edge of) the simple polygon poly?"""
+    x, y = pt
+    n, inside = len(poly), False
+    for i in range(n):
+        (x0, y0), (x1, y1) = poly[i], poly[(i + 1) % n]
+        if abs((x1 - x0) * (y - y0) - (y1 - y0) * (x - x0)) < 1e-9 and \
+                min(x0, x1) - 1e-9 <= x <= max(x0, x1) + 1e-9 and min(y0, y1) - 1e-9 <= y <= max(y0, y1) + 1e-9:
+            return True
+        if (y0 > y) != (y1 > y) and x < x0 + (y - y0) * (x1 - x0) / (y1 - y0):
+            inside = not inside
+    return inside
+
+
 def _field_area(region, hole, keepouts) -> float:
     """Area of hole (convex) inside region (any simple polygon) and outside every keepout (convex),
     by inclusion and exclusion over the keepouts the hole touches."""
@@ -378,7 +395,7 @@ def _hole_shape(hole: str, size, size_is: str, segments: int):
 
 def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners", web: float = 1.8,
                 angle: float = 0.0, border: float = 1.0, origin="center", keepouts=(), partial: bool = True,
-                min_web: float = 0.6, depth: float = 2.0) -> Perforation:
+                min_web: float = 0.6, depth: float = 2.0, keepout_mode: str = "clip") -> Perforation:
     """A field of holes through a plate (a grille, a vented lid, a strainer), clipped to an outline
     inset by `border` and kept off `keepouts`, with its hole count and open area.
 
@@ -404,6 +421,13 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
     origin     "center" puts a hole on the centre of the outline's bounding box; or an (x, y)
     keepouts   convex outlines (in the same forms as outline2d) to keep solid: pads round tabs,
                screw bosses, a band left closed
+    keepout_mode  what a keepout does to the holes on it:
+               "clip" (default): cuts them back to its edge (partial decides whether a cut hole
+               stays); "drop": a hole whose centre is on a keepout is left out whole, and the
+               others are not cut at all, even where they reach onto it (the Fluval cover's
+               narrow_v2 pads: the keepout may then be concave); "avoid": every hole that
+               touches a keepout is left out, so the keepouts stay whole and no hole is cut.
+               One mode for all, or a list with one per keepout
     partial    True keeps holes the border or a keepout cuts through (clipped to it); False keeps
                only whole holes
     min_web    the thinnest web, or piece of a clipped hole, the field may leave (mm): web must be
@@ -427,19 +451,26 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
         raise ValueError(f"the web ({web}) must be at least min_web ({min_web}): a thinner web prints badly")
     if border < 0 or depth <= 0:
         raise ValueError("perforation needs border >= 0 and depth > 0")
+    keepouts = list(keepouts)
+    modes = [keepout_mode] * len(keepouts) if isinstance(keepout_mode, str) else list(keepout_mode)
+    if len(modes) != len(keepouts) or any(m not in KEEPOUT_MODES for m in modes):
+        raise ValueError(f"keepout_mode must be one of {', '.join(KEEPOUT_MODES)}, or a list of them, one per keepout")
     outline = _outline_points(outline2d)
     if outline is None:
         raise ValueError("perforation needs the outline as points, a (w, h) size, or polygon() / square() / circle()")
     region = _inset(outline, border) if border else outline
     if not region:
         raise ValueError(f"a border of {border} leaves no room inside the outline")
-    kos = []
-    for k in keepouts:
+    kos, drops, avoids = [], [], []
+    for k, mode in zip(keepouts, modes):
         kp = _outline_points(k)
+        if kp is not None and mode == "drop":
+            drops.append(_ccw(kp))
+            continue
         if kp is None or not _is_convex(kp):
             raise ValueError("each keepout must be a convex outline (points, polygon(), square() or circle()): "
                              "split a concave one into convex pieces")
-        kos.append(kp)
+        (kos if mode == "clip" else avoids).append(kp)
 
     tpl, shape, across, slot_len = _hole_shape(hole, size, size_is, 96)
     if slot_len is None:
@@ -481,6 +512,8 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
             if cx + reach < rx0 or cx - reach > rx1 or cy + reach < ry0 or cy - reach > ry1:
                 continue
             h = [(cx + x, cy + y) for x, y in _rotated(tpl, angle)]
+            if any(_inside((cx, cy), k) for k in drops) or any(_area(_clip(h, k)) > 1e-12 for k in avoids):
+                continue
             a = _field_area(region, h, kos)
             if a <= 1e-9 * full:
                 continue

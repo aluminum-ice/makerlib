@@ -27,6 +27,12 @@ The profile:
             the two arcs alone when the thread is too shallow for straight flanks. The smooth
             thread of jars, bottle caps and twist containers.
   "sine"    a sine wave: its steepest point is pi * depth / P (default depth P / pi: 45 degrees).
+  "polygon" any section, given as tooth=[(x, y), ...]: the rod's cross-section at z = 0, a
+            polygon round the axis (every ray from the axis crossing its edge once), twisted
+            along the lead. Its outer radius is d / 2 and its depth is the outer radius less the
+            inner; it must repeat every 360 / starts degrees (a hexagon for 6 starts: the twist
+            container's rounded hexagon on a 50 mm lead). The hole is the section grown radially
+            by half the fit.
 For "round" and "sine" `depth` is yours to choose (default 0.3125 P, the "printable" depth, and
 P / pi); for "trapezoid" it follows from the angle unless you give it (the flats then share what
 the flanks leave, 1 : 2).
@@ -56,9 +62,10 @@ from .shapes import lathe
 
 THREAD_ANGLES = {"iso": 60.0, "printable": 90.0}
 THREAD_ENDS = ("top", "bottom", "both", "none")
-THREAD_PROFILES = ("trapezoid", "round", "sine")
+THREAD_PROFILES = ("trapezoid", "round", "sine", "polygon")
 CREST, ROOT = 1 / 8, 1 / 4                  # flat crest and root, as fractions of the pitch (ISO 68-1)
 CURVE_POINTS = 16                           # points along one pitch of a "round" or "sine" profile
+POLYGON_POINTS = 36                         # points along one pitch of a "polygon" profile, besides its corners
 
 
 def _angle(angle) -> float:
@@ -112,6 +119,38 @@ def _tooth(r_major: float, pitch: float, depth: float, profile: str, angle: floa
         return [(z, r_major - depth * (1 - math.cos(2 * math.pi * z / pitch)) / 2) for z in zs]
     r = _round_tooth(pitch, depth, angle)
     return [(z, r_major + r(z if z <= pitch / 2 else z - pitch)) for z in zs]
+
+
+def _ray(pts, phi: float) -> float:
+    """How far from the axis the ray at phi (radians) crosses the polygon pts' edge (the farthest
+    crossing)."""
+    c, s = math.cos(phi), math.sin(phi)
+    best = None
+    n = len(pts)
+    for k in range(n):
+        (x0, y0), (x1, y1) = pts[k], pts[(k + 1) % n]
+        dx, dy = x1 - x0, y1 - y0
+        den = c * dy - s * dx
+        if abs(den) < 1e-15:
+            continue
+        t = (x0 * dy - y0 * dx) / den                     # along the ray
+        u = (x0 * s - y0 * c) / den                       # along the edge
+        if t > 0 and -1e-12 <= u <= 1 + 1e-12:
+            best = t if best is None else max(best, t)
+    if best is None:
+        raise ValueError("the thread's tooth polygon must go round the axis")
+    return best
+
+
+def _edge_near(pts) -> float:
+    """The polygon's nearest approach to the axis."""
+    out = math.inf
+    for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1]):
+        dx, dy = x1 - x0, y1 - y0
+        L2 = dx * dx + dy * dy
+        f = 0.0 if L2 == 0 else min(1.0, max(0.0, -(x0 * dx + y0 * dy) / L2))
+        out = min(out, math.hypot(x0 + f * dx, y0 + f * dy))
+    return out
 
 
 def _helix(r_major: float, pitch: float, depth: float, z0: float, z1: float, segments: int, starts: int = 1,
@@ -171,7 +210,8 @@ class Thread:
 
     def __init__(self, d: float, pitch: float | None, length: float, fit: str | float = "thread", angle=None,
                  lead: float | None = None, segments: int = 96, starts: int = 1, lead_per_turn: float | None = None,
-                 profile: str = "trapezoid", depth: float | None = None, phase: float = 0.0, hand: str = "right"):
+                 profile: str = "trapezoid", depth: float | None = None, phase: float = 0.0, hand: str = "right",
+                 tooth=None):
         if not isinstance(starts, int) or starts < 1:
             raise ValueError("starts must be a whole number >= 1")
         if pitch is None:
@@ -193,7 +233,12 @@ class Thread:
         self.fit = fit
         if depth is not None and depth <= 0:
             raise ValueError("depth must be > 0")
-        if profile == "trapezoid":
+        if (tooth is not None) != (profile == "polygon"):
+            raise ValueError("profile='polygon' takes its section as tooth=[(x, y), ...], and only it does")
+        if profile == "polygon":
+            self._section = self._check_section(tooth, depth)
+            self.depth = (self.d / 2 - _edge_near(self._section)) if depth is None else float(depth)
+        elif profile == "trapezoid":
             self.depth = thread_depth(pitch, self.angle) if depth is None else float(depth)
             if depth is not None and 2 * depth * math.tan(math.radians(self.angle / 2)) >= pitch - 1e-9:
                 raise ValueError(f"a {depth} mm deep thread with {self.angle:g} degree flanks needs a pitch over "
@@ -210,6 +255,42 @@ class Thread:
             raise ValueError(f"lead must be between 0 and the thread's depth ({self.depth:.2f} mm)")
         if self.segments < 12:
             raise ValueError("segments must be at least 12")
+
+    def _check_section(self, tooth, depth):
+        pts = [(float(x), float(y)) for x, y in tooth]
+        if len(pts) < 3:
+            raise ValueError("a tooth polygon needs at least 3 points")
+        if sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1])) < 0:
+            pts = pts[::-1]
+        r_out = max(math.hypot(x, y) for x, y in pts)
+        if abs(2 * r_out - self.d) > 1e-6 * max(1.0, self.d):
+            raise ValueError(f"the tooth polygon reaches {r_out:.4f} from the axis: d must be {2 * r_out:.4f}")
+        r_in = _edge_near(pts)
+        if r_in <= 0:
+            raise ValueError("the tooth polygon must go round the axis")
+        if depth is not None and abs(float(depth) - (r_out - r_in)) > 1e-6:
+            raise ValueError(f"a polygon's depth is its outer radius less its inner: {r_out - r_in:.4f}; leave depth out")
+        period = 2 * math.pi / self.starts
+        for x, y in pts:
+            a = math.atan2(y, x)
+            if abs(_ray(pts, a + period) - math.hypot(x, y)) > 1e-6 * max(1.0, self.d):
+                raise ValueError(f"a {self.starts}-start thread's tooth polygon must repeat every "
+                                 f"{360 / self.starts:g} degrees round the axis")
+        return pts
+
+    def _polygon_tooth(self, r_major: float):
+        """One pitch of the polygon section as (z, r): at height z of the twisted section, the
+        section's radius at -360 z / lead degrees (+ for a left hand, which _helix mirrors),
+        grown by r_major - d / 2."""
+        P, lead, grow = self.pitch, self.lead_per_turn, r_major - self.d / 2
+        sign = -1.0 if self.hand == "right" else 1.0
+        zs = {P * j / POLYGON_POINTS for j in range(POLYGON_POINTS)}
+        for x, y in self._section:                                # the corners, at their own z
+            z = (sign * math.degrees(math.atan2(y, x)) * lead / 360.0) % P
+            zs.add(0.0 if z > P - 1e-9 else z)
+        zs = sorted(zs)
+        zs = [z for k, z in enumerate(zs) if k == 0 or z - zs[k - 1] > 1e-9]
+        return [(z, _ray(self._section, sign * 2 * math.pi * z / lead) + grow) for z in zs]
 
     @property
     def clearance(self) -> float:
@@ -238,7 +319,9 @@ class Thread:
     def _band(self, r_major: float, z0: float, z1: float):
         if self._default():
             return _helix(r_major, self.pitch, self.depth, z0, z1, self.segments)
-        if self.profile == "trapezoid":
+        if self.profile == "polygon":
+            tooth = self._polygon_tooth(r_major)
+        elif self.profile == "trapezoid":
             P, h = self.pitch, self.depth
             f = h * math.tan(math.radians(self.angle / 2))
             c = (P - 2 * f) * CREST / (CREST + ROOT)

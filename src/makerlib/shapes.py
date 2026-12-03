@@ -573,35 +573,62 @@ def _grow(shape2d, kind, amount):
     return offset(delta=amount)(shape2d) if kind == "chamfer" else offset(r=amount)(shape2d)
 
 
-def _edge_stack(shape2d, face_z, direction, edge, steps, convex):
+_MERGE = 0.05      # stepped layers whose insets differ by less than this (mm) are one layer
+
+
+def _edge_stack(shape2d, face_z, direction, edge, steps, convex, room=True):
     """The solid of one profiled edge band: from the face at face_z, `direction` (+1 up, -1 down)
-    into the part, dz deep; the outline is moved in by the profile's inset (out when negative)."""
+    into the part, dz deep; the outline is moved in by the profile's inset (out when negative).
+    room: there is solid (the straight body) beyond the band's inner end, so convex=True can put
+    its inner slice there and keep the slopes exact."""
     kind, dx, dz = edge
     n = steps if steps else (1 if convex and kind == "chamfer" else
                              max(2, min(24, math.ceil(dz / (0.25 if convex else 0.2)))))
-    levels = _edge_levels(kind, dx, dz, n)
     pieces = []
-    for (t0, i0), (t1, i1) in zip(levels, levels[1:]):
+    if convex:
+        levels = _edge_levels(kind, dx, dz, n)
+        last = len(levels) - 2
+        for k, ((t0, i0), (t1, i1)) in enumerate(zip(levels, levels[1:])):
+            if abs(t1 - t0) < 1e-9:
+                continue
+            # A hull between two thin slices: the slice at the face end inside the step, the one
+            # at the inner end just beyond it (in the next step or the body, which contain it),
+            # so the slope runs from corner to corner and a 45 degree chamfer is 45 degrees.
+            e = min(1e-3, (t1 - t0) / 4)
+            out = room or k < last
+            zf = face_z + direction * t0                      # the step's face end
+            zi = face_z + direction * t1                      # its inner end
+            fa = min(zf, zf + direction * e)
+            ia = min(zi, zi + direction * e) if out else min(zi, zi - direction * e)
+            pieces.append(hull()(translate([0, 0, fa])(linear_extrude(e)(_grow(shape2d, kind, -i0))),
+                                 translate([0, 0, ia])(linear_extrude(e)(_grow(shape2d, kind, -i1)))))
+        return pieces, 0.0
+    # stepped: layers of equal height, each the outline at the profile's inset halfway through
+    # it, a mitred (delta) offset (a round offset doubles the vertices of a curve drawn as a
+    # polygon). A rounding's layers whose insets differ by less than _MERGE are one layer, and its
+    # layers that close to the body's own outline are left to the body (returned as `extra`).
+    layers, merge = [], kind == "round" and not steps
+    for k in range(n):
+        t0, t1 = dz * k / n, dz * (k + 1) / n
+        f = 1 - (t0 + t1) / 2 / dz                         # 1 at the face, 0 at the inner end
+        mid = (dx * (1 - k / n) + dx * (1 - (k + 1) / n)) / 2 if kind == "chamfer" else \
+            dx * (1 - math.sqrt(max(0.0, 1 - f * f)))
+        if merge and layers and abs(mid - layers[-1][2]) < _MERGE:
+            layers[-1][1] = t1
+        else:
+            layers.append([t0, t1, mid])
+    extra = 0.0
+    while merge and layers and abs(layers[-1][2]) < _MERGE:
+        extra += layers[-1][1] - layers[-1][0]
+        layers.pop()
+    for t0, t1, mid in layers:
         za, zb = sorted((face_z + direction * t0, face_z + direction * t1))
-        if zb - za < 1e-9:
-            continue
-        if convex:          # exact frustum between two slices of a convex outline
-            lo, hi = (i0, i1) if direction > 0 else (i1, i0)        # the insets at za and zb
-            e = min(1e-3, (zb - za) / 4)
-            pieces.append(hull()(translate([0, 0, za])(linear_extrude(e)(_grow(shape2d, kind, -lo))),
-                                 translate([0, 0, zb - e])(linear_extrude(e)(_grow(shape2d, kind, -hi)))))
-        else:               # a step at the inset halfway through the layer
-            if kind == "chamfer":
-                mid = (i0 + i1) / 2
-            else:
-                tm = (t0 + t1) / 2
-                f = 1 - tm / dz
-                mid = dx * (1 - math.sqrt(max(0.0, 1 - f * f)))
-            pieces.append(translate([0, 0, za])(linear_extrude(zb - za)(_grow(shape2d, kind, -mid))))
-    return pieces
+        pieces.append(translate([0, 0, za])(linear_extrude(zb - za)(_grow(shape2d, "chamfer", -mid))))
+    return pieces, extra
 
 
-def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None = None, convex: bool = False):
+def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None = None, convex: bool = False,
+                     square=None):
     """Extrude ANY 2D outline (concave, with holes and open slots) from z = 0 to h with its top
     and/or bottom edges given a profile all round, inner edges (holes, slots) included:
 
@@ -615,14 +642,22 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
     which also adds the overshoot).
 
     It is built from stacked offset() slices, not a hull, so concave outlines keep their shape:
-    each profile is `steps` layers (default: about 0.2 mm each, like print layers), each the
-    outline offset by the profile's inset halfway through it. convex=True (only for convex
-    outlines: circles, rounded rectangles, octagons) makes each step a hull between two slices, so
-    a chamfer is exact in one step and a rounding is a smooth polyline. An inset larger than half
-    a bar's width removes that bar near the face. Frame: the outline's own xy, z = 0 to h.
+    each profile is `steps` layers of equal height (default: about 0.2 mm each, like print
+    layers; a rounding's layers less than 0.05 mm apart merged, and those within 0.05 of the
+    outline left to the straight part), each the outline offset (mitred) by the profile's inset
+    halfway through it. convex=True (only for convex outlines: circles, rounded rectangles, octagons)
+    makes each step a hull between two slices, so a chamfer is exact (45 degrees is 45) in one
+    step and a rounding is a smooth polyline. An inset larger than half a bar's width removes that
+    bar near the face. Frame: the outline's own xy, z = 0 to h.
+
+      square   a 2D region: the outline's edges inside it stay square (top and bottom), as where
+               a part stands on a flange or meets another: the outline is carried out past them
+               inside the region, profiled, and cut back. With convex=True the outline so
+               carried out must stay convex.
 
         plate = profiled_extrude(molle_outline, 3, top=0.6, bottom=0.6)      # every edge 0.6 x 45
         cover = profiled_extrude(circle(d=40), 2, top=("round", 1), convex=True)
+        clip = profiled_extrude(section, 25, top=0.6, bottom=0.6, square=square([3, 99]).translate([-2, -1]))
     """
     t, b = _edge(top), _edge(bottom)
     dzt = t[2] if t else 0.0
@@ -631,13 +666,16 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
         raise ValueError(f"the edge profiles ({dzb:g} at the bottom, {dzt:g} at the top) must fit the height {h:g}")
     if steps is not None and steps < 1:
         raise ValueError("steps must be >= 1")
-    pieces = []
-    if b:
-        pieces += _edge_stack(shape2d, 0.0, 1, b, steps, convex)
-    if h - dzt - dzb > 1e-9:
-        pieces.append(translate([0, 0, dzb])(linear_extrude(h - dzt - dzb)(shape2d)))
-    if t:
-        pieces += _edge_stack(shape2d, float(h), -1, t, steps, convex)
+    if square is not None:
+        m = max([abs(e[1]) for e in (t, b) if e] + [0.0]) + OVERSHOOT
+        body = profiled_extrude(shape2d + offset(delta=m)(shape2d) * square, h, top, bottom, steps, convex)
+        cut = offset(delta=m + OVERSHOOT)(shape2d) * square - shape2d          # what was carried out, cut back
+        return body - translate([0, 0, -OVERSHOOT])(linear_extrude(h + 2 * OVERSHOOT)(cut))
+    room = h - dzt - dzb > 2e-3
+    lo, lo_x = _edge_stack(shape2d, 0.0, 1, b, steps, convex, room) if b else ([], 0.0)
+    hi, hi_x = _edge_stack(shape2d, float(h), -1, t, steps, convex, room) if t else ([], 0.0)
+    hb = h - dzt - dzb + lo_x + hi_x                         # the straight body, with the layers left to it
+    pieces = lo + ([translate([0, 0, dzb - lo_x])(linear_extrude(hb)(shape2d))] if hb > 1e-9 else []) + hi
     return pieces[0] if len(pieces) == 1 else union()(*pieces)
 
 
