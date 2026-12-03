@@ -56,7 +56,8 @@ class ClipLatch:
     The clip's jaws spread by (pin_d - mouth) / 2 each as it goes over the pin: that bending
     strain, worked out as a straight cantilever a quarter of the clip's ring long (1.5 * t * spread
     / (pi * r_mean / 2)^2), is checked against the limit for `material`, `use` and `layers`
-    (default PLA, "repeated": 2 %; max_strain sets it outright).
+    (default PLA, "repeated": 2 %; max_strain sets it outright). With hook="open" there is one
+    jaw and it takes all of the hook's opening: see strain().
 
     On the box, each pin goes through a pair of lugs either side of the latch (gap each side):
     lugs(u, v) and pin_holes(u, v) in a half's station frame (see the module), the pin at u out
@@ -121,10 +122,30 @@ class ClipLatch:
     def clip_hole(self) -> float:
         return self.pin_d + clearance(self.clip_fit)
 
+    def jaw_spread(self) -> float:
+        """How far a jaw is pushed out as the clip goes over the pin (mm).
+
+        hook="closed": the pin, pin_d across, opens the mouth (mouth wide) by pin_d - mouth; the
+        C centres itself on the pin, so its two jaws share that, (pin_d - mouth) / 2 each.
+        hook="open": the one jaw takes the hook's whole opening. The ring on the other pin holds
+        the pin's centre on the pitch line (the latch swings round that pin, and the clip's pin
+        arrives along the line through the hole's centre), and the jaw's face is mouth / 2 from
+        it, so the jaw is pushed out pin_d / 2 - mouth / 2: the same (pin_d - mouth) / 2 as
+        each jaw of a closed clip with that mouth. (mouth means the jaw's distance either side
+        of the pin's centre in both: an open hook's opening to the pin's centre is mouth / 2.)
+        So one jaw doing all the work doesn't double the strain; it is the open hook with the
+        mouth of the closed clip, a jaw mouth / 2 below the pin's centre."""
+        return (self.pin_d - self.mouth) / 2
+
     def strain(self) -> float:
+        """The jaw's peak strain going over the pin: a straight cantilever a quarter of the
+        clip's ring long (pi r_mean / 2, its root where the ring meets the arm or the tail),
+        t = (ring_d - clip_hole) / 2 thick, pushed jaw_spread() at its tip: 1.5 t spread /
+        (pi r_mean / 2)^2. The same for one jaw (hook="open") as for each of two (see
+        jaw_spread)."""
         t = (self.ring_d - self.clip_hole) / 2
         r_mean = (self.ring_d + self.clip_hole) / 4
-        return _bend_strain(t, (self.pin_d - self.mouth) / 2, math.pi * r_mean / 2)
+        return _bend_strain(t, self.jaw_spread(), math.pi * r_mean / 2)
 
     def _arm(self):
         t, p, a, b = self.arm_t, self.pitch, self.arm_at, self.bow

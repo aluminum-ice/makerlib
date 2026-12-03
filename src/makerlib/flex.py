@@ -17,6 +17,12 @@ calibrate the limit (examples/strain_coupon), which takes the rest in.
   fixed_beam          12 t d / L^2: a strip held at both ends, pushed d at its middle (6 t d / L^2
                       with pinned ends)
   c_ring              a split ring (C clip) opened by `opening` at its mouth
+  ring_ovalize        1.07 t dd / r^2: a closed ring pushed out of round (a bumper ring);
+                      ring_stretch: whether it must stretch instead
+  clamped_plate       4 / (1 - nu^2) t w / r^2: a round skin or lid, its edge held, bulged w
+                      at its middle (a lid on a tag)
+  torsion             a rod or a blade twisted (a spindle); torsion_torque: the torque at a
+                      shear stress
   film_bend           t / (2 R): a film or strip bent to a radius R (tambour films)
   deflection_for      a cantilever's deflection for a given strain (to design to a strain)
 
@@ -35,7 +41,8 @@ import math
 from .fit import LAYERS, USES, material_name, strain_limit
 
 __all__ = ["cantilever", "tapered_cantilever", "taper_factor", "cantilever_sections", "gusset_cantilever",
-           "fixed_beam", "c_ring", "film_bend", "deflection_for", "check", "check_block", "block_limit",
+           "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
+           "film_bend", "deflection_for", "check", "check_block", "block_limit",
            "report", "record", "recording", "strain_limit", "USES", "LAYERS"]
 
 
@@ -216,6 +223,155 @@ def c_ring(t: float, opening: float, r: float, mouth_deg: float = 0.0, root_deg:
         return c0 * c0 * a - 2 * c0 * math.sin(a) + a / 2 + math.sin(2 * a) / 4
     q = prim(a1) - prim(a0)
     return (c0 - math.cos(a1)) * t * opening / (4 * q * r * r)
+
+
+# ---------------------------------------------------------------- closed rings
+def ring_ovalize(t: float, r: float, dd: float) -> float:
+    """Peak strain of a CLOSED ring (not split: a bumper or a band that snaps round something)
+    squeezed or pulled out of round by two opposite forces, so that the diameter between them
+    changes by dd (mm), t thick radially, r its mean radius (to the middle of the wall):
+
+        eps = 1.07 * t * dd / r^2        (exactly t dd / (2 r^2 (pi/4 - 2/pi) pi))
+
+    Thin-ring theory (Roark, "Formulas for Stress and Strain", 7th ed., table 9.2: a ring under
+    two equal and opposite forces F along a diameter; Timoshenko, Strength of Materials I, the
+    thin ring): that diameter changes by F r^3 / (E I) (pi/4 - 2/pi), the moment under the
+    forces is F r / pi, the peak; the diameter across them changes the other way by 0.137 F r^3 /
+    (E I). It holds for t well under r and dd small next to r, and the ring bending, not
+    stretching: check ring_stretch() first (a ring too short round an object must stretch, which
+    strains far more). The AirTag ring (t 1.1, r 16.8): to pass the tag's 31.9 its 30.7 back lip
+    is pulled 1.2 out of round, 0.5 %:
+
+        ring_ovalize(t=1.1, r=16.8, dd=1.2)        # 0.0050
+    """
+    _positive(t=t, r=r)
+    k = 1 / (2 * math.pi * (math.pi / 4 - 2 / math.pi))    # 1.0697
+    return k * t * abs(dd) / r ** 2
+
+
+def ring_stretch(perimeter: float, d: float) -> float:
+    """The hoop strain a closed ring whose inside is `perimeter` mm round needs to pass over a
+    round object of diameter d: 0 when pi d <= perimeter (it passes by going out of round:
+    ring_ovalize), else pi d / perimeter - 1, which the ring takes by stretching (all of its
+    section, not just one face: far harder than bending). The AirTag ring's inside is 102.65 round
+    at its back lip against the tag's 100.2: 0, it ovalises; a round 30.7 lip would need 3.9 %."""
+    _positive(perimeter=perimeter, d=d)
+    return max(0.0, math.pi * d / perimeter - 1)
+
+
+# ---------------------------------------------------------------- plates
+def clamped_plate(t: float, deflection: float, r: float, load: str = "uniform", contact_r: float | None = None,
+                  nu: float = 0.35) -> float:
+    """Peak strain of a round plate or skin, t thick, radius r (to where it is held), its edge
+    clamped (part of a thicker body), its middle pushed out `deflection` mm: a lid or a skin over
+    a recess that the thing in the recess bulges (an AirTag's dome pressing a 2 mm skin).
+
+      load="uniform"  pressed evenly over the whole plate (a domed part bearing on it all over):
+                      eps = 4 / (1 - nu^2) * t * deflection / r^2, the peak at the edge
+      load="centre"   pressed over a small circle of radius contact_r at the middle (a boss, a
+                      point): the larger of the edge's 2 / (1 - nu^2) * t * deflection / r^2 and
+                      the middle's, which grows as contact_r shrinks (Roark's equivalent radius
+                      for a contact under 1.7 t)
+
+    Small-deflection plate theory (Roark, "Formulas for Stress and Strain", 7th ed., table 11.2:
+    solid round plates with a fixed edge): for a uniform load q, w = q r^4 / (64 D), the radial
+    stress at the edge 3 q r^2 / (4 t^2); for a load W at the middle, w = W r^2 / (16 pi D) and
+    3 W / (2 pi t^2) at the edge, (3 W / (2 pi t^2)) (1 + nu) ln(r / r') at the middle, with
+    D = E t^3 / (12 (1 - nu^2)). The strain is the peak stress over E (what a limit measured by
+    bending a tab compares to; a plate's stress is biaxial). nu is Poisson's ratio (0.35: PLA,
+    PETG; 0.4 nylon). The deflection must be small next to t (under about half of it): past that
+    the plate stretches as well as bending (membrane action) and is stiffer than this says.
+
+        clamped_plate(t=2.0, deflection=1.0, r=14.5)      # 0.043: a 2 mm skin over a 29 recess, bulged 1 mm
+    """
+    _positive(t=t, r=r)
+    if not 0 <= nu < 0.5:
+        raise ValueError("nu (Poisson's ratio) must be 0 to 0.5 (0.35 for PLA)")
+    w = abs(deflection)
+    if load == "uniform":
+        return 4 / (1 - nu * nu) * t * w / r ** 2
+    if load != "centre":
+        raise ValueError('load must be "uniform" (pressed all over) or "centre" (over contact_r at the middle)')
+    if contact_r is None or not 0 < contact_r < r:
+        raise ValueError("a centre load needs contact_r, the radius it presses over: more than 0, less than r")
+    edge = 2 / (1 - nu * nu) * t * w / r ** 2
+    rc = math.sqrt(1.6 * contact_r ** 2 + t * t) - 0.675 * t if contact_r < 1.7 * t else contact_r
+    middle = edge * (1 + nu) * math.log(r / rc)
+    return max(edge, middle)
+
+
+# ---------------------------------------------------------------- torsion
+def _rect_torsion(b: float, t: float) -> tuple[float, float]:
+    """A solid rectangle b x t (b >= t) in torsion: (k1, k2) with J = k1 b t^3 (the torsion
+    constant) and the peak shear stress tau = G theta' t k2 (at the middle of the long sides),
+    from the exact series (Timoshenko and Goodier, Theory of Elasticity: the rectangular bar)."""
+    k1 = sum(math.tanh(n * math.pi * b / (2 * t)) / n ** 5 for n in range(1, 40, 2))
+    k1 = (1 - 192 / math.pi ** 5 * t / b * k1) / 3
+    k2 = 1 - 8 / math.pi ** 2 * sum(1 / (n * n * math.cosh(min(700.0, n * math.pi * b / (2 * t))))
+                                    for n in range(1, 40, 2))
+    return k1, k2
+
+
+def _torsion_section(d, d_in, b, t):
+    if (d is None) == (b is None and t is None):
+        raise ValueError("torsion takes a round section (d, and d_in for a tube) or a rectangle (b and t)")
+    if d is not None:
+        _positive(d=d)
+        if not 0 <= d_in < d:
+            raise ValueError("a tube's bore d_in must be 0 to less than d")
+        return "round", None
+    if b is None or t is None:
+        raise ValueError("a rectangle needs both b (its width) and t (its thickness)")
+    _positive(b=b, t=t)
+    b, t = max(b, t), min(b, t)
+    return "rect", _rect_torsion(b, t) + (b, t)
+
+
+def torsion(twist: float, length: float, d: float | None = None, d_in: float = 0.0, b: float | None = None,
+            t: float | None = None, nu: float = 0.35) -> float:
+    """Peak strain of a rod or a blade twisted `twist` degrees over `length` mm (one end turned
+    against the other), as an equivalent bending strain to compare with a strain limit:
+
+      round   d (a tube: d_in, its bore): the shear strain at the outside is gamma = (d/2) theta / L
+      rect    b x t (a blade; b and t either way round): gamma = k t theta / L, k from 0.675 (a
+              square) to 1 (a thin blade), the peak at the middle of the long sides
+
+    (theta in radians). St Venant torsion, the section free to warp (Timoshenko and Goodier,
+    Theory of Elasticity: the round and the rectangular bar; Roark, 7th ed., table 10.7). The shear
+    stress tau = G gamma, G = E / (2 (1 + nu)), is turned into the equivalent strain
+    sqrt(3) tau / E (von Mises) = sqrt(3) gamma / (2 (1 + nu)). A twisted part standing upright
+    shears its layers' bond directly, so check it with layers="across": printed PLA's layer shear
+    strength (about 15-25 MPa) is close to sqrt(3) x that limit's stress. A blade split in two
+    (two D-blades round a slot) twists each half the same: use each half's b x t. A D-shaped
+    blade is taken as its bounding rectangle (it strains no less than that). Stress
+    concentrations at a sharp change of section are left out: round the roots.
+
+        torsion(twist=5, length=100, b=8.66, t=2.5)        # a toilet roll spindle's blade, 5 degrees over 100 mm
+    """
+    _positive(length=length)
+    kind, rect = _torsion_section(d, d_in, b, t)
+    theta = math.radians(abs(twist)) / length
+    gamma = d / 2 * theta if kind == "round" else rect[1] * rect[3] * theta
+    return math.sqrt(3) * gamma / (2 * (1 + nu))
+
+
+def torsion_torque(stress: float, d: float | None = None, d_in: float = 0.0, b: float | None = None,
+                   t: float | None = None) -> float:
+    """The torque (N mm) that brings a section's peak shear stress to `stress` (MPa): its torsion
+    section modulus times the stress. Round: pi (d^4 - d_in^4) / (16 d); rectangle b x t:
+    k1 b t^3 / (k2 t) (Roark's alpha b t^2, alpha 0.208 for a square, 1/3 for a thin blade). What
+    a knob or a key can put through a section before its layers shear (stress: their shear
+    strength). The toilet roll keeper's two 8.66 x 2.5 blades at 15-25 MPa take about 0.45-0.75 N m:
+
+        2 * torsion_torque(20, b=8.66, t=2.5) / 1000      # N m
+    """
+    kind, rect = _torsion_section(d, d_in, b, t)
+    if stress < 0:
+        raise ValueError("stress must be >= 0 (MPa)")
+    if kind == "round":
+        return stress * math.pi * (d ** 4 - d_in ** 4) / (16 * d)
+    k1, k2, bb, tt = rect
+    return stress * k1 * bb * tt ** 3 / (k2 * tt)
 
 
 # ---------------------------------------------------------------- films
