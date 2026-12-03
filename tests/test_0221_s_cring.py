@@ -2,7 +2,6 @@
 ClipLatch and round_clip. Checked against the thin-ring formula it replaces (its thin limit) and a
 small plane-stress finite-element model of the ring (numpy only, QM6 quadrilaterals)."""
 import math
-import warnings
 
 import numpy as np
 import pytest
@@ -150,15 +149,11 @@ def test_clip_latch_uses_c_ring():
     assert d.interface()["strain"] == 0.0167 and d.interface()["what"] == "the clip's jaws going over the pin"
 
 
-def test_clip_latch_newly_over_is_reported_not_refused():
-    """0.22.0 passed it (1.37 % under 1.5 %), c_ring puts it over: a StrainWarning and a record, not a refusal."""
-    with pytest.warns(flex.StrainWarning, match=r"1\.7 % \(over 1\.5 %.*read 1\.4 %"):
-        la = ClipLatch(max_strain=0.015)
-    assert "warning" in la.interface() and la.interface()["strain"] > la.interface()["strain_limit"]
-    with flex.recording() as log, warnings.catch_warnings():
-        warnings.simplefilter("ignore")
+def test_clip_latch_newly_over_is_refused():
+    """0.22.0 passed it (1.37 % under 1.5 %), c_ring puts it over: 0.22.1 only reported it, 0.23 refuses it."""
+    with flex.recording() as log, pytest.raises(ValueError, match=r"1\.7 % \(over 1\.5 %"):
         ClipLatch(max_strain=0.015)
-    assert log[0]["warning"].startswith("the clip's jaws going over the pin would bend 1.7 %")
+    assert log[0]["what"] == "the clip's jaws going over the pin" and "warning" not in log[0]
     # over before as well: still refused
     with pytest.raises(ValueError, match=r"4\.1 %"):
         ClipLatch(**{**RUGGED, "max_strain": None})

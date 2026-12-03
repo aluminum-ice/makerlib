@@ -65,8 +65,8 @@ def test_u_clip(old, kw):
     dict(d=6, lip=(3, 40)),
 ])
 def test_round_clip(old, kw):
-    same(ml.round_clip(**kw), old.round_clip(**kw))
-    same(ml.round_clip(**kw, outside=None, web_r=0, neck_r=0, jaw_r=0), old.round_clip(**kw))
+    same(ml.round_clip(**kw, max_strain=1), old.round_clip(**kw))             # 0.23 refuses some: geometry only
+    same(ml.round_clip(**kw, outside=None, web_r=0, neck_r=0, jaw_r=0, max_strain=1), old.round_clip(**kw))
 
 
 def test_inset_slot(old):

@@ -69,7 +69,7 @@ def test_the_floor_is_3_and_the_side_2(render):
 
 def test_web_fillet_matches_a_closing(render):
     """The analytic web fillet against OpenSCAD's offset closing of the same corner."""
-    kw = dict(d=10, wall=2, fit=0, opening_angle=60, plate=dict(w=30, t=2, face=6))
+    kw = dict(d=10, wall=2, fit=0, opening_angle=60, plate=dict(w=30, t=2, face=6), max_strain=1)   # geometry only
     plain = round_clip_2d(**kw)
     R = 4
     closing = offset(r=-R)(offset(r=R)(plain)) * translate([-6, -20])(square([6, 40]))

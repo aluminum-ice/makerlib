@@ -1,14 +1,13 @@
 """
-Latches and hinges for clamshell cases: a box and its lid on a pinned hinge, held shut by clip
-latches that hang from pins. Each is an object holding the shared numbers, with methods for the
-latch or knuckles and for the lugs and holes on the box, so the pieces can't drift apart.
+Latches for clamshell cases: a box and its lid on a pinned hinge, held shut by clip latches that
+hang from pins. Each is an object holding the shared numbers, with methods for the latch and for
+the lugs and holes on the box, so the pieces can't drift apart.
 
   ClipLatch     an over-centre clip latch: a ring round a pin on one half, a spring arm, a C clip
                 (or an open hook) that snaps over a pin on the other half, and a lever tail; its
                 lugs, pin holes and pins on the box   (rugged_box, the Flipper Zero case)
-  KnuckleHinge  alternating knuckles on two halves round a pin or a screw: the screw grips the
-                end knuckles and turns freely in the middle ones, the stack sized to the screw's
-                length   (rugged_box, the Flipper Zero case's M3x30 hinge)
+  KnuckleHinge  alternating knuckles on two halves round a pin or a screw (makerlib.hinges since
+                0.23, imported here as before)   (rugged_box, the Flipper Zero case's M3x30 hinge)
 
 Both work in a station frame, one hinge or latch station on a half's wall: x along the pins
 (centred on the station), y = u out from the wall's outer face (the wall at y < 0), z = v along
@@ -23,18 +22,17 @@ closed, the other half is turned over onto it.
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from solid2 import circle, cylinder, hull, linear_extrude, polygon, rotate, square, translate, union
+from solid2 import circle, hull, linear_extrude, polygon, square, translate, union
 
 from . import flex
 from .fit import EPS, OVERSHOOT, clearance
-from .hinges import hinge_pin, lug_profile, pin_hole
-from .screws import shank_d
+from .hinges import GRIPS, KnuckleHinge, hinge_pin, lug_profile, pin_hole  # noqa: F401  (GRIPS, KnuckleHinge: as before)
 from .shapes import arc_points, prism, round_corners
 
 
 # ---------------------------------------------------------------- clip latch
 @dataclass
-class ClipLatch:
+class ClipLatch(flex.Flexing):
     """An over-centre clip latch. It hangs by its ring from a pin on one half (the lid) and its C
     clip snaps over a pin on the other (the base), `pitch` mm away when the case is closed; its
     tail is the lever that swings it shut and pulls it open. A spring arm joins the ring and the
@@ -88,10 +86,9 @@ class ClipLatch:
     gap: float = 0.2
     hook: str = "closed"
     round_r: float = 0.4
-    max_strain: float | None = None
-    material: str | None = None
-    use: str = "repeated"
-    layers: str = "along"
+    KIND = "clip-latch"
+    WHAT = "the clip's jaws going over the pin"
+    FIX = "a wider mouth (closer to the pin), a bigger ring"
 
     def __post_init__(self):
         if self.hook not in ("closed", "open"):
@@ -108,8 +105,7 @@ class ClipLatch:
             raise ValueError("ClipLatch needs arm_t, tail_d, width > 0 and bow, gap, round_r >= 0")
         if self.tail[0] <= 0:
             raise ValueError("the tail needs a length")
-        flex.check_block(self, "clip-latch", "the clip's jaws going over the pin", self.strain(),
-                         "a wider mouth (closer to the pin), a bigger ring", was=self._strain_0220())
+        self.check_strain()
 
     @property
     def ring_hole(self) -> float:
@@ -214,8 +210,8 @@ class ClipLatch:
         high for it (the Flipper Zero case's: 2.1 % here, 1.0 % there).
 
         makerlib 0.22.0 took the jaw as a straight cantilever a quarter of the ring long (1.37 %,
-        3.58 % and 4.66 % for those three): _strain_0220(), kept so that a latch it passed and this
-        puts over its limit is reported, not refused (flex.check_block's `was`)."""
+        3.58 % and 4.66 % for those three): _strain_0220(). 0.22.1 only reported a latch that one
+        passed and this puts over its limit; 0.23 refuses it."""
         t = (self.ring_d - self.clip_hole) / 2
         r = (self.ring_d + self.clip_hole) / 4
         arcs = self.bend_arcs()
@@ -225,8 +221,8 @@ class ClipLatch:
         return flex.c_ring(t, opening, r, self.mouth_deg(), arcs=arcs, load_r=self.clip_hole / 2)
 
     def _strain_0220(self) -> float:
-        """makerlib 0.22.0's strain: a straight cantilever a quarter of the ring long, pushed
-        jaw_spread(): 1.5 t spread / (pi r_mean / 2)^2."""
+        """makerlib 0.22.0's strain, for comparison (nothing checks it): a straight cantilever a
+        quarter of the ring long, pushed jaw_spread(): 1.5 t spread / (pi r_mean / 2)^2."""
         t = (self.ring_d - self.clip_hole) / 2
         r_mean = (self.ring_d + self.clip_hole) / 4
         return flex.cantilever(t, self.jaw_spread(), math.pi * r_mean / 2)
@@ -262,6 +258,10 @@ class ClipLatch:
         """The latch to print: the profile on the bed, extruded `width` up z."""
         return linear_extrude(self.width)(self.profile())
 
+    def solid(self):
+        """The latch (latch()): solid() as every flexing block that makes a solid."""
+        return self.latch()
+
     def station(self):
         """The latch closed, in the station frame of the half with the clip's pin: the profile in
         (y, z) round the clip's pin at the origin, centred on x = 0. Move it to the pin."""
@@ -296,7 +296,7 @@ class ClipLatch:
         v = -self.pitch / 2 if v is None else v
         n = self.pin_length(lug_w)
         if hole_d is not None:
-            tool = translate([-OVERSHOOT, 0, 0])(rotate([0, 90, 0])(cylinder(d=hole_d, h=n + 2 * OVERSHOOT)))
+            tool = pin_hole(None, n, d_free=hole_d)
         else:
             tool = pin_hole(self.pin_d, n, fit, lug_w, grip_fit)
         return translate([-n / 2, u, v])(tool)
@@ -309,130 +309,4 @@ class ClipLatch:
         return {"id": id, "type": "clip-latch", "pitch_mm": self.pitch, "pin_d_mm": self.pin_d,
                 "ring_hole_mm": round(self.ring_hole, 3), "clip_hole_mm": round(self.clip_hole, 3),
                 "mouth_mm": round(self.mouth, 3), "width_mm": self.width, "gap_mm": self.gap,
-                **flex.report(self, self.strain())}
-
-
-# ---------------------------------------------------------------- knuckle hinge
-GRIPS = ("all", "far")
-
-
-@dataclass
-class KnuckleHinge:
-    """A pinned hinge: `knuckles` knuckles in a row along one pin, alternating between the two
-    halves. Half A has the end knuckles (and every other one), half B those between. The pin is a
-    screw (`pin` a size: "M3") that cuts its thread in A's grip holes and turns in B's free
-    holes, or a printed pin (`pin` a diameter). The stack, from one end knuckle's outer face to
-    the other's, is `length`: the screw's length under its head (an M3x30: 30).
-
-    Knuckle widths: A's are a_w each (default: every knuckle the same), B's share what's left;
-    gap each side between neighbours. Each knuckle is hinges.lug_profile round the pin at `axis`
-    = (u, v), r of material round it: round above the axis, so it turns past the other half's
-    rim, and its underside at 45 degrees so it prints, wall down: an outer face `drop` (default r)
-    below the axis, then the slope; or, with tangent=True, the slope straight from the round,
-    tangent to it (as an outer face of r (sqrt 2 - 1) would make it, without the corner).
-
-    In the station frame (see the module), both halves alike: a() and b() are each half's
-    knuckles, hole_a() and hole_b() their holes (cut them after adding the knuckles and anything
-    else round them). The pattern is symmetric about x = 0, so it is the same when the other half
-    is turned over onto this one, except with grip="far" (a printed pin that slides through and
-    grips only in the last, +x, knuckle): mirror that half's hole in x if it is the half turned over.
-
-    The Flipper Zero case's hinge, an M3x30 through 6.2 / 17.4 / 6.2 knuckles, their undersides
-    tangent to their rounds:
-
-        h = KnuckleHinge(length=30, pin="M3", a_w=6.2, gap=0.1, axis=(5.86, 0), r=3.4, grip_d=2.85, free_d=3.35,
-                         tangent=True)
-        base += h.a().translate([x, -wall_y, rim]); base -= h.hole_a().translate([x, -wall_y, rim])
-    """
-    length: float = 30.0
-    pin: str | float = "M3"
-    knuckles: int = 3
-    a_w: float | None = None
-    gap: float = 0.1
-    axis: tuple = (5.0, 0.0)
-    r: float = 3.4
-    drop: float | None = None
-    grip_d: float | None = None
-    free_d: float | None = None
-    grip: str = "all"
-    tangent: bool = False
-
-    def __post_init__(self):
-        if self.tangent and self.drop is not None:
-            raise ValueError("tangent=True sets the knuckles' underside from their round: leave drop out")
-        if self.grip_d is None:
-            self.grip_d = shank_d(self.pin, "grip") if isinstance(self.pin, str) else self.pin + clearance("snug")
-        if self.free_d is None:
-            self.free_d = shank_d(self.pin, "free") if isinstance(self.pin, str) else self.pin + clearance("free")
-        n = self.knuckles
-        if n < 3 or n % 2 == 0:
-            raise ValueError("a knuckle hinge needs an odd number of knuckles, 3 or more (A's at both ends)")
-        if self.grip not in GRIPS:
-            raise ValueError(f"grip must be one of {GRIPS}")
-        if self.gap < 0 or self.r <= 0:
-            raise ValueError("KnuckleHinge needs gap >= 0 and r > 0")
-        if not 0 < self.grip_d <= self.free_d:
-            raise ValueError("the grip hole must be no bigger than the free hole")
-        if self.free_d > 2 * self.r - 1.6:
-            raise ValueError("the knuckles need 0.8 mm of wall round the free hole: a bigger r")
-        if self.axis[0] < self.r:
-            raise ValueError("the pin's axis must be at least r out from the wall's face, so the knuckles turn clear")
-        if min(w for _, w, _ in self._widths()) < 1.0:
-            raise ValueError("the knuckles come out under 1 mm wide: a longer stack, fewer knuckles or a smaller a_w")
-
-    def _widths(self):
-        n, g, L = self.knuckles, self.gap, self.length
-        na, nb = (n + 1) // 2, (n - 1) // 2
-        a = (L - (n - 1) * g) / n if self.a_w is None else self.a_w
-        b = (L - na * a - (n - 1) * g) / nb
-        out, x = [], -L / 2
-        for i in range(n):
-            w = a if i % 2 == 0 else b
-            out.append((x, w, "a" if i % 2 == 0 else "b"))
-            x += w + g
-        return out
-
-    def spans(self) -> list:
-        """[(x0, x1, half)] of every knuckle, along the pin."""
-        return [(round(x, 4), round(x + w, 4), h) for x, w, h in self._widths()]
-
-    def _profile(self):
-        if self.tangent:
-            return lug_profile(self.axis, self.r, tangent=True)
-        return lug_profile(self.axis, self.r, drop=self.drop)
-
-    def _knuckles(self, half: str):
-        return union()(*[translate([x, 0, 0])(prism(self._profile(), w, "x"))
-                         for x, w, h in self._widths() if h == half])
-
-    def a(self):
-        """Half A's knuckles (the end ones)."""
-        return self._knuckles("a")
-
-    def b(self):
-        """Half B's knuckles (the middle ones)."""
-        return self._knuckles("b")
-
-    def _rod(self, d: float, x0: float, x1: float):
-        u, v = self.axis
-        return translate([x0, u, v])(rotate([0, 90, 0])(cylinder(d=d, h=x1 - x0)))
-
-    def hole_a(self):
-        L = self.length / 2 + OVERSHOOT
-        if self.grip == "all":
-            return self._rod(self.grip_d, -L, L)
-        x0 = self._widths()[-1][0]
-        return self._rod(self.free_d, -L, x0) + self._rod(self.grip_d, x0 - 0.01, L)
-
-    def hole_b(self):
-        L = self.length / 2 + OVERSHOOT
-        return self._rod(self.free_d, -L, L)
-
-    def interface(self, id: str = "knuckle-hinge") -> dict:
-        """The hinge's record: the pin, the stack, the holes, each knuckle's span and the knuckles'
-        profile (r round the axis; tangent, or the outer face drop_mm below the axis)."""
-        return {"id": id, "type": "knuckle-hinge", "pin": self.pin, "length_mm": self.length,
-                "axis_mm": list(self.axis), "grip_d_mm": self.grip_d, "free_d_mm": self.free_d,
-                "knuckles": [[a, b, h] for a, b, h in self.spans()], "gap_mm": self.gap, "grip": self.grip,
-                "r_mm": self.r, "tangent": self.tangent,
-                "drop_mm": None if self.tangent else (self.r if self.drop is None else self.drop)}
+                **self.strain_report()}

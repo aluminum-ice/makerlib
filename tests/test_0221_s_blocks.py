@@ -60,17 +60,16 @@ def test_round_clip_checks_records_and_reports():
     assert len(log) == 2 and log[0] == log[1]
 
 
-def test_round_clip_over_its_limit_is_reported_not_refused():
-    """The check is new in 0.22.1: a clip over its limit still builds, with a StrainWarning and a record."""
-    with pytest.warns(flex.StrainWarning, match=r"would bend 3\.9 % \(over 2\.0 %.*0\.22\.1 adds this check"):
+def test_round_clip_over_its_limit_is_refused():
+    """The check was new in 0.22.1, which only reported a clip over its limit; 0.23 refuses it (the
+    record of the refused check is still made)."""
+    with pytest.raises(ValueError, match=r"would bend 3\.9 % \(over 2\.0 %"):
         ml.round_clip(9.5, 2.0, 40, "free", opening_angle=59.7)            # makerlib_ports' cable clip
     i = ml.clip_interface(9.5, 2.0, "free", opening_angle=59.7)
-    assert i["strain"] == 0.0393 and "warning" in i
-    w = quiet()
-    with flex.recording() as log:
+    assert i["strain"] == 0.0393 and "warning" not in i
+    with flex.recording() as log, pytest.raises(ValueError):
         ml.round_clip(7, wall=2, length=8, fit="free", opening=5, plate=dict(w=8, t=2))    # the Pi 5 rack's
-    w.__exit__(None, None, None)
-    assert log[0]["strain"] == pytest.approx(0.0815, abs=2e-4) and "warning" in log[0]
+    assert log[0]["strain"] == pytest.approx(0.0815, abs=2e-4) and "warning" not in log[0]
     with warnings.catch_warnings():                                       # under its limit: no warning
         warnings.simplefilter("error")
         ml.round_clip(9.5, 2.0, 40, "free", opening_angle=59.7, max_strain=0.05)

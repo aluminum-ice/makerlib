@@ -31,8 +31,10 @@ The limits come from makerlib.fit: strain_limit(material, use, layers), the mate
 fit profile's strain section (calibration). check() refuses a strain over its limit with a
 message that says what to change; the blocks call it through check_block() and report their
 numbers in their interface() with report(), which the build record's `flex` section collects.
-A strain that a correction in makerlib 0.22.1 puts over a limit it passed before is reported, not
-refused (StrainWarning, and a "warning" in the records): 0.23 refuses it.
+A flexing block is a Flexing (a dataclass base with the limit's fields, max_strain, material, use
+and layers, and its check and report); a recipe checks a strain of its own with check_strain().
+Every strain over its limit is refused: makerlib 0.22.1 only reported (StrainWarning) the ones its
+corrected models put over a limit they passed before; 0.23 refuses them too.
 
     eps = cantilever(t=1.5, deflection=1.45, length=13.15)        # 0.0189
     check("the tab", eps, strain_limit("PLA", "repeated"), "make the hook smaller")
@@ -42,12 +44,13 @@ from __future__ import annotations
 import dataclasses
 import math
 import weakref
+from typing import ClassVar
 
 from .fit import LAYERS, USES, material_name, strain_limit
 
 __all__ = ["cantilever", "tapered_cantilever", "taper_factor", "cantilever_sections", "gusset_cantilever",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
-           "film_bend", "deflection_for", "check", "check_block", "block_limit",
+           "film_bend", "deflection_for", "check", "check_block", "check_strain", "block_limit", "Flexing",
            "report", "record", "recording", "StrainWarning", "strain_limit", "USES", "LAYERS"]
 
 
@@ -469,15 +472,14 @@ _records: list = []                                # open recording() lists
 
 
 class StrainWarning(UserWarning):
-    """A strain over its limit that is reported instead of refused: a corrected strain model, or a
-    check a block didn't have, puts a design over a limit it passed before (makerlib 0.22.1). The
-    design still builds, its build record's flex entry carries a "warning"; 0.23 refuses it."""
+    """makerlib 0.22.1 reported, instead of refusing, a strain that a corrected strain model or a
+    new check put over a limit it passed before. 0.23 refuses every strain over its limit, so
+    nothing raises it any more: it is kept so that code that filters it still imports."""
 
 
 class recording:
     """Collects every block check made inside it: with flex.recording() as log: ... gives a list
-    of {block, what, strain, limit, material, use, layers, key} (and warning, when the strain is
-    over its limit but only reported: StrainWarning). key tells blocks apart: the block's type and
+    of {block, what, strain, limit, material, use, layers, key}. key tells blocks apart: the block's type and
     its numbers (its repr), the same for the same block made twice. The recipe runner records each
     part's flexing blocks this way."""
     def __enter__(self):
@@ -526,11 +528,11 @@ def block_limit(block) -> float:
                         getattr(block, "layers", "along"))
 
 
-_notes: dict = {}                                  # id(block) -> (weakref to it, {what, warning})
+_notes: dict = {}                                  # id(block) -> (weakref to it, {what})
 
 
 def _note(block, **kw) -> None:
-    """Keep what a check said about a block (its "what", a warning) for its interface's report(),
+    """Keep what a check said about a block (its "what") for its interface's report(),
     beside the block, not on it (a block copied from its __dict__ mustn't carry it)."""
     i = id(block)
     entry = _notes.get(i)
@@ -584,39 +586,23 @@ def check_block(block, kind: str, what: str, strain: float, fix: str, was: float
     """A block's strain check: its limit (block_limit), recorded for the build record, refused
     with check() when over. kind is the block's interface type ("snap-hook").
 
-    was: the strain the block's check worked out before a correction to its strain model (0.22.0's
-    number; 0.0 for a block that had no check). A strain over the limit that `was` under it is
-    reported, not refused, so a design that built keeps building: a StrainWarning, and a "warning"
-    in the build record's flex entry and in the block's interface (makerlib 0.22.1; 0.23 refuses)."""
-    warning = graced(block, what, strain, fix, was)
-    _note(block, warning=warning)
+    was: accepted and ignored. makerlib 0.22.1 reported (StrainWarning), not refused, a strain
+    over the limit that `was`, its number before a correction, under it; 0.23 refuses it."""
     record(block, kind, what, strain)
-    if warning:
-        import warnings
-        warnings.warn(warning, StrainWarning, stacklevel=3)
-        return
     check(what, strain, block_limit(block), fix, getattr(block, "material", None), getattr(block, "use", "repeated"),
           getattr(block, "layers", "along"), getattr(block, "max_strain", None) is not None)
 
 
-def graced(block, what: str, strain: float, fix: str, was: float | None) -> str | None:
-    """The warning check_block gives instead of refusing a strain over the block's limit that
-    `was` (the number before a correction) under it; None when there is none to give."""
-    limit = block_limit(block)
-    if not (strain > limit and was is not None and was <= limit):
-        return None
-    why = (f"it read {100 * was:.1f} % before makerlib 0.22.1 corrected its strain" if was
-           else "makerlib 0.22.1 adds this check")
-    return (_over(what, strain, limit, fix, getattr(block, "material", None), getattr(block, "use", "repeated"),
-                  getattr(block, "layers", "along"), getattr(block, "max_strain", None) is not None)
-            + f". Reported, not refused: {why}; 0.23 refuses it")
+def graced(block, what: str, strain: float, fix: str, was: float | None) -> None:
+    """makerlib 0.22.1's warning for a strain over its limit that `was` under it. 0.23 refuses
+    those (check_block), so there is none: always None. Kept so that it still imports."""
+    return None
 
 
 def report(block, strain: float | None) -> dict:
     """The strain fields of a block's interface(): its strain, the limit and where the limit
-    comes from (material, use, layers; material "max_strain" when it was given), what bends (the
-    check's "what") and, for a strain over its limit that is only reported (StrainWarning), the
-    warning."""
+    comes from (material, use, layers; material "max_strain" when it was given) and what bends
+    (the check's "what")."""
     explicit = getattr(block, "max_strain", None) is not None
     out = {"strain": None if strain is None else round(strain, 4),
            "strain_limit": round(block_limit(block), 4),
@@ -624,6 +610,77 @@ def report(block, strain: float | None) -> dict:
            "use": getattr(block, "use", "repeated"), "layers": getattr(block, "layers", "along")}
     if _noted(block, "what"):
         out["what"] = _noted(block, "what")
-    if _noted(block, "warning") and strain is not None and strain > out["strain_limit"]:
-        out["warning"] = _noted(block, "warning")
     return out
+
+
+def check_strain(kind: str, what: str, strain: float, fix: str, material: str | None = None, use: str = "repeated",
+                 layers: str = "along", max_strain: float | None = None) -> dict:
+    """The check a flexing block makes, for a strain a recipe works out itself (a part that bends
+    where no block does): against the limit for material, use and layers (makerlib.fit.strain_limit,
+    calibrated by a fit profile) or max_strain outright; recorded for the build record's flex
+    section (kind: its entry's block type) when it is made while a part is built; refused over the
+    limit with check(), the message naming what bends (`what`) and what to change (`fix`).
+    Returns report()'s fields, to put in an interface record.
+
+        rec = flex.check_strain("hole-cap", "the cap's snap ring", flex.cantilever(1.2, 0.4, 6),
+                                "a smaller snap or a longer finger", use="once")
+    """
+    blk = _Strain(max_strain=max_strain, material=material, use=use, layers=layers, kind=kind, what=what)
+    check_block(blk, kind, what, strain, fix)
+    return report(blk, strain)
+
+
+_UNSET = object()
+
+
+@dataclasses.dataclass(kw_only=True)
+class Flexing:
+    """The base of every block that flexes: its strain limit's fields, its check and its report.
+
+      max_strain  the limit outright (a fraction: 0.02 = 2 %), or None (the default): the limit
+                  for material, use and layers (makerlib.fit.strain_limit)
+      material    None (the default material, PLA), "PETG", "nylon", ... (fit.materials())
+      use         "repeated" (flexed again and again) or "once" (assembled and left)
+      layers      "along" (it bends along the printed layers) or "across" (bending them apart)
+
+    They are keyword-only, after the block's own fields. A block sets KIND (its interface type,
+    "snap-hook"), WHAT (what bends, for the message and the record) and FIX (what to change when
+    it bends too far), defines strain(), calls check_strain() at the end of its __post_init__
+    (recorded for the build record, refused over the limit) and puts strain_report() in its
+    interface(). A block whose limit has other defaults declares them again, keyword-only:
+
+        @dataclass
+        class Strap(flex.Flexing):
+            KIND, WHAT, FIX = "strap", "the strap", "a thinner strap"
+            t: float = 1.0
+            _: dataclasses.KW_ONLY
+            use: str = "once"
+    """
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
+    KIND: ClassVar[str] = ""
+    WHAT: ClassVar[str] = ""
+    FIX: ClassVar[str] = ""
+
+    def strain(self) -> float:
+        """The block's peak bending strain (a fraction)."""
+        raise NotImplementedError
+
+    def check_strain(self, strain: float | None = None) -> None:
+        """Record the block's strain (strain(), or the one given) against its limit and refuse it
+        over (check_block with the block's KIND, WHAT and FIX)."""
+        check_block(self, self.KIND, self.WHAT, self.strain() if strain is None else strain, self.FIX)
+
+    def strain_report(self, strain=_UNSET) -> dict:
+        """report()'s fields for the block's interface(): its strain (strain(), or the one given:
+        None for a block that doesn't flex), the limit and where it comes from, what bends."""
+        return report(self, self.strain() if strain is _UNSET else strain)
+
+
+@dataclasses.dataclass(kw_only=True)
+class _Strain(Flexing):
+    """check_strain's block: the limit's fields and what it checked (its record's key)."""
+    kind: str = ""
+    what: str = ""
