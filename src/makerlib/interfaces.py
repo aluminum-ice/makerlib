@@ -26,19 +26,74 @@ def find(record_or_build, id: str) -> dict:
     raise KeyError(f"no interface {id!r}; have {[i.get('id') for i in items]}")
 
 
+# a record's keys that name it or its side, or cite a source: they may differ between two sides that fit
+_SKIP = {"id", "gender", "type", "src", "ring_src"}
+
+
+def _is_num(x) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool)
+
+
+def _points(key: str, v) -> bool:
+    """A list of points (positions), compared as a set, in any order."""
+    return (("points" in key or "positions" in key) and isinstance(v, list)
+            and all(isinstance(q, (list, tuple)) and all(map(_is_num, q)) for q in v))
+
+
+def _pair(pa, pb):
+    """The points of two lists paired nearest first (each used once), in pa's sorted order: sorting
+    both and pairing in order mismatches them once a point moves past another's coordinate."""
+    pa, pb = sorted(map(tuple, pa)), sorted(map(tuple, pb))
+    off = sorted((max((abs(u - v) for u, v in zip(p, q)), default=0.0), i, j)
+                 for i, p in enumerate(pa) for j, q in enumerate(pb))
+    used_a, used_b, pairs = set(), set(), []
+    for d, i, j in off:
+        if i not in used_a and j not in used_b:
+            used_a.add(i)
+            used_b.add(j)
+            pairs.append((i, pa[i], pb[j], d))
+    return [x[1:] for x in sorted(pairs)]
+
+
+def _diff(a, b, key: str, tol: float, problems: list[str]):
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in sorted(set(a) & set(b) - (_SKIP if not key else set())):     # nested: an "id" is a size
+            _diff(a[k], b[k], f"{key}.{k}" if key else k, tol, problems)
+    elif _is_num(a) and _is_num(b):
+        if abs(a - b) > tol:
+            problems.append(f"{key}: {a} vs {b}")
+    elif _points(key, a) and _points(key, b):
+        if len(a) != len(b):
+            problems.append(f"{key}: {len(a)} vs {len(b)} points")
+        for p, q, off in _pair(a, b):
+            if len(p) != len(q) or off > tol:
+                problems.append(f"{key}: point {list(p)} vs {list(q)}: off by {off:.3f} mm")
+    elif isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        if len(a) != len(b):
+            problems.append(f"{key}: {len(a)} vs {len(b)} items")
+        for i, (u, v) in enumerate(zip(a, b)):
+            _diff(u, v, f"{key}[{i}]", tol, problems)
+    elif a != b:                                       # strings, flags, None, or a number against a name
+        problems.append(f"{key}: {a!r} vs {b!r}")
+
+
 def check_mate(a: dict, b: dict, tol: float = 0.05) -> list[str]:
-    """Problems that would stop two parts from fitting; [] means they agree within tol (mm)."""
+    """Problems that would stop two parts from fitting; [] means they agree within tol (mm).
+
+    Records of the same type are compared key by key, for the keys both have: numbers within tol,
+    strings and flags exactly (a thread's hand, an O-ring's name, a fit), nested records (an
+    O-ring's groove_mm, a thread's rod_mm) key by key, and lists of points (a magnet's points_mm)
+    as sets. id, gender, type and sources may differ. Bolt patterns and wall screws compare their
+    holes (a hole_d differing is fine where one side grips); a panel groove takes a thinner panel."""
     problems = []
     if a.get("type") != b.get("type"):
         return [f"different interface types: {a.get('type')} vs {b.get('type')}"]
     t = a["type"]
     if t in ("wall-screws", "bolt-pattern"):
         key = "positions_xz_mm" if t == "wall-screws" else "points_mm"
-        pa, pb = sorted(map(tuple, a[key])), sorted(map(tuple, b[key]))
-        if len(pa) != len(pb):
-            problems.append(f"{len(pa)} vs {len(pb)} holes")
-        for p, q in zip(pa, pb):
-            off = max(abs(u - v) for u, v in zip(p, q))
+        if len(a[key]) != len(b[key]):
+            problems.append(f"{len(a[key])} vs {len(b[key])} holes")
+        for p, q, off in _pair(a[key], b[key]):
             if off > tol:
                 problems.append(f"hole at {list(p)} vs {list(q)}: off by {off:.3f} mm")
         da, db = a.get("hole_d_mm"), b.get("hole_d_mm")
@@ -48,7 +103,5 @@ def check_mate(a: dict, b: dict, tol: float = 0.05) -> list[str]:
         if b.get("panel_t_mm", 0) >= a.get("width_mm", 0):
             problems.append(f"panel {b.get('panel_t_mm')} mm does not fit a {a.get('width_mm')} mm groove")
     else:
-        for k in sorted(set(a) & set(b) - {"id", "gender", "type"}):
-            if isinstance(a[k], (int, float)) and isinstance(b[k], (int, float)) and abs(a[k] - b[k]) > tol:
-                problems.append(f"{k}: {a[k]} vs {b[k]}")
+        _diff(a, b, "", tol, problems)
     return problems

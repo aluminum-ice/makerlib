@@ -99,7 +99,9 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
                  axis: str = "y", straight: bool = False):
     """An open-top bin or drawer whose end view is `profile2d`: the end plates (and any cross
     dividers) keep the whole profile, the side walls stop at side_h so the top is open, and the
-    pocket is the profile moved in by `wall` (by `floor` along the bottom edge).
+    pocket is the profile moved in by `wall` (by `floor` along the bottom edge). Where the pocket
+    ends in a flat at the top it opens straight up, but a side that leans out as it rises keeps
+    its slope to the rim, so that wall is `wall` thick all the way up.
 
     Frame, as it prints: floor on z = 0, open top up. With axis="y" the front plate is at y = 0
     and the tray runs to y = length; the profile's u is x and v is z (prism(..., "y")). With
@@ -153,11 +155,19 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
     if not min(p[1] for p in pocket) < side_h <= v1 + 1e-9:
         raise ValueError(f"side_h ({side_h:.2f}) must be above the floor and at most the profile's height ({v1:.2f})")
 
-    # the pocket, opened up through the top where it ends in a flat (a square profile)
+    # the pocket, opened up through the top where it ends in a flat (a square profile); a side that
+    # leans out as it rises (the outer wall of a bin cut from a hexagon below its widest) carries
+    # its slope on up through the top, so the wall stays `wall` thick to its rim
     top = [p[0] for p in pocket if p[1] >= pv1 - 1e-9]
     cut2d = polygon(pocket)
     if max(top) - min(top) > 1e-6:
-        cut2d = union()(cut2d, translate([min(top), pv1 - EPS])(square([max(top) - min(top), v1 - pv1 + EPS + OVERSHOOT])))
+        lean = [_top_lean(pocket, pv1, min(top), -1), _top_lean(pocket, pv1, max(top), 1)]
+        if not any(lean):
+            cut2d = union()(cut2d, translate([min(top), pv1 - EPS])(square([max(top) - min(top), v1 - pv1 + EPS + OVERSHOOT])))
+        else:
+            vt = v1 + OVERSHOOT
+            (ul0, ul1), (ur0, ur1) = [(u - k * EPS, u + k * (vt - pv1)) for u, k in zip((min(top), max(top)), lean)]
+            cut2d = union()(cut2d, polygon([(ul0, pv1 - EPS), (ur0, pv1 - EPS), (ur1, vt), (ul1, vt)]))
     if straight and side_h > v_w + 1e-9:
         cut2d = union()(cut2d, translate([pu0, v_w - EPS])(square([pu1 - pu0, v1 - v_w + EPS + OVERSHOOT])))
     full = polygon(pts)
@@ -180,6 +190,18 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
     parts += [along(full, y - divider_t / 2, divider_t) for y in ys]
     parts += [along(across(u), end_f - EPS, length - end_f - end_b + 2 * EPS) for u in xs]
     return union()(*parts)
+
+
+def _top_lean(pocket, pv1: float, u: float, side: int) -> float:
+    """du/dv of the pocket's side that ends at the top flat's corner (u, pv1), when it leans out
+    (side -1: the left, +1: the right) as it rises; 0 when it rises straight or leans in."""
+    n = len(pocket)
+    i = min(range(n), key=lambda k: abs(pocket[k][0] - u) + abs(pocket[k][1] - pv1))
+    for q in (pocket[i - 1], pocket[(i + 1) % n]):
+        if q[1] < pv1 - 1e-9:
+            k = (u - q[0]) / (pv1 - q[1])
+            return k if k * side > 1e-9 else 0.0
+    return 0.0
 
 
 def _loft(lower, z0: float, upper, z1: float):
