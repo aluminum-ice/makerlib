@@ -13,12 +13,7 @@ from solid2 import (square, circle, offset, hull, linear_extrude, translate, cub
                     rotate_extrude, sphere, mirror, union, polyhedron, intersection)
 
 from .fit import EPS, OVERSHOOT
-
-
-def _xy(size):
-    if isinstance(size, (int, float)):
-        return float(size), float(size)
-    return float(size[0]), float(size[1])
+from ._points import _dedupe, _xy, check_corner_radius, regular_polygon_points, ring_sides, ring_solid  # noqa: F401  (re-exported)
 
 
 CORNERS = ("bottom-left", "bottom-right", "top-right", "top-left")   # the order of per-corner radii
@@ -50,14 +45,13 @@ def rounded_rect(size, r=2.0, center: bool = False):
     x, y = _xy(size)
     if isinstance(r, (tuple, list)):
         radii = corner_radii(r)
-        if any(v < 0 or 2 * v > min(x, y) + 1e-9 for v in radii):
-            raise ValueError(f"corner radii {radii} do not fit a {x} x {y} rectangle")
+        for v in radii:
+            check_corner_radius(x, y, v, f"corner radii {radii}: radius")
         if len(set(radii)) > 1:
             s = _corner_hull(x, y, radii)
             return translate([-x / 2, -y / 2])(s) if center else s
         r = radii[0]
-    if r < 0 or 2 * r > min(x, y) + 1e-9:
-        raise ValueError(f"corner radius {r} does not fit a {x} x {y} rectangle")
+    check_corner_radius(x, y, r)
     if r == 0:
         s = square([x, y])
     elif 2 * r >= min(x, y) - 1e-9:                    # fully round end(s): hull of circles
@@ -272,8 +266,7 @@ def sweep_outline(size, r: float, profile2d, reach: float | None = None):
     their axis: OpenSCAD refuses a rotate_extrude whose profile crosses the axis and leaves that
     corner out of the part (a chamfer as big as the corner radius, with its EPS overlap, did)."""
     x, y = _xy(size)
-    if r < 0 or 2 * r > min(x, y) + 1e-9:
-        raise ValueError(f"corner radius {r} does not fit a {x} x {y} rectangle")
+    check_corner_radius(x, y, r)
     lx, ly = x - 2 * r, y - 2 * r
     pieces = []
     if lx > 1e-9:          # the sides facing +y and -y
@@ -291,15 +284,77 @@ def sweep_outline(size, r: float, profile2d, reach: float | None = None):
     return union()(*pieces)
 
 
+EDGE_FACES = ("top", "bottom")
+EDGE_SIDES = ("outside", "inside")
+
+
+def edge_ring(size, r: float, edge, face: str = "top", side: str = "outside"):
+    """The edge along a rounded-rectangle outline (size, corner radius r, centred) where a face
+    at z = 0 meets the outline's wall, profiled all round with profiled_extrude's edge grammar:
+
+      c or ("chamfer", c)   a 45 degree chamfer c: a cutter (subtract it)
+      ("round", r)          a quarter-round of radius r: a cutter (subtract it)
+      a negative size       a fillet (("round", -f)) or a 45 degree fillet (-c) of that size
+                            where the wall meets the face: material to add, reaching EPS into
+                            the wall and the face so the three fuse
+
+      face   "top": the face is below the edge's material, as a block's top face ("bottom":
+             mirrored, a bottom face's edge, or a fillet hanging from a ceiling)
+      side   "outside": the outer edge of a block with that outline (a cutter needs a corner
+             radius of at least its size); "inside": the edge of a pocket or opening with that
+             outline, the material outside it (a corner radius of at least OVERSHOOT for a
+             cutter, of at least the fillet for a fillet)
+
+    round_ring, chamfer_ring and fillet_ring are this with one kind each. For an outside edge
+    of a block, profiled_extrude(rounded_rect(...), h, top=edge, convex=True) makes the block
+    and its edge in one, cheaper than block - edge_ring(...).
+
+        box - edge_ring([60, 40], 5, ("round", 2)).translate([30, 20, 20])
+        box + edge_ring([60, 40], 5, ("round", -1.5))          # a fillet where the box meets its plate
+    """
+    if face not in EDGE_FACES:
+        raise ValueError(f"face must be one of {EDGE_FACES}: got {face!r}")
+    if side not in EDGE_SIDES:
+        raise ValueError(f"side must be one of {EDGE_SIDES}: got {side!r}")
+    kind, dx, dz = _edge(edge)
+    if abs(dx) != dz:
+        raise ValueError(f"an edge ring takes a 45 degree chamfer or a circular round, not ({kind!r}, dx, dz): got {edge!r}")
+    dx = edge if isinstance(edge, (int, float)) else edge[1]          # the size as given (the .scad keeps it)
+    inside, o = side == "inside", OVERSHOOT
+    if dx < 0:                                           # a fillet: material in the corner
+        f = -dx
+        if kind == "round":
+            prof = translate([-EPS, -EPS])(square([f + EPS, f + EPS])) - translate([f, f])(circle(r=f))
+        else:
+            prof = polygon([(-EPS, -EPS), (f + EPS, -EPS), (-EPS, f + EPS)])
+        if inside:
+            if r < f:
+                raise ValueError(f"an inside fillet needs a corner radius of at least the fillet ({f:g})")
+            prof = mirror([1, 0])(prof)
+        ring = sweep_outline(size, r, prof, reach=f + EPS if inside else EPS)
+        return mirror([0, 0, 1])(ring) if face == "bottom" else ring
+    what = "edge rounding" if kind == "round" else "chamfer"
+    if r < dx and not inside:
+        raise ValueError(f"corner radius {r} is smaller than the {what} {dx:g}")
+    if kind == "round":
+        prof = translate([-dx, -dx])(square([dx + o, dx + o])) - translate([-dx, -dx])(circle(r=dx))
+    else:
+        prof = polygon([(-dx - EPS, 0.0), (0.0, -dx - EPS), (o, -dx - EPS), (o, o), (-dx - EPS, o)])
+    if inside:
+        prof = mirror([1, 0])(prof)
+        if r < o:
+            raise ValueError(f"an inside {'rounding' if kind == 'round' else 'chamfer'} needs a corner radius of at least {o}")
+    ring = sweep_outline(size, r, prof, reach=o if inside else dx if kind == "round" else dx + EPS)
+    return mirror([0, 0, 1])(ring) if face == "bottom" else ring
+
+
 def fillet_ring(size, r: float, fillet: float):
     """The material of a concave fillet of radius `fillet` where a wall with a rounded-rectangle
     outline (size, corner radius r, centred) stands on a surface at z = 0: add it to the part. It
-    reaches EPS into the wall and the surface so the three fuse."""
+    reaches EPS into the wall and the surface so the three fuse. edge_ring(size, r, ("round", -fillet))."""
     if fillet <= 0:
         raise ValueError("fillet must be > 0")
-    f = fillet
-    prof = translate([-EPS, -EPS])(square([f + EPS, f + EPS])) - translate([f, f])(circle(r=f))
-    return sweep_outline(size, r, prof, reach=EPS)
+    return edge_ring(size, r, ("round", -fillet))
 
 
 def round_ring(size, r: float, rounding: float, bottom: bool = False, inside: bool = False):
@@ -311,19 +366,10 @@ def round_ring(size, r: float, rounding: float, bottom: bool = False, inside: bo
       inside=True   the edge of a pocket or opening with that outline (the material is outside it)
       bottom=True   a bottom face's edge instead of a top face's
 
-    Translate it to the face and subtract it."""
+    Translate it to the face and subtract it. edge_ring(size, r, ("round", rounding), ...)."""
     if rounding <= 0:
         raise ValueError("rounding must be > 0")
-    if r < rounding and not inside:
-        raise ValueError(f"corner radius {r} is smaller than the edge rounding {rounding}")
-    ro = rounding
-    prof = translate([-ro, -ro])(square([ro + OVERSHOOT, ro + OVERSHOOT])) - translate([-ro, -ro])(circle(r=ro))
-    if inside:
-        prof = mirror([1, 0])(prof)
-        if r < OVERSHOOT:
-            raise ValueError(f"an inside rounding needs a corner radius of at least {OVERSHOOT}")
-    ring = sweep_outline(size, r, prof, reach=OVERSHOOT if inside else ro)
-    return mirror([0, 0, 1])(ring) if bottom else ring
+    return edge_ring(size, r, ("round", rounding), "bottom" if bottom else "top", "inside" if inside else "outside")
 
 
 def chamfer_ring(size, r: float, c: float, bottom: bool = False, inside: bool = False):
@@ -336,19 +382,11 @@ def chamfer_ring(size, r: float, c: float, bottom: bool = False, inside: bool = 
       bottom=True   a bottom face's edge instead of a top face's
 
     Translate it to the face and subtract it. A box's bottom edge, the floor of a pocket (chamfer
-    the pocket's cutter, so the floor meets the walls in a 45 degree slope that prints cleanly)."""
+    the pocket's cutter, so the floor meets the walls in a 45 degree slope that prints cleanly).
+    edge_ring(size, r, c, ...)."""
     if c <= 0:
         raise ValueError("chamfer must be > 0")
-    if r < c and not inside:
-        raise ValueError(f"corner radius {r} is smaller than the chamfer {c}")
-    o = OVERSHOOT
-    prof = polygon([(-c - EPS, 0.0), (0.0, -c - EPS), (o, -c - EPS), (o, o), (-c - EPS, o)])
-    if inside:
-        prof = mirror([1, 0])(prof)
-        if r < o:
-            raise ValueError(f"an inside chamfer needs a corner radius of at least {o}")
-    ring = sweep_outline(size, r, prof, reach=o if inside else c + EPS)
-    return mirror([0, 0, 1])(ring) if bottom else ring
+    return edge_ring(size, r, ("chamfer", c), "bottom" if bottom else "top", "inside" if inside else "outside")
 
 
 def arc_slot(r: float, a0: float, a1: float, width: float, segments: int = 64):
@@ -469,11 +507,7 @@ def _star_solid(pts, h: float, bottom: float, top: float):
     verts = []
     for z, s in rings:
         verts += [(x * (1 - s / math.hypot(x, y)), y * (1 - s / math.hypot(x, y)), z) for x, y in pts]
-    faces = []
-    for k in range(len(rings) - 1):
-        for j in range(n):
-            a, b, a1, b1 = k * n + j, (k + 1) * n + j, k * n + (j + 1) % n, (k + 1) * n + (j + 1) % n
-            faces += [[a, b, b1], [a, b1, a1]]
+    faces = ring_sides(len(rings), n)
     lo, hi = len(verts), len(verts) + 1
     verts += [(0.0, 0.0, 0.0), (0.0, 0.0, h)]
     top0 = (len(rings) - 1) * n
@@ -482,42 +516,82 @@ def _star_solid(pts, h: float, bottom: float, top: float):
     return polyhedron(points=verts, faces=faces)
 
 
-def chamfered_cylinder(d: float, h: float, bottom: float = 0.0, top: float = 0.0, ridges: int = 0,
+def _cylinder_end(spec):
+    """A cylinder's edge: None (square: None or 0), or (kind, dx, dz) with the sizes as given, from
+    a number (a 45 degree chamfer) or profiled_extrude's ("chamfer", c), ("chamfer", dx, dz),
+    ("round", r). Negative sizes are returned for the caller to refuse."""
+    if spec is None or (isinstance(spec, (int, float)) and spec == 0):
+        return None
+    if isinstance(spec, (int, float)):
+        return ("chamfer", spec, spec)
+    if isinstance(spec, (tuple, list)) and len(spec) in (2, 3) and isinstance(spec[1], (int, float)) and spec[1] == 0:
+        return None
+    kind, dx, dz = _edge(spec)
+    if kind == "round" and abs(dx) != dz:
+        raise ValueError(f"a cylinder's rounded edge is circular, ('round', r): got {spec!r}")
+    return kind, spec[1], spec[2] if len(spec) == 3 else spec[1]
+
+
+def _edged_cylinder(R, h, b, t):
+    """The lathe of a cylinder of radius R, z = 0 to h, its bottom and top edges b and t (as
+    _cylinder_end gives them): a chamfer's two corners, a round's arc (24 steps)."""
+    prof = [(0, 0)]
+    if b is None:
+        prof.append((R, 0))
+    elif b[0] == "chamfer":
+        prof += [(R - b[1], 0), (R, b[2])]
+    else:
+        prof += arc_points(R - b[1], b[1], b[1], -90, 0, 24)
+    if t is None:
+        prof.append((R, h))
+    elif t[0] == "chamfer":
+        prof += [(R, h - t[2]), (R - t[1], h)]
+    else:
+        prof += arc_points(R - t[1], h - t[1], t[1], 0, 90, 24)
+    return lathe(_dedupe(prof + [(0, h)]))
+
+
+def _ends_fit(R, h, b, t) -> bool:
+    """The edges are >= 0, fit the height, and a chamfer is smaller than the radius (a round no larger)."""
+    ends = [e for e in (b, t) if e]
+    return (all(e[1] >= 0 and e[2] >= 0 for e in ends) and sum(e[2] for e in ends) <= h + 1e-9
+            and all(e[1] < R if e[0] == "chamfer" else e[1] <= R for e in ends))
+
+
+def chamfered_cylinder(d: float, h: float, bottom=0.0, top=0.0, ridges: int = 0,
                        ridge_d: float = 3.5, segments: int = 96):
     """A cylinder from z = 0 to h with its bottom and top edges chamfered at 45 degrees (0: left
     square). A chamfer on the bed edge stops the first layers spreading (elephant's foot) and,
     unlike a rounding, never overhangs more than 45 degrees.
 
+    bottom, top  a number (a 45 degree chamfer, mm), or profiled_extrude's edge grammar:
+                 ("chamfer", c), ("chamfer", dx, dz) (dx in, over dz of height), ("round", r)
+                 (24 steps; as rounded_cylinder): a round top on a chamfered bed edge is
+                 chamfered_cylinder(d, h, bottom=0.6, top=("round", 2))
+
     ridges > 0 gives it ridged_circle's grip ridges (ridge_d across, centred on its edge): the
-    chamfers then run round the ridges too, and the first layer is still one piece."""
+    chamfers then run round the ridges too (45 degree chamfers only), and the first layer is
+    still one piece."""
+    b, t = _cylinder_end(bottom), _cylinder_end(top)
     if ridges:
-        return _star_solid(ridged_points(d, ridges, ridge_d, segments), h, bottom, top)
+        if any(e and (e[0] != "chamfer" or e[1] != e[2]) for e in (b, t)):
+            raise ValueError("a ridged cylinder's edges are 45 degree chamfers (a number or ('chamfer', c))")
+        return _star_solid(ridged_points(d, ridges, ridge_d, segments), h, b[1] if b else 0.0, t[1] if t else 0.0)
     R = d / 2
-    if bottom < 0 or top < 0 or bottom + top > h + 1e-9 or max(bottom, top) >= R:
-        raise ValueError("the chamfers must be >= 0, fit the height, and be smaller than the radius")
-    prof = [(0, 0), (R - bottom, 0)] + ([(R, bottom)] if bottom else [])
-    prof += ([(R, h - top)] if top else []) + [(R - top, h), (0, h)]
-    return lathe(_dedupe(prof))
+    if not _ends_fit(R, h, b, t):
+        raise ValueError("the chamfers must be >= 0, fit the height, and be smaller than the radius "
+                         "(a rounding: no larger)")
+    return _edged_cylinder(R, h, b, t)
 
 
 def rounded_cylinder(d: float, h: float, bottom: float = 0.0, top: float = 0.0):
     """A cylinder from z = 0 to h with its bottom and top edges rounded (radius; 0: square). Round
-    the top edge of a boss or a knob; a bed edge is better chamfered (chamfered_cylinder)."""
+    the top edge of a boss or a knob; a bed edge is better chamfered (chamfered_cylinder, which
+    also takes ("round", r) for either edge)."""
     R = d / 2
     if bottom < 0 or top < 0 or bottom + top > h + 1e-9 or max(bottom, top) > R:
         raise ValueError("the roundings must be >= 0, fit the height, and be no larger than the radius")
-    prof = [(0, 0)]
-    prof += arc_points(R - bottom, bottom, bottom, -90, 0, 24) if bottom else [(R, 0)]
-    prof += arc_points(R - top, h - top, top, 0, 90, 24) if top else [(R, h)]
-    return lathe(_dedupe(prof + [(0, h)]))
-
-
-def _dedupe(pts):
-    out = []
-    for p in pts:
-        if not out or math.dist(out[-1], p) > 1e-9:
-            out.append(p)
-    return out if math.dist(out[0], out[-1]) > 1e-9 else out[:-1]
+    return _edged_cylinder(R, h, ("round", bottom, bottom) if bottom else None, ("round", top, top) if top else None)
 
 
 def arc_points(cx: float, cy: float, r: float, a0: float, a1: float, n: int = 48) -> list[tuple[float, float]]:
@@ -587,37 +661,19 @@ def _grow(shape2d, kind, amount):
 _MERGE = 0.05      # stepped layers whose insets differ by less than this (mm) are one layer
 
 
-def _edge_stack(shape2d, face_z, direction, edge, steps, convex, room=True):
-    """The solid of one profiled edge band: from the face at face_z, `direction` (+1 up, -1 down)
-    into the part, dz deep; the outline is moved in by the profile's inset (out when negative).
-    room: there is solid (the straight body) beyond the band's inner end, so convex=True can put
-    its inner slice there and keep the slopes exact."""
+def _edge_steps(kind, dz, steps, convex):
+    """How many steps a profile dz tall gets (steps=None: about 0.2 mm each, one for a convex chamfer)."""
+    return steps if steps else (1 if convex and kind == "chamfer" else
+                                max(2, min(24, math.ceil(dz / (0.25 if convex else 0.2)))))
+
+
+def _stepped_layers(edge, steps):
+    """The stepped (convex=False) layers of one profiled edge band, from the face inward: [t0, t1,
+    inset] with t measured from the face, each the outline at the profile's inset halfway through
+    it, and `extra`, the height of the layers left to the straight body (a rounding's layers less
+    than _MERGE apart are one layer, and those that close to the body's own outline are its)."""
     kind, dx, dz = edge
-    n = steps if steps else (1 if convex and kind == "chamfer" else
-                             max(2, min(24, math.ceil(dz / (0.25 if convex else 0.2)))))
-    pieces = []
-    if convex:
-        levels = _edge_levels(kind, dx, dz, n)
-        last = len(levels) - 2
-        for k, ((t0, i0), (t1, i1)) in enumerate(zip(levels, levels[1:])):
-            if abs(t1 - t0) < 1e-9:
-                continue
-            # A hull between two thin slices: the slice at the face end inside the step, the one
-            # at the inner end just beyond it (in the next step or the body, which contain it),
-            # so the slope runs from corner to corner and a 45 degree chamfer is 45 degrees.
-            e = min(1e-3, (t1 - t0) / 4)
-            out = room or k < last
-            zf = face_z + direction * t0                      # the step's face end
-            zi = face_z + direction * t1                      # its inner end
-            fa = min(zf, zf + direction * e)
-            ia = min(zi, zi + direction * e) if out else min(zi, zi - direction * e)
-            pieces.append(hull()(translate([0, 0, fa])(linear_extrude(e)(_grow(shape2d, kind, -i0))),
-                                 translate([0, 0, ia])(linear_extrude(e)(_grow(shape2d, kind, -i1)))))
-        return pieces, 0.0
-    # stepped: layers of equal height, each the outline at the profile's inset halfway through
-    # it, a mitred (delta) offset (a round offset doubles the vertices of a curve drawn as a
-    # polygon). A rounding's layers whose insets differ by less than _MERGE are one layer, and its
-    # layers that close to the body's own outline are left to the body (returned as `extra`).
+    n = _edge_steps(kind, dz, steps, False)
     layers, merge = [], kind == "round" and not steps
     for k in range(n):
         t0, t1 = dz * k / n, dz * (k + 1) / n
@@ -632,6 +688,50 @@ def _edge_stack(shape2d, face_z, direction, edge, steps, convex, room=True):
     while merge and layers and abs(layers[-1][2]) < _MERGE:
         extra += layers[-1][1] - layers[-1][0]
         layers.pop()
+    return layers, extra
+
+
+def _convex_slices(shape2d, face_z, direction, edge, steps, room):
+    """convex=True: the band's steps as pairs of thin slices, [(z, inset), (z, inset)] per step,
+    each slice e thick from z up. A hull of each pair is one step of the band."""
+    kind, dx, dz = edge
+    levels = _edge_levels(kind, dx, dz, _edge_steps(kind, dz, steps, True))
+    last = len(levels) - 2
+    pairs = []
+    for k, ((t0, i0), (t1, i1)) in enumerate(zip(levels, levels[1:])):
+        if abs(t1 - t0) < 1e-9:
+            continue
+        # A hull between two thin slices: the slice at the face end inside the step, the one
+        # at the inner end just beyond it (in the next step or the body, which contain it),
+        # so the slope runs from corner to corner and a 45 degree chamfer is 45 degrees.
+        e = min(1e-3, (t1 - t0) / 4)
+        out = room or k < last
+        zf = face_z + direction * t0                      # the step's face end
+        zi = face_z + direction * t1                      # its inner end
+        fa = min(zf, zf + direction * e)
+        ia = min(zi, zi + direction * e) if out else min(zi, zi - direction * e)
+        pairs.append(((fa, i0, e), (ia, i1, e)))
+    return pairs
+
+
+def _slice(shape2d, kind, z, inset, e):
+    return translate([0, 0, z])(linear_extrude(e)(_grow(shape2d, kind, -inset)))
+
+
+def _edge_stack(shape2d, face_z, direction, edge, steps, convex, room=True):
+    """The solid of one profiled edge band: from the face at face_z, `direction` (+1 up, -1 down)
+    into the part, dz deep; the outline is moved in by the profile's inset (out when negative).
+    room: there is solid (the straight body) beyond the band's inner end, so convex=True can put
+    its inner slice there and keep the slopes exact."""
+    kind = edge[0]
+    if convex:
+        return [hull()(*[_slice(shape2d, kind, *s) for s in pair])
+                for pair in _convex_slices(shape2d, face_z, direction, edge, steps, room)], 0.0
+    # stepped: layers of equal height, each the outline at the profile's inset halfway through
+    # it, a mitred (delta) offset (a round offset doubles the vertices of a curve drawn as a
+    # polygon)
+    layers, extra = _stepped_layers(edge, steps)
+    pieces = []
     for t0, t1, mid in layers:
         za, zb = sorted((face_z + direction * t0, face_z + direction * t1))
         pieces.append(translate([0, 0, za])(linear_extrude(zb - za)(_grow(shape2d, "chamfer", -mid))))
@@ -643,7 +743,7 @@ _RUNOUT_STEP = 0.1     # a 45 degree run-out's stairs (mm): finer than a print l
 
 
 def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None = None, convex: bool = False,
-                     square=None, square_end: str = "step"):
+                     square=None, square_end: str = "step", fast: bool = False):
     """Extrude ANY 2D outline (concave, with holes and open slots) from z = 0 to h with its top
     and/or bottom edges given a profile all round, inner edges (holes, slots) included:
 
@@ -662,8 +762,9 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
     outline left to the straight part), each the outline offset (mitred) by the profile's inset
     halfway through it. convex=True (only for convex outlines: circles, rounded rectangles, octagons)
     makes each step a hull between two slices, so a chamfer is exact (45 degrees is 45) in one
-    step and a rounding is a smooth polyline. An inset larger than half a bar's width removes that
-    bar near the face. Frame: the outline's own xy, z = 0 to h.
+    step and a rounding is a smooth polyline (a convex outline: pass convex=True; it is cheaper to
+    render too). An inset larger than half a bar's width removes that bar near the face.
+    Frame: the outline's own xy, z = 0 to h.
 
       square   a 2D region: the outline's edges inside it stay square (top and bottom), as where
                a part stands on a flange or meets another: the outline is carried out past them
@@ -679,6 +780,13 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
                        nothing dx inside the region's edge to full size at it, in stairs 0.1 mm
                        long, so an edge within dx outside the region is part squared too (not
                        with convex=True)
+      fast     cheaper constructions of the same solid: with convex=True and every profile
+               moving inward, one hull instead of a hull per step (a rounded box 6 -> 0.1 s);
+               stepped, with the same inward profile top and bottom, each inset one prism from
+               its bottom layer to its top one, nested, instead of two touching layers (about
+               a third of the render time: the door stop 34 -> 13 s). OpenSCAD triangulates the
+               result its own way, so a part's STL fingerprint changes (its shape does not):
+               off by default so recorded parts stay as they are
 
         plate = profiled_extrude(molle_outline, 3, top=0.6, bottom=0.6)      # every edge 0.6 x 45
         cover = profiled_extrude(circle(d=40), 2, top=("round", 1), convex=True)
@@ -695,8 +803,12 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
     if square_end not in SQUARE_ENDS:
         raise ValueError(f"square_end must be one of {SQUARE_ENDS}: got {square_end!r}")
     if square is not None:
-        return _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end)
+        return _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end, fast)
     room = h - dzt - dzb > 2e-3
+    if fast and convex and all(e[1] > 0 for e in (t, b) if e):
+        return _convex_hull(shape2d, h, t, b, steps, room)
+    if fast and not convex and t and b and t[1] > 0 and _stepped_layers(t, steps) == _stepped_layers(b, steps):
+        return _nested(shape2d, h, t, steps)
     lo, lo_x = _edge_stack(shape2d, 0.0, 1, b, steps, convex, room) if b else ([], 0.0)
     hi, hi_x = _edge_stack(shape2d, float(h), -1, t, steps, convex, room) if t else ([], 0.0)
     hb = h - dzt - dzb + lo_x + hi_x                         # the straight body, with the layers left to it
@@ -704,7 +816,34 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
     return pieces[0] if len(pieces) == 1 else union()(*pieces)
 
 
-def _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end):
+def _convex_hull(shape2d, h, t, b, steps, room):
+    """fast=True, convex=True with every profile moving inward: the solid is convex, so it is one
+    hull of the slices the stepped hulls are made of, and the body, instead of a union of one
+    hull per step (the same solid, but OpenSCAD triangulates it its own way)."""
+    dzt = t[2] if t else 0.0
+    dzb = b[2] if b else 0.0
+    hb = h - dzt - dzb
+    kids = [_slice(shape2d, b[0], *s) for pair in _convex_slices(shape2d, 0.0, 1, b, steps, room) for s in pair] if b else []
+    if hb > 1e-9:
+        kids.append(translate([0, 0, dzb])(linear_extrude(hb)(shape2d)))
+    if t:
+        kids += [_slice(shape2d, t[0], *s) for pair in _convex_slices(shape2d, float(h), -1, t, steps, room) for s in pair]
+    return hull()(*kids)
+
+
+def _nested(shape2d, h, edge, steps):
+    """Stepped, the same inward profile top and bottom: each inset is one prism from its bottom
+    layer to its mirror layer at the top (nested inside the one before), and the body inside
+    them: half as many pieces, and no faces touching between layers (both cost OpenSCAD)."""
+    layers, extra = _stepped_layers(edge, steps)
+    pieces = [translate([0, 0, t0])(linear_extrude(h - 2 * t0)(_grow(shape2d, "chamfer", -mid))) for t0, _, mid in layers]
+    tb = edge[2] - extra                                      # where the body takes over
+    if h - 2 * tb > 1e-9:
+        pieces.append(translate([0, 0, tb])(linear_extrude(h - 2 * tb)(shape2d)))
+    return pieces[0] if len(pieces) == 1 else union()(*pieces)
+
+
+def _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end, fast=False):
     """profiled_extrude with square=: the outline carried out by more than the profiles' width
     inside the region (grown by EPS, so the outline's own edges never lie exactly on its edge:
     a sliver there made OpenSCAD drop the cut), profiled, and cut back to the outline. With
@@ -721,7 +860,7 @@ def _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end):
         stairs = [offset(delta=d * (1 - (j - 0.5) / n))(shape2d) * offset(delta=d * j / n)(region) for j in range(1, n + 1)]
         carried = union()(carried, *stairs)
         region = offset(delta=d)(region)
-    body = profiled_extrude(shape2d + carried, h, top, bottom, steps, convex)
+    body = profiled_extrude(shape2d + carried, h, top, bottom, steps, convex, fast=fast)
     cut = offset(delta=m + OVERSHOOT)(shape2d) * region - shape2d          # what was carried out, cut back
     return body - translate([0, 0, -OVERSHOOT])(linear_extrude(h + 2 * OVERSHOOT)(cut))
 
@@ -913,8 +1052,7 @@ def loft(outline, h: float, twist=0.0, scale=1.0, slices: int | None = None, lev
             k = max(1, math.ceil(math.dist(a, b) * turn / (4 * tol)))
             fine += [(a[0] + (b[0] - a[0]) * q / k, a[1] + (b[1] - a[1]) * q / k) for q in range(k)]
         pts = fine
-    n = len(pts)
-    verts = []
+    rings = []
     for z in zs:
         t = z / h
         s = sc(t)
@@ -923,24 +1061,5 @@ def loft(outline, h: float, twist=0.0, scale=1.0, slices: int | None = None, lev
             raise ValueError(f"a loft's scale must stay > 0: {s!r} at z = {z:g}")
         a = math.radians(tw(t))
         ca, sa = math.cos(a), math.sin(a)
-        verts += [(ca * x * sx - sa * y * sy, sa * x * sx + ca * y * sy, z) for x, y in pts]
-    faces = [list(range(n))]                                               # bottom: clockwise seen from below
-    for k in range(len(zs) - 1):
-        lo, hi = k * n, (k + 1) * n
-        for i in range(n):
-            j = (i + 1) % n
-            faces += [[lo + i, hi + i, hi + j], [lo + i, hi + j, lo + j]]  # clockwise seen from outside
-    top = (len(zs) - 1) * n
-    faces.append([top + i for i in reversed(range(n))])
-    return polyhedron(points=verts, faces=faces)
-
-
-def regular_polygon_points(n: int, r: float, across_flats: bool = False, angle: float = 0.0) -> list[tuple[float, float]]:
-    """A regular n-gon's corners, counter-clockwise, centred on the origin: r is the corner radius
-    (across_flats=True: half the width across the flats), the first corner at `angle` degrees
-    from +x. For loft(): a hex bead is regular_polygon_points(6, 6, across_flats=True)."""
-    if n < 3 or r <= 0:
-        raise ValueError("a regular polygon needs n >= 3 and r > 0")
-    rc = r / math.cos(math.pi / n) if across_flats else r
-    return [(rc * math.cos(math.radians(angle) + 2 * math.pi * i / n), rc * math.sin(math.radians(angle) + 2 * math.pi * i / n))
-            for i in range(n)]
+        rings.append([(ca * x * sx - sa * y * sy, sa * x * sx + ca * y * sy, z) for x, y in pts])
+    return ring_solid(rings)
