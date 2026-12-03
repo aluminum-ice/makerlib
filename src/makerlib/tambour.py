@@ -226,7 +226,7 @@ class Tambour:
         for x, w in reversed(self.slats(length, lead, lead_gap)):
             s = (w - self._top(w)) / 2
             top += [(x + w, f), (x + w - s, t), (x + s, t), (x, f)]
-        return polygon(_dedupe([(0.0, 0.0), (float(length), 0.0)] + top))
+        return polygon(_dedupe([(0.0, 0.0), (float(length), 0.0)] + top + [(0.0, f)]))      # bare film at the tail
 
     def shutter(self, length: float, handle=None, lead: float | None = None, lead_gap: float | None = None,
                 pad: float = 0.0):

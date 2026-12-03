@@ -66,9 +66,8 @@ class LocLine:
     cutting tool (it runs OVERSHOOT above the face, and `through` mm below the seat as a bore of
     the seat's diameter). socket_body() is the socket's own wall, from z = 0 down to the seat's end
     (z = -seat_z), open at the bottom: join a nozzle or a fitting below it; socket_body(depth)
-    carries its outside on round the sphere, down to `depth` below the face (as far as the
-    sphere's bottom, sphere_z + outer_d / 2), the bore going on through at the seat's diameter.
-    It prints mouth up without support.
+    carries the shell on round the ball, down to `depth` below the face. It prints mouth up
+    without support (a deep shell's underside overhangs: build the nozzle under it).
 
         ll = LocLine("1/2")
         nozzle = ll.socket_body() + cone.translate([0, 0, -ll.seat_z - 20])
@@ -129,9 +128,10 @@ class LocLine:
         R, rm = self.sphere_d / 2, self.mouth_d / 2
         return -self.sphere_z + math.sqrt(R * R - rm * rm)
 
-    def socket(self, through: float = 0.0):
+    def socket(self, through: float = 0.0, _seat_to: float | None = None):
         """The cutting tool: lead-in, mouth bore and sphere seat, the nubs left standing in the
-        mouth; `through` mm more below the seat as a bore of the seat's end diameter."""
+        mouth; `through` mm more below the seat as a bore of the seat's end diameter.
+        (_seat_to: socket_body's, the seat's sphere carried on down to that z.)"""
         R, rm, lead, o = self.sphere_d / 2, self.mouth_d / 2, self.lead, OVERSHOOT
         zm, zs = self._mouth_z(), -self.sphere_z
         if zm > -lead:
@@ -141,9 +141,14 @@ class LocLine:
         prof = [(0, o), (rm + lead + o, o), (rm, -lead), (rm, zm)]
         prof += arc_points(0, zs, R, a0, a1, 64)[1:]
         zb = -self.seat_z - through
-        if through > 0:
+        if _seat_to is not None:                               # on round the sphere, to its bottom at most
+            a2 = -90.0 if _seat_to <= zs - R else math.degrees(math.asin((_seat_to - zs) / R))
+            prof += arc_points(0, zs, R, a1, a2, max(2, math.ceil((a1 - a2) / ((a0 - a1) / 64))))[1:]
+            zb = max(_seat_to, zs - R)
+        elif through > 0:
             prof.append((self.seat_d / 2, zb))
-        prof.append((0, zb))
+        if math.dist(prof[-1], (0, zb)) > 1e-9:
+            prof.append((0, zb))
         cut = lathe(prof)
         if self.nub_h <= 0:
             return cut
@@ -155,18 +160,21 @@ class LocLine:
     def socket_body(self, depth: float | None = None):
         """The socket's wall: from the face (z = 0) down to `depth` below it (default the seat's
         end, z = -seat_z), a tube outer_d across down to the sphere's equator, then the outer
-        sphere (outer_d across, round the seat's centre): a shell `wall` thick round the seat, and
-        below the seat (depth > seat_z) the sphere's outside on down, as far as its bottom
-        (depth = sphere_z + outer_d / 2), round a bore of the seat's end diameter. Open at the
-        bottom (seat_d across)."""
+        sphere (outer_d across, round the seat's centre): a shell `wall` thick round the seat.
+        Open at the bottom: seat_d across at the seat's end. A deeper `depth` carries the shell on
+        round the ball, its inside the seat's sphere, as far as the outer sphere's bottom
+        (sphere_z + outer_d / 2; past the seat sphere's bottom, sphere_z + sphere_d / 2, it is a
+        closed cup): the whole outside of the socket, for a nozzle that grows out of it."""
         Ro, zs = self.outer_d / 2, -self.sphere_z
         d = self.seat_z if depth is None else float(depth)
-        if not self.seat_z <= d <= self.sphere_z + Ro + 1e-9:
+        if not self.seat_z - 1e-9 <= d <= self.sphere_z + Ro + 1e-9:
             raise ValueError(f"depth must be from the seat's end ({self.seat_z:.2f}) to the sphere's bottom "
                              f"({self.sphere_z + Ro:.2f})")
         a1 = math.degrees(math.atan2(-d - zs, math.sqrt(max(0.0, Ro * Ro - (d - self.sphere_z) ** 2))))
         prof = [(0, 0), (Ro, 0)] + arc_points(0, zs, Ro, 0, a1, 48) + [(0, -d)]
-        return lathe(prof) - self.socket(through=d - self.seat_z + OVERSHOOT)
+        if depth is None:
+            return lathe(prof) - self.socket(through=OVERSHOOT)
+        return lathe(prof) - self.socket(_seat_to=-d - OVERSHOOT)
 
     def interface(self, id: str = "locline") -> dict:
         """The socket's record for build.json. ball_d_mm_assumed is Loc-Line's published range for
@@ -230,7 +238,8 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
     hand         "right" (turning anticlockwise as z rises, like a right-hand thread) or "left"
     envelope     a lathe() profile [(r, z), ...] (or any solid) the vanes are cut to: the bore of
                  the wall they stand in, and the core they stop short of. A profile also trims
-                 the vanes' section to the radii it spans
+                 the vanes' section to the radii it spans (and carries it past an r_in or r_out
+                 that meets its own, so it cuts the vanes cleanly)
     step         the most the section turns between two slices (degrees). OpenSCAD makes each
                  slice a ruled solid between the section's corners, so each vane's long sides
                  carry a corner every `seg` mm (default: what keeps the vane within 1 % of its
@@ -263,9 +272,9 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
         raise ValueError("step and seg must be > 0")
     lo_r, hi_r = r_in, r_out
     if isinstance(envelope, (list, tuple)):              # the section need reach no further than the envelope
-        rs = [float(q[0]) for q in envelope]
-        lo_r = max(r_in, min(rs) - thickness)
-        hi_r = min(r_out, max(rs) + thickness)
+        rs = [float(q[0]) for q in envelope]                # where it does the cutting, the vanes run past it
+        lo_r = max(0.0, r_in - thickness) if abs(r_in - min(rs)) < 1e-9 else max(r_in, min(rs) - thickness)
+        hi_r = r_out if r_out < max(rs) - 1e-9 else max(rs) + thickness
         if hi_r <= lo_r:
             raise ValueError("the envelope leaves no room for the vanes between r_in and r_out")
     if seg is None:                                      # a ruled strip strays seg * turn / 4 from the helicoid
@@ -282,7 +291,7 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
             m = 1 if (za, zb) == (z0, z1) else max(1, math.ceil(abs(rate) * (zb - za) / step))
             zs += [za + (zb - za) * j / m for j in range(1, m + 1)]
     vanes = [_vane(xs, thickness / 2, [(z, theta(z) + 360 * j / n) for z in zs]) for j in range(n)]
-    if lo_r == 0:
+    if r_in == 0 and lo_r == 0:
         vanes.append(cylinder(d=thickness, h=length))
     vanes = vanes[0] if len(vanes) == 1 else union()(*vanes)
     if envelope is None:
