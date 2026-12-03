@@ -28,7 +28,9 @@ def test_unchanged_from_v0210(tmp_path_factory):
             for fit in ("free", "grip") + (("insert",) if screw(size)["insert_d"] else ()):
                 kw = dict(depth=6, fit=fit, head=head)
                 assert screw_hole(size, **kw).as_scad() == old.screw_hole(size, **kw).as_scad()
-                assert screw_interface(size, fit, head) == old.screws.screw_interface(size, fit, head)
+                rec = screw_interface(size, fit, head)            # 0.22.1 adds its id and type
+                assert (rec.pop("id"), rec.pop("type")) == ("screw", "screw")
+                assert rec == old.screws.screw_interface(size, fit, head)
             assert head_fits(size, 12, head) == old.head_fits(size, 12, head)
         for td in ("-y", "+x"):
             assert screw_hole(size, 8, teardrop=td).as_scad() == old.screw_hole(size, 8, teardrop=td).as_scad()

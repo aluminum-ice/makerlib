@@ -38,6 +38,10 @@ def slide_rail(length: float, device_t: float, lip: float = 15.0, wall: float = 
                window_margin=(6.0, 3.0), hand: str = "left", orient: str = "print"):
     """One C-channel rail. device_t is the thickness of the device it holds; the gap is device_t
     plus the fit clearance (your rails used the measured thickness directly: fit=0)."""
+    if hand not in ("left", "right"):
+        raise ValueError("hand must be left or right")
+    if orient not in ("print", "mounted"):
+        raise ValueError("orient must be print or mounted")
     g = rail_geometry(length, device_t, lip, wall, back_stop, fit, screw_size, screws, screw_inset,
                       csk_depth, mount_t, access_d)
     L, gap, mt, depth = g["total_length"], g["gap"], g["mount_t"], lip + wall
@@ -64,13 +68,8 @@ def slide_rail(length: float, device_t: float, lip: float = 15.0, wall: float = 
         rail = rotate([90, 0, 0])(rail)          # lie on the side wall
         if hand == "right":
             rail = mirror([0, 1, 0])(rail)
-    elif orient == "mounted":
-        if hand == "right":
-            rail = translate([0, 2 * depth, 0])(mirror([0, 1, 0])(rail))
-    else:
-        raise ValueError("orient must be print or mounted")
-    if hand not in ("left", "right"):
-        raise ValueError("hand must be left or right")
+    elif hand == "right":                        # mounted
+        rail = translate([0, 2 * depth, 0])(mirror([0, 1, 0])(rail))
     return rail
 
 

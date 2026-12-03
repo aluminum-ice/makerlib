@@ -241,16 +241,19 @@ def load_profile(path: str | os.PathLike | None) -> dict:
         raise ValueError(f"{p}: unknown fits {sorted(unknown)}")
     if data.get("strain") is not None:
         _check_strain_section(data["strain"], p)
-    old = _profile
-    _profile = copy.deepcopy(data)
-    bad = [k for k, m in materials().items() if m["repeated"] > m["once"]]
-    if bad:
-        _profile = old
-        raise ValueError(f"{p}: strain: {', '.join(bad)} would take more flexing again and again (repeated) "
-                         "than once: repeated must be at most once")
+    # all or nothing: a profile that fails a check leaves the previous one (and its screws) in effect
+    old, old_path, old_screws = _profile, _profile_path, screws.SCREWS
+    try:
+        _profile = copy.deepcopy(data)
+        bad = [k for k, m in materials().items() if m["repeated"] > m["once"]]
+        if bad:
+            raise ValueError(f"{p}: strain: {', '.join(bad)} would take more flexing again and again (repeated) "
+                             "than once: repeated must be at most once")
+        screws._apply_profile(data.get("screws", {}))
+    except Exception:
+        _profile, _profile_path, screws.SCREWS = old, old_path, old_screws
+        raise
     _profile_path = str(p)
-    from . import screws  # screw overrides live in the screw table
-    screws._apply_profile(data.get("screws", {}))
     return _profile
 
 

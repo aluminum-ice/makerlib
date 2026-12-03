@@ -57,7 +57,7 @@ from dataclasses import dataclass, field
 
 from solid2 import rotate_extrude, translate, circle
 
-from .fit import OVERSHOOT
+from .fit import OVERSHOOT, clearance
 from .shapes import lathe
 
 INCH = 25.4
@@ -404,7 +404,8 @@ class FlatGasket:
 
     id, od, t   the gasket's inside and outside diameters and thickness (mm)
     squeeze     how much thinner it is at the stop (fraction, default 0.25)
-    fit         clearance (total, mm) between the gasket's inside and the recess's inside wall
+    fit         clearance (TOTAL: mm, or a fit name such as "snug") between the gasket's inside and the
+                recess's inside wall (or, "internal", its outside and the recess's outside wall)
     pressure    "external": the recess's inside wall is the gasket's (the default); "internal": its outside
     width       the recess's width (mm), instead of the one fill_target gives (fill_target: 0.85, the
                 most an O-ring gland may be filled: a flat gasket spreads less than a ring)
@@ -419,7 +420,7 @@ class FlatGasket:
     t: float
     squeeze: float = 0.25
     gap: float = 0.0
-    fit: float = 0.2
+    fit: str | float = 0.2
     pressure: str = "external"
     width: float | None = None
     fill_target: float = FILL_MAX
@@ -438,16 +439,16 @@ class FlatGasket:
         self.depth = self.height - self.gap
         if self.depth <= 0:
             raise ValueError(f"gap {self.gap} leaves no recess: the gasket is {self.height:.2f} squeezed")
-        w = (self.od - self.id) / 2
-        rw = w / (self.fill_target * (1 - self.squeeze)) + self.fit / 2 if self.width is None else float(self.width)
-        if rw < w + self.fit / 2:
+        w, c = (self.od - self.id) / 2, clearance(self.fit)
+        rw = w / (self.fill_target * (1 - self.squeeze)) + c / 2 if self.width is None else float(self.width)
+        if rw < w + c / 2:
             raise ValueError(f"a {rw:g} mm recess is narrower than the gasket ({w:g}) and its fit")
         self.width = rw
         if self.pressure == "external":
-            self.recess_id = self.id - self.fit
+            self.recess_id = self.id - c
             self.recess_od = self.recess_id + 2 * rw
         else:
-            self.recess_od = self.od + self.fit
+            self.recess_od = self.od + c
             self.recess_id = self.recess_od - 2 * rw
         self.fill = (w * self.t) / (rw * self.height)
         if self.fill > self.fill_max + 1e-9:

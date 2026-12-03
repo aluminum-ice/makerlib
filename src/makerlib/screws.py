@@ -123,16 +123,18 @@ FITS = ("free", "grip", "insert")
 
 
 def _apply_profile(overrides: dict):
+    """Make SCREWS the defaults with a fit profile's overrides; a bad override leaves SCREWS as it was."""
     global SCREWS
-    SCREWS = copy.deepcopy(_SCREWS_DEFAULT)
+    table = copy.deepcopy(_SCREWS_DEFAULT)
     for size, vals in (overrides or {}).items():
-        if size not in SCREWS:
+        if size not in table:
             raise ValueError(f"fit profile: unknown screw size {size!r}")
-        bad = set(vals) - set(SCREWS[size])
+        bad = set(vals) - set(table[size])
         if bad:
             raise ValueError(f"fit profile: unknown fields for {size}: {sorted(bad)}")
-        SCREWS[size].update(vals)
-        SCREWS[size]["src"] = "fit profile"
+        table[size].update(vals)
+        table[size]["src"] = "fit profile"
+    SCREWS = table
 
 
 def screw(size: str) -> dict:
@@ -239,7 +241,8 @@ def screw_slot(size: str = "M3", length: float = 10.0, depth: float = 10.0, fit:
 
 def nut_trap(size: str = "M3", depth: float | None = None, fit: str | float = "slide",
              slot_to: float = 0.0):
-    """Hexagonal nut pocket from z = 0 down to -depth (default: the nut height), flats parallel to X.
+    """Hexagonal nut pocket from z = 0 down to -depth (default: the nut height plus the fit's clearance),
+    flats parallel to X; across the flats it is the nut's plus the fit's clearance (TOTAL, mm or a fit name).
     slot_to > 0 extends it along +X by that distance so the nut can be slid in from the side."""
     s = screw(size)
     depth = s["nut_h"] + clearance(fit) if depth is None else depth
@@ -290,11 +293,13 @@ def head_fits(size: str, bore: float, head: str = "counterbore", margin: float =
     return across + margin <= bore + 1e-9
 
 
-def screw_interface(size: str, fit: str, head: str, security: str | None = None, sink: float = 0.0) -> dict:
-    """Metadata describing the fastener a part expects (for design.yaml / build.json)."""
+def screw_interface(size: str, fit: str, head: str, security: str | None = None, sink: float = 0.0,
+                    id: str = "screw") -> dict:
+    """Metadata describing the fastener a part expects (for design.yaml / build.json), with an id and
+    type "screw" like every other interface record, so check_mate can compare two of them."""
     s = screw(size)
     _check_security(head, security)
-    rec = {"size": size, "fit": fit, "head": head, "hole_d": shank_d(size, fit),
+    rec = {"id": id, "type": "screw", "size": size, "fit": fit, "head": head, "hole_d": shank_d(size, fit),
            **({"head_d": s["head_d"], "head_h": s["head_h"]} if head == "counterbore" else {}),
            **({"csk_d": s["csk_d"]} if head == "countersink" else {})}
     if head == "hex":
