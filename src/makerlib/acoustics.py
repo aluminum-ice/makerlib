@@ -59,8 +59,8 @@ def pipe_length(freq: float, d: float, closed: bool = True, end="open", temp_c: 
 
 
 def note_frequency(note: str | int, a4: float = 440.0) -> float:
-    """A note's frequency in equal temperament: a name with its octave ("A4", "C#5", "Eb6") or a
-    MIDI number (69 = A4)."""
+    """A note's frequency in equal temperament: a name with its octave ("A4", "C#5", "Eb6"; any
+    letter may take # or b: "B#4" is C5, "Cb4" is B3) or a MIDI number (69 = A4)."""
     return a4 * 2 ** ((_midi(note) - 69) / 12)
 
 
@@ -68,15 +68,18 @@ def _midi(note) -> int:
     if isinstance(note, int):
         return note
     s = note.strip()
-    name, octave = (s[:2], s[2:]) if len(s) > 2 and s[1] in "#b" else (s[:1], s[1:])
-    flats = {"Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"}
-    name = flats.get(name, name).upper().replace("B#", "C")
-    if name not in NOTE_NAMES:
+    letter, rest = s[:1].upper(), s[1:]
+    shift = 0
+    if rest[:1] in ("#", "b"):                           # sharp or flat ("bb5" is B flat 5)
+        shift, rest = (1 if rest[0] == "#" else -1), rest[1:]
+    naturals = ("C", "D", "E", "F", "G", "A", "B")
+    if letter not in naturals or rest[:1] in ("#", "b"):
         raise ValueError(f"not a note: {note!r}")
     try:
-        return NOTE_NAMES.index(name) + 12 * (int(octave) + 1)
+        octave = int(rest)
     except ValueError:
         raise ValueError(f"a note needs its octave, like 'A4': {note!r}") from None
+    return NOTE_NAMES.index(letter) + shift + 12 * (octave + 1)      # B#4 is C5, Cb4 is B3
 
 
 def cents(f: float, ref: float) -> float:

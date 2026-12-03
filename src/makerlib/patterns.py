@@ -14,13 +14,16 @@ import math
 from dataclasses import dataclass, field, replace
 from solid2 import circle, cylinder, hull, intersection, linear_extrude, polygon, polyhedron, rotate, translate, union
 
+from .devices import RASPBERRY_PI_4B
 from .fit import OVERSHOOT
 from .layout import place
 from .screws import screw_hole, screw_interface
 
 # name: spacing (x, y) along the long axis, screw, board/device size, source
 PRESETS = {
-    "pi_b":        dict(spacing=(58.0, 49.0), screw="M2.5", board=(85.0, 56.0), inset=(3.5, 3.5),
+    # the Pi's holes from its record in devices (one table), as the drawing gives them
+    "pi_b":        dict(spacing=RASPBERRY_PI_4B["holes"]["spacing"], screw=RASPBERRY_PI_4B["holes"]["screw"],
+                        board=RASPBERRY_PI_4B["board"], inset=RASPBERRY_PI_4B["holes"]["inset"],
                         src="Raspberry Pi B+/2/3/4/5 mechanical drawing; your Pi cases use 58 x 49"),
     "pi_zero":     dict(spacing=(58.0, 23.0), screw="M2.5", board=(65.0, 30.0), inset=(3.5, 3.5),
                         src="Raspberry Pi Zero drawing; your files drift: 58x23, 58.5x23.5, 58.7x23.7"),
@@ -81,7 +84,7 @@ class HolePattern:
                   hole_d: float | None = None, **extra) -> dict:
         """Interface record. hole_d overrides the table's hole size when the part uses its own."""
         xs, ys = zip(*self.points)
-        fastener = screw_interface(self.screw, fit, head)
+        fastener = {k: v for k, v in screw_interface(self.screw, fit, head).items() if k not in ("id", "type")}
         if hole_d is not None:
             fastener["hole_d"] = hole_d
         return {"id": id or f"{self.name}-holes", "type": "bolt-pattern", "pattern": self.name,
