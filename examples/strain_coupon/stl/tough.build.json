@@ -1,0 +1,206 @@
+{
+ "recipe": "coupon.py",
+ "recipe_sha256": "dddb1cf90b57c3e581ef206d4dabd49bdd173b82d011f9e9eca11ae624433e65",
+ "title": "Strain coupon",
+ "recipe_version": "1.0.0",
+ "library": "makerlib 0.20.0",
+ "built": "2026-12-02T16:00:50",
+ "params_file": "params/tough.yaml",
+ "params": {
+  "strain_min": 2.0,
+  "strain_max": 8.0,
+  "strain_step": 0.5,
+  "t": 2.0,
+  "length": 13.0,
+  "depth": 6.0,
+  "root_r": 0.5,
+  "post": 3.0,
+  "side_clear": 1.2,
+  "nub": 2.0,
+  "relief": 1.0,
+  "tip_clear": 1.0,
+  "bar": 2.5,
+  "base": 14.0,
+  "panel": 9.0,
+  "label_size": 4.0,
+  "label_depth": 0.6,
+  "fn": 48
+ },
+ "changed": {
+  "strain_min": 2.0,
+  "strain_max": 8.0,
+  "t": 2.0,
+  "length": 13.0
+ },
+ "fit_profile": {
+  "path": null,
+  "overrides": {}
+ },
+ "clearances": {
+  "press": 0.1,
+  "snug": 0.2,
+  "slide": 0.25,
+  "thread": 0.3,
+  "groove": 0.4,
+  "free": 0.5,
+  "loose": 0.75
+ },
+ "strain_limits": {
+  "PLA": {
+   "once": 0.03,
+   "repeated": 0.02,
+   "across": 0.5
+  },
+  "PETG": {
+   "once": 0.04,
+   "repeated": 0.025,
+   "across": 0.6
+  },
+  "ABS/ASA": {
+   "once": 0.03,
+   "repeated": 0.02,
+   "across": 0.4
+  },
+  "nylon": {
+   "once": 0.05,
+   "repeated": 0.03,
+   "across": 0.6
+  },
+  "PC": {
+   "once": 0.04,
+   "repeated": 0.025,
+   "across": 0.4
+  },
+  "TPU": {
+   "once": 0.2,
+   "repeated": 0.1,
+   "across": 0.8
+  }
+ },
+ "default_material": "PLA",
+ "interfaces": [
+  {
+   "id": "coupon-along",
+   "type": "strain-coupon",
+   "layers": "along",
+   "tab_t_mm": 2.0,
+   "length_mm": 13.0,
+   "strains": [
+    0.02,
+    0.025,
+    0.03,
+    0.035,
+    0.04,
+    0.045,
+    0.05,
+    0.055,
+    0.06,
+    0.065,
+    0.07,
+    0.075,
+    0.08
+   ],
+   "deflections_mm": [
+    1.127,
+    1.408,
+    1.69,
+    1.972,
+    2.253,
+    2.535,
+    2.817,
+    3.098,
+    3.38,
+    3.662,
+    3.943,
+    4.225,
+    4.507
+   ]
+  },
+  {
+   "id": "coupon-across",
+   "type": "strain-coupon",
+   "layers": "across",
+   "tab_t_mm": 2.0,
+   "length_mm": 13.0,
+   "strains": [
+    0.02,
+    0.025,
+    0.03,
+    0.035,
+    0.04,
+    0.045,
+    0.05,
+    0.055,
+    0.06,
+    0.065,
+    0.07,
+    0.075,
+    0.08
+   ],
+   "deflections_mm": [
+    1.127,
+    1.408,
+    1.69,
+    1.972,
+    2.253,
+    2.535,
+    2.817,
+    3.098,
+    3.38,
+    3.662,
+    3.943,
+    4.225,
+    4.507
+   ]
+  }
+ ],
+ "flex": [],
+ "license": null,
+ "lineage": [],
+ "outputs": [
+  {
+   "part": "along",
+   "scad": "scad/tough-along.scad",
+   "fn": 48,
+   "stl": "stl/tough-along.stl",
+   "stl_sha256": "cd0f77b3fc7ad33597a5818c8471d1394ab88ab6d4643a7784ba3918c6845e10",
+   "stl_geometry_sha256": "072b93219c184a7f8f3b588b25d68cdd97ed650694c1cdde8933590ff4193f13",
+   "bbox_mm": [
+    138.217,
+    30.5,
+    6.0
+   ],
+   "bbox_min_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "volume_mm3": 19844.22,
+   "triangles": 11616,
+   "watertight": true,
+   "bodies": 1
+  },
+  {
+   "part": "across",
+   "scad": "scad/tough-across.scad",
+   "fn": 48,
+   "stl": "stl/tough-across.stl",
+   "stl_sha256": "689fbc0199793ac88505d04f72f835b7eb57e4109e85f200182e97732f4f9605",
+   "stl_geometry_sha256": "dcdd691105e6fb93e4616405074c38545894d48c83056e4fb5a4b18d90b6a3e8",
+   "bbox_mm": [
+    138.217,
+    6.0,
+    30.5
+   ],
+   "bbox_min_mm": [
+    0.0,
+    0.0,
+    0.0
+   ],
+   "volume_mm3": 19840.77,
+   "triangles": 13548,
+   "watertight": true,
+   "bodies": 1
+  }
+ ]
+}

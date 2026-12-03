@@ -11,9 +11,19 @@ fit profile: a small YAML file, e.g.
     # h2c-pla.yaml  (calibrated with the fit-test coupon)
     clearance: {slide: 0.20, groove: 0.35}
     screws: {M3: {grip_d: 2.65}}
+    strain: {material: PLA, once: 0.03, repeated: 0.02, across: 0.5}   # the strain coupon
 
 loaded with load_profile(path), the MAKERLIB_FIT_PROFILE environment variable, or a recipe's
 --fit-profile flag.
+
+Strain limits: how far a flexing part (a snap tab, a latch's jaws, a tambour's film) may bend,
+by material and by use: "once" for a part that flexes as it is assembled and is then left,
+"repeated" for one that flexes every time it is used (buttons, latches, shutters). FDM parts
+bent so that the strain pulls the layers apart ("across" the layers: a tab printed standing
+up) fail far sooner than ones bent in the layers' plane ("along"): the limit is multiplied by
+the material's `across` factor. strain_limit(material, use, layers) gives the limit;
+makerlib.flex has the beam formulas that give the strain. A profile's `strain:` section
+overrides the table (see load_profile); examples/strain_coupon prints the tabs that measure it.
 """
 from __future__ import annotations
 import copy
@@ -34,8 +44,138 @@ _CLEARANCE = {
     "loose":  (0.75, "deliberate play, trays and racks",                         "Raspberry Pi Rack v4.scad:9"),
 }
 
+# ---------------------------------------------------------------- strain limits by material
+USES = ("once", "repeated")
+LAYERS = ("along", "across")
+DEFAULT_MATERIAL = "PLA"
+
+# name: (once, repeated, across factor, where the numbers come from). Peak bending strain, as a
+# fraction (0.02 = 2 %). Only PLA's repeated 2 % is established in the designs this library grew
+# out of; every other number is a STARTING POINT to calibrate with examples/strain_coupon.
+# The snap-fit design guides (Bayer/Covestro "Snap-Fit Joints for Plastics", BASF) give, for a
+# moulded part joined once, roughly: PC 4 %, ABS 2.5 %, PA6 4 % dry / 6 % conditioned, and for a
+# joint that is often taken apart about 60 % of that: the "repeated" columns follow that ratio.
+# The across factors: FDM parts pulled across their layers break at roughly 40-70 % of the
+# in-plane strength (layer adhesion: lower for ABS/ASA and PC, which cool and shrink most,
+# higher for PETG, nylon and TPU, which weld well).
+_MATERIALS = {
+    "PLA": (0.03, 0.02, 0.5,
+            "repeated 2 %: yours (the snap pegs, hooks, latches and tambours this library grew out of); "
+            "once 3 %: starting point, repeated / 0.6 rounded down (PLA is brittle: printed, it yields "
+            "at about 2.5-3.5 % and breaks soon after); across 0.5: starting point"),
+    "PETG": (0.04, 0.025, 0.6,
+             "starting point: printed PETG yields at about 4-5 % (filament datasheets), once a little "
+             "under that, repeated 60 % of once; across 0.6 (it welds its layers well)"),
+    "ABS/ASA": (0.03, 0.02, 0.4,
+                "starting point: the guides give 2.5 % once for moulded ABS (no permanent set); ABS and ASA "
+                "yield rather than crack, so start level with PLA; across 0.4 (they shrink and delaminate)"),
+    "nylon": (0.05, 0.03, 0.6,
+              "starting point: the guides give PA6 4 % dry, 6 % conditioned (printed nylon takes up "
+              "water and ends up conditioned); repeated 60 % of once; across 0.6"),
+    "PC": (0.04, 0.025, 0.4,
+           "starting point: the guides give PC 4 % once; repeated 60 % of that; across 0.4"),
+    "TPU": (0.2, 0.1, 0.8,
+            "starting point: TPU (95A) stretches several hundred % before it breaks, so these are "
+            "where the small-deflection beam formulas stop being accurate rather than where it fails"),
+}
+_ALIASES = {"PLA+": "PLA", "ABS": "ABS/ASA", "ASA": "ABS/ASA", "PA": "nylon", "PA6": "nylon",
+            "PA12": "nylon", "NYLON": "nylon", "PCTG": "PETG", "TPE": "TPU"}
+
 _profile: dict = {}
 _profile_path: str | None = None
+
+
+def material_name(name: str | None) -> str:
+    """The table's name for a material ("abs" -> "ABS/ASA", "PA12" -> "nylon"); None gives the
+    default material (the fit profile's strain: material, else PLA)."""
+    if name is None:
+        return _strain_profile().get("material") or DEFAULT_MATERIAL
+    if not isinstance(name, str):
+        raise ValueError(f"material must be a name, not {name!r}")
+    up = name.strip().upper()
+    for k in _MATERIALS:
+        if k.upper() == up:
+            return k
+    if up in _ALIASES:
+        return _ALIASES[up]
+    raise ValueError(f"unknown material {name!r}; known: {', '.join(_MATERIALS)} "
+                     f"(or {', '.join(_ALIASES)}); pass max_strain for anything else")
+
+
+def _strain_profile() -> dict:
+    """The profile's strain section, by table name: {"material": name or None, NAME: {once, repeated, across}}."""
+    s = _profile.get("strain") or {}
+    out: dict = {"material": None}
+    if s.get("material") is not None:
+        out["material"] = material_name(s["material"])
+    top = {k: s[k] for k in ("once", "repeated", "across") if k in s}
+    if top:
+        out[out["material"]] = dict(top)
+    for k, v in s.items():
+        if k not in ("material", "once", "repeated", "across"):
+            out.setdefault(material_name(k), {}).update(v)
+    return out
+
+
+def _check_strain_section(s, where) -> None:
+    if not isinstance(s, dict):
+        raise ValueError(f"{where}: strain must be a mapping (material, once, repeated, across)")
+    if any(k in s for k in ("once", "repeated", "across")) and s.get("material") is None:
+        raise ValueError(f"{where}: strain: once/repeated/across need the material they were measured for "
+                         "(strain: {material: PLA, once: 0.03, ...})")
+    groups = [("material " + str(s.get("material")), {k: s[k] for k in ("once", "repeated", "across") if k in s})]
+    for k, v in s.items():
+        if k in ("material", "once", "repeated", "across"):
+            continue
+        try:
+            material_name(k)
+        except ValueError as e:
+            raise ValueError(f"{where}: strain: {e}") from None
+        if not isinstance(v, dict) or set(v) - {"once", "repeated", "across"}:
+            raise ValueError(f"{where}: strain: {k} takes once, repeated and across, e.g. {k}: {{once: 0.05}}")
+        groups.append((k, v))
+    if s.get("material") is not None:
+        try:
+            material_name(s["material"])
+        except ValueError as e:
+            raise ValueError(f"{where}: strain: {e}") from None
+    for name, g in groups:
+        for k, v in g.items():
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
+                raise ValueError(f"{where}: strain: {name} {k} = {v!r}: a fraction (0.02 = 2 %), more than 0 and "
+                                 "at most 1")
+
+
+def materials() -> dict:
+    """The strain-limit table in effect (after any profile), for build records and --schema."""
+    over = _strain_profile()
+    out = {}
+    for k, (once, rep, across, src) in _MATERIALS.items():
+        o = over.get(k, {})
+        out[k] = {"once": float(o.get("once", once)), "repeated": float(o.get("repeated", rep)),
+                  "across": float(o.get("across", across)),
+                  "source": "fit profile" if o else src}
+    return out
+
+
+def strain_limit(material: str | None = None, use: str = "repeated", layers: str = "along") -> float:
+    """The most a part of `material` may bend (peak strain, a fraction: 0.02 = 2 %), when it
+    flexes once (use="once": assembled and left) or again and again (use="repeated"), with the
+    strain along the layers (bent in the layers' plane: a tab printed lying down) or across them
+    (pulling the layers apart: a tab printed standing up, which takes the `across` factor).
+    material None: the fit profile's, else PLA. A fit profile's strain section overrides the table.
+
+        strain_limit()                          # 0.02: PLA, repeated, along the layers
+        strain_limit("PETG", "once", "across")  # 0.04 * 0.6
+    """
+    if use not in USES:
+        raise ValueError(f"use must be one of {USES}: 'once' for a part assembled and left, "
+                         "'repeated' for one that flexes every time it is used")
+    if layers not in LAYERS:
+        raise ValueError(f"layers must be one of {LAYERS}: 'across' when the bend pulls the layers apart "
+                         "(a tab printed standing up)")
+    m = materials()[material_name(material)]
+    return m[use] * (m["across"] if layers == "across" else 1.0)
 
 
 def clearance(kind: str | float) -> float:
@@ -71,7 +211,17 @@ def fits() -> dict:
 
 
 def load_profile(path: str | os.PathLike | None) -> dict:
-    """Load a fit profile (YAML or JSON). Passing None clears it."""
+    """Load a fit profile (YAML or JSON). Passing None clears it. Its sections:
+
+        clearance: {slide: 0.20}            # total clearances by fit name
+        screws: {M3: {grip_d: 2.65}}        # screw table overrides
+        strain:                             # strain limits (fractions: 0.02 = 2 %)
+          material: PLA                     # the default material for blocks that name none
+          once: 0.032                       # that material's limits, from the strain coupon
+          repeated: 0.021
+          across: 0.45                      # the across-the-layers factor
+          PETG: {once: 0.05, across: 0.6}   # other materials by name
+    """
     global _profile, _profile_path
     from . import screws  # screw overrides live in the screw table
     if path is None:
@@ -89,7 +239,16 @@ def load_profile(path: str | os.PathLike | None) -> dict:
     unknown = set(data.get("clearance", {})) - set(_CLEARANCE)
     if unknown:
         raise ValueError(f"{p}: unknown fits {sorted(unknown)}")
-    _profile, _profile_path = copy.deepcopy(data), str(p)
+    if data.get("strain") is not None:
+        _check_strain_section(data["strain"], p)
+    old = _profile
+    _profile = copy.deepcopy(data)
+    bad = [k for k, m in materials().items() if m["repeated"] > m["once"]]
+    if bad:
+        _profile = old
+        raise ValueError(f"{p}: strain: {', '.join(bad)} would take more flexing again and again (repeated) "
+                         "than once: repeated must be at most once")
+    _profile_path = str(p)
     from . import screws  # screw overrides live in the screw table
     screws._apply_profile(data.get("screws", {}))
     return _profile

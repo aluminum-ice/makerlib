@@ -1,0 +1,4 @@
+# PLA, PLA+, ABS/ASA, PC: 1 % to 6 % in steps of 0.5 % (1.6 thick tabs, 12 long)
+strain_min: 1.0
+strain_max: 6.0
+strain_step: 0.5

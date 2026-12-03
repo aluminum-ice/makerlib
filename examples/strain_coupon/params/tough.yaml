@@ -1,0 +1,7 @@
+# PETG and nylon: 2 % to 8 % in steps of 0.5 % (2 mm tabs, 13 long, so the last one still bends
+# less than 35 % of its length)
+strain_min: 2.0
+strain_max: 8.0
+strain_step: 0.5
+t: 2.0
+length: 13.0
