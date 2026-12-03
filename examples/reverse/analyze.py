@@ -4,6 +4,7 @@ diameter, a rounded rectangle with its corner radius, a teardrop).
 
     python analyze.py download/mystery.stl                       # summary and height profile
     python analyze.py download/mystery.3mf --z 2.5 4.5 12 --y 16  # outlines at those planes
+    python analyze.py tensioner.stl --units inch                  # an STL exported in inches
 
 A mesh has no dimensions, features or intent, only triangles. Slicing it is how you get them
 back: a slice through a hole is a circle you can fit; a step in the area profile is where one
@@ -189,8 +190,9 @@ def main(argv=None):
     ap.add_argument("--y", type=float, nargs="*", default=[], help="slice front to back at these y")
     ap.add_argument("--x", type=float, nargs="*", default=[], help="slice side to side at these x")
     ap.add_argument("--json", help="also write everything to this file")
+    ap.add_argument("--units", help="the mesh's unit, when it isn't mm (an STL in 'inch'); a 3MF's own is read")
     a = ap.parse_args(argv)
-    m = load(a.mesh)
+    m = load(a.mesh, units=a.units)
     report = {"summary": summary(m)}
     s = report["summary"]
     print("size %s mm, from %s; volume %s mm3; %d triangles; %s; %d body"
