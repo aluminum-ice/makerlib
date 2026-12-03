@@ -25,8 +25,9 @@ Every recipe then gets:
     --schema            print parameters, rules and interfaces as JSON and exit (for a UI or an assistant)
 and writes <dir>/scad/<out>.scad, <dir>/stl/<out>.stl|.3mf and <dir>/stl/<out>.build.json
 (the layout of raspberry_pi_5). The build record holds: parameters (and which changed), the recipe's
-sha256, the params file, library version, fit profile, declared interfaces and the rendered files'
-hashes/sizes.
+sha256, the params file, library version, fit profile, clearances and strain limits, declared
+interfaces, the flexing blocks' strains (`flex`: part, block, strain, limit, margin) and the
+rendered files' hashes/sizes.
 Recipes are importable too: r.build(wall=2) returns {part: solid2 object} without touching the CLI,
 each part wrapped in let($fn = ...) with its own resolution (nothing global is set).
 """
@@ -43,6 +44,7 @@ import sys
 from solid2.core.object_base import OpenSCADObject
 
 from . import fit as _fit
+from . import flex as _flex
 from .meshid import stl_fingerprint
 from . import __version__
 
@@ -98,6 +100,7 @@ class Recipe:
         self.part_fn: dict[str, int | None] = {}
         self.part_when: dict[str, object] = {}
         self._interfaces: list = []
+        self._interface_parts: list = []
         self.param("fn", fn, "", "render", "circle resolution ($fn)", 8, 512)
 
     @property
@@ -137,9 +140,12 @@ class Recipe:
         self.rules.append((check, message))
         return self
 
-    def interface(self, fn_or_dict):
-        """Declare an interface this design provides/consumes: a dict, or a function p -> dict | list."""
+    def interface(self, fn_or_dict, part: str | None = None):
+        """Declare an interface this design provides/consumes: a dict, or a function p -> dict | list.
+        part: the part it belongs to, for the build record's flex section (a record's own "part"
+        key does the same)."""
         self._interfaces.append(fn_or_dict)
+        self._interface_parts.append(part)
         return fn_or_dict
 
     def part(self, name: str = "main", fn: int | None = None, when=None):
@@ -199,11 +205,53 @@ class Recipe:
         return errs
 
     def interfaces(self, p) -> list[dict]:
+        return [rec for _, rec in self._interface_records(p)]
+
+    def _interface_records(self, p) -> list[tuple]:
         out = []
-        for i in self._interfaces:
+        for i, part in zip(self._interfaces, self._interface_parts):
             v = i(p) if callable(i) else i
-            out += v if isinstance(v, list) else [v]
+            out += [(part, rec) for rec in (v if isinstance(v, list) else [v])]
         return out
+
+    def _flex(self, p, logs: dict) -> list[dict]:
+        """The build record's flex section: one entry per flexing block, from the interfaces that
+        report a strain and its limit (makerlib.flex.report), then any other block checked while
+        building each part (logs: {part: [flex.recording() entries]}). margin is the share of the
+        limit left: 1 - strain / limit (0.1: 10 % below the limit; below 0: over it)."""
+        out = []
+
+        def add(part, block, id, what, strain, limit, material, use, layers):
+            out.append({"part": part, "block": block, "id": id, "what": what, "strain": strain,
+                        "limit": limit, "margin": round(1 - strain / limit, 3) if limit else None,
+                        "material": material, "use": use, "layers": layers})
+        for part, rec in self._interface_records(p):
+            if isinstance(rec, dict) and rec.get("strain_limit") is not None and isinstance(rec.get("strain"), (int, float)):
+                add(rec.get("part", part), rec.get("type"), rec.get("id"), None, rec["strain"], rec["strain_limit"],
+                    rec.get("material"), rec.get("use"), rec.get("layers"))
+        for part, log in logs.items():
+            for e in log:
+                same = [o for o in out if (o["block"], o["strain"], o["limit"]) == (e["block"], e["strain"], e["limit"])
+                        and o["part"] in (None, part)]
+                if same:
+                    for o in same:
+                        o["part"] = o["part"] or part
+                        o["what"] = o["what"] or e["what"]
+                    continue
+                add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"])
+        return out
+
+    def flex_report(self, parts=None, **overrides) -> list[dict]:
+        """The flex section a build with these parameters would record (see _flex), without
+        writing anything: the parts are made (not rendered) to see which blocks they check."""
+        p = self.resolve(**overrides)
+        names = self.active_parts(p) if parts in (None, "all") else [parts] if isinstance(parts, str) else parts
+        logs = {}
+        for n in names:
+            with _flex.recording() as log:
+                self.parts[n](p)
+            logs[n] = log
+        return self._flex(p, logs)
 
     def build(self, parts=None, **overrides) -> dict:
         p = self.resolve(**overrides)
@@ -220,7 +268,8 @@ class Recipe:
         return {"title": self.title, "description": self.description, "recipe": self.file.name,
                 "version": self.version, "library": f"makerlib {__version__}", "parts": list(self.parts),
                 "params": self.spec, "rules": [m for _, m in self.rules],
-                "interfaces_at_defaults": self.interfaces(self.defaults()), "fits": _fit.fits()}
+                "interfaces_at_defaults": self.interfaces(self.defaults()), "fits": _fit.fits(),
+                "materials": _fit.materials(), "default_material": _fit.material_name(None)}
 
     # ---------- command line ----------
     def _parser(self):
@@ -314,13 +363,20 @@ class Recipe:
             "params_file": self._rel(pfile) if pfile else None,
             "params": dict(p), "changed": {k: v for k, v in p.items() if v != self.spec[k]["default"]},
             "fit_profile": _fit.profile_info(), "clearances": {k: v["clearance_mm"] for k, v in _fit.fits().items()},
-            "interfaces": self.interfaces(p), "license": self.license, "lineage": self.lineage, "outputs": [],
+            "strain_limits": {k: {u: v[u] for u in ("once", "repeated", "across")} for k, v in _fit.materials().items()},
+            "default_material": _fit.material_name(None),
+            "interfaces": self.interfaces(p), "flex": self._flex(p, {}), "license": self.license,
+            "lineage": self.lineage, "outputs": [],
         }
+        logs = {}
         for n in names:
             stem = self.stem(base, n, p)
             scad = scad_dir / f"{stem}.scad"
             fn = self._fn_for(n, p, "fn" in given)
-            with_fn(self.parts[n](p), fn).save_as_scad(str(scad))
+            with _flex.recording() as logs[n]:
+                part_obj = self.parts[n](p)
+            record["flex"] = self._flex(p, logs)
+            with_fn(part_obj, fn).save_as_scad(str(scad))
             out = {"part": n, "scad": str(scad.relative_to(outdir)), "fn": fn}
             print(scad)
             fmts = (["stl"] if a.stl or a.check else []) + (["3mf"] if a.tmf else [])

@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 from solid2 import cube, linear_extrude, polygon, square, translate, union
 
+from . import flex
 from .fit import EPS, OVERSHOOT, clearance
 from .paths import TrackPath, sweep_path
 from .shapes import _dedupe, prism
@@ -47,7 +48,11 @@ class Tambour:
     film_side  "inside": the film faces the centre of the bends, the slats fan apart round them
                (3d-printy); "outside": the ribs face the centre and close up, so a tight bend
                makes them touch
-    max_strain the film's bending strain limit (2 % for PLA)
+    max_strain the film's bending strain limit, outright (default None: the limit for material,
+               use and layers: PLA flexed again and again along the layers, 2 %)
+    material, use, layers  the film's material (default PLA, or the fit profile's), "repeated"
+               (a shutter opened and closed) or "once", "along" (the film printed flat, as
+               shutter() makes it) or "across"; see makerlib.fit.strain_limit
     min_rib_ratio  slat_t must be at least this many times the film, so the slats stay rigid
                (27 times stiffer at 3) and the bending stays in the film hinges
 
@@ -65,8 +70,11 @@ class Tambour:
     fit: str | float = 0.8
     end_clear: float = 0.5
     film_side: str = "inside"
-    max_strain: float = 0.02
+    max_strain: float | None = None
     min_rib_ratio: float = 3.0
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if self.rib not in RIBS:
@@ -93,6 +101,7 @@ class Tambour:
                 f"flexes on every opening and fatigues (the 0.8 lid of the Jujumo pencil box broke). Make slat_t at "
                 f"least {need:g} (ribs {need - self.film:g} tall), e.g. 3d-printy's 1.6 slats on a 0.4 film, or a "
                 f"thinner film; or lower min_rib_ratio to accept it")
+        flex.block_limit(self)                     # a known material, use and layers
 
     # ---- sizes ----
     @property
@@ -125,7 +134,7 @@ class Tambour:
         rf = r + self._film_u()
         if rf <= 0:
             return math.inf
-        return self.film * self.pitch / (2 * self.gap * rf)
+        return flex.film_bend(self.film, self.gap * rf / self.pitch)
 
     def _collide_radius(self) -> float:
         """The centreline radius at which ribs facing the centre touch (0: never)."""
@@ -157,7 +166,7 @@ class Tambour:
         """The tightest bend (radius of the channel's centreline) each limit allows:
         "strain": the film's strain reaches max_strain; "collide": ribs facing the centre touch
         (0 with film_side="inside": they fan apart); "fit": a flat slat's corners reach the walls."""
-        return {"strain": self.film * self.pitch / (2 * self.gap * self.max_strain) - self._film_u(),
+        return {"strain": self.film * self.pitch / (2 * self.gap * flex.block_limit(self)) - self._film_u(),
                 "collide": self._collide_radius(), "fit": self._fit_radius()}
 
     def min_radius(self) -> float:
@@ -168,10 +177,11 @@ class Tambour:
     def check(self, path: TrackPath, s0=None, s1=None) -> None:
         """Refuse a path (or the span s0 to s1 of it) that bends tighter than min_radius()."""
         r, need = path.min_radius(s0, s1), self.min_radius()
+        flex.record(self, "tambour", "the film", self.strain(r))
         if r < need - 1e-9:
             raise ValueError(
                 f"the path bends to r {r:g}, tighter than this shutter can follow (r {need:.2f}: the film would "
-                f"strain {100 * self.strain(r):.1f} %, limit {100 * self.max_strain:g} %): use a larger corner "
+                f"strain {100 * self.strain(r):.1f} %, limit {100 * flex.block_limit(self):g} %): use a larger corner "
                 f"radius, a thinner film, or wider gaps")
 
     # ---- the shutter ----
@@ -272,10 +282,13 @@ class Tambour:
                                   for a, n in self._slat_corners(w, self._top(w))]))
         return translate([0, 0, -(self.end_clear + self.width)])(linear_extrude(self.width)(union()(*parts)))
 
-    def interface(self, id: str = "tambour") -> dict:
+    def interface(self, id: str = "tambour", radius: float | None = None) -> dict:
+        """The shutter's record. radius: the tightest bend of its track (path.min_radius(s0, s1)),
+        to report the film's strain there; without it the strain is None (the limit is still given)."""
         return {"id": id, "type": "tambour", "width_mm": self.width, "slat_mm": self.slat, "gap_mm": self.gap,
                 "pitch_mm": self.pitch, "slat_t_mm": self.slat_t, "film_mm": self.film, "rib": self.rib,
                 "rib_top_mm": self.rib_top, "film_side": self.film_side,
                 "channel_width_mm": round(self.channel_width, 4), "channel_height_mm": round(self.channel_height, 4),
                 "radial_clearance_mm": self.radial_clearance, "end_clear_mm": self.end_clear,
-                "min_radius_mm": round(self.min_radius(), 3)}
+                "min_radius_mm": round(self.min_radius(), 3),
+                **flex.report(self, None if radius is None else self.strain(radius))}

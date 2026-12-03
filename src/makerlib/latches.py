@@ -25,6 +25,7 @@ import math
 from dataclasses import dataclass
 from solid2 import circle, cylinder, hull, linear_extrude, polygon, rotate, square, translate, union
 
+from . import flex
 from .fit import OVERSHOOT, clearance
 from .hinges import hinge_pin, lug_profile, pin_hole
 from .screws import shank_d
@@ -32,7 +33,7 @@ from .shapes import arc_points, prism, round_corners
 
 
 def _bend_strain(t: float, deflection: float, length: float) -> float:
-    return 1.5 * t * deflection / length ** 2
+    return flex.cantilever(t, deflection, length)
 
 
 # ---------------------------------------------------------------- clip latch
@@ -51,7 +52,8 @@ class ClipLatch:
 
     The clip's jaws spread by (pin_d - mouth) / 2 each as it goes over the pin: that bending
     strain, worked out as a straight cantilever a quarter of the clip's ring long (1.5 * t * spread
-    / (pi * r_mean / 2)^2), is checked against max_strain (2 %, PLA).
+    / (pi * r_mean / 2)^2), is checked against the limit for `material`, `use` and `layers`
+    (default PLA, "repeated": 2 %; max_strain sets it outright).
 
     On the box, each pin goes through a pair of lugs either side of the latch (gap each side):
     lugs(u, v) and pin_holes(u, v) in a half's station frame (see the module), the pin at u out
@@ -79,7 +81,10 @@ class ClipLatch:
     width: float = 23.2
     gap: float = 0.2
     round_r: float = 0.4
-    max_strain: float = 0.02
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if self.mouth is None:
@@ -94,10 +99,8 @@ class ClipLatch:
             raise ValueError("ClipLatch needs arm_t, tail_d, width > 0 and bow, gap, round_r >= 0")
         if self.tail[0] <= 0:
             raise ValueError("the tail needs a length")
-        if self.strain() > self.max_strain:
-            raise ValueError(f"the clip's jaws would bend {100 * self.strain():.1f} % going over the pin (over "
-                             f"{100 * self.max_strain:.1f} %): a wider mouth (closer to the pin), a bigger ring, "
-                             "or pass max_strain for a tougher material")
+        flex.check_block(self, "clip-latch", "the clip's jaws going over the pin", self.strain(),
+                         "a wider mouth (closer to the pin), a bigger ring")
 
     @property
     def ring_hole(self) -> float:
@@ -186,7 +189,7 @@ class ClipLatch:
         return {"id": id, "type": "clip-latch", "pitch_mm": self.pitch, "pin_d_mm": self.pin_d,
                 "ring_hole_mm": round(self.ring_hole, 3), "clip_hole_mm": round(self.clip_hole, 3),
                 "mouth_mm": round(self.mouth, 3), "width_mm": self.width, "gap_mm": self.gap,
-                "strain": round(self.strain(), 4)}
+                **flex.report(self, self.strain())}
 
 
 # ---------------------------------------------------------------- knuckle hinge

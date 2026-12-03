@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from solid2 import cube, translate, rotate, offset, linear_extrude, union, cylinder, polygon, hull, mirror
 
+from . import flex as _flex
 from .fit import EPS, OVERSHOOT, clearance, slot
 from .screws import screw_hole, shank_d
 from .shapes import sweep_outline
@@ -132,7 +133,8 @@ class LipJoint:
                  springs out by bead - clearance/2 as it passes: that bending strain,
                  1.5 * t * (bead - clearance/2) / flex^2 with flex the length of wall that bends
                  (default gap + lip_h / 2, the ring alone: pass the wall's free height for a box
-                 whose walls flex) is checked against max_strain (2 %, PLA). The bead needs a
+                 whose walls flex) is checked against the limit for material / use / layers
+                 (PLA, "repeated": 2 %; max_strain sets it outright). The bead needs a
                  convex outline (rounded rectangle, stadium, circle); along a concave stretch it
                  and its groove are left out.
       swap       a 2D shape: inside it the halves trade sides, the lower half carrying the outer
@@ -155,7 +157,10 @@ class LipJoint:
     swap: object = None
     wall: float | None = None
     flex: float | None = None
-    max_strain: float = 0.02
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if self.gap < 0 or self.bead < 0:
@@ -171,10 +176,8 @@ class LipJoint:
                                  "or it doesn't snap")
             if self.bead_flat < 0 or 2 * self.bead + self.bead_flat + c > self.lip_h:
                 raise ValueError("the bead (2 x bead + bead_flat + clearance) must fit in the lip's height")
-            if self.strain() > self.max_strain:
-                raise ValueError(f"the ring would bend {100 * self.strain():.1f} % passing the bead (over "
-                                 f"{100 * self.max_strain:.1f} %): a smaller bead, a thinner ring, or pass flex, "
-                                 "the height of wall that bends")
+            _flex.check_block(self, "lip-joint", "the ring passing the bead", self.strain(),
+                             "a smaller bead, a thinner ring, or pass flex, the height of wall that bends")
 
     @property
     def recess_t(self):
@@ -189,7 +192,7 @@ class LipJoint:
             return 0.0
         t = self.ring_t if self.swap is None else max(self.ring_t, self.wall - self.recess_t)
         flex = self.flex if self.flex is not None else self.gap + self.lip_h / 2
-        return 1.5 * t * (self.bead - clearance(self.fit) / 2) / flex ** 2
+        return _flex.cantilever(t, self.bead - clearance(self.fit) / 2, flex)
 
     # -- helpers for the bead, the groove and the swap
     def _offset(self, d: float):
@@ -302,7 +305,7 @@ class LipJoint:
         if self.gap:
             out["gap_mm"] = self.gap
         if self.bead:
-            out.update(bead_mm=[self.bead, self.bead_flat], strain=round(self.strain(), 4))
+            out.update(bead_mm=[self.bead, self.bead_flat], **_flex.report(self, self.strain()))
         if self.swap is not None:
             out["swapped"] = True
         return out
@@ -415,8 +418,8 @@ class SnapPeg:
     peg() stands on z = 0, its tip at h; socket() is the cutting tool, its mouth at z = 0 going up
     (with a lead-in, running OVERSHOOT below). Both print upright without support: the barb's and
     the groove's faces are 45 degrees or steeper. The prongs' bending strain as the barb passes
-    the neck is checked against max_strain (2 %, safe for PLA): a short, fat peg with a big barb
-    would crack, so it's refused."""
+    the neck is checked against the limit for material / use / layers (PLA, "repeated": 2 %;
+    max_strain sets it outright): a short, fat peg with a big barb would crack, so it's refused."""
     d: float = 5.0
     h: float = 9.0
     barb: float = 0.3
@@ -424,8 +427,11 @@ class SnapPeg:
     slit_h: float | None = None
     release: float = 45.0
     fit: str | float = "snug"
-    max_strain: float = 0.02
+    max_strain: float | None = None
     tip: float = 0.5
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if self.slit_h is None:
@@ -438,15 +444,14 @@ class SnapPeg:
             raise ValueError("release is the barb's back face from the axis: 30 to 90 degrees")
         if self.barb_z() < 1.0 or self.slit_h > self.h - 1.0:
             raise ValueError("the peg is too short for its barb and slit")
-        if self.strain() > self.max_strain:
-            raise ValueError(f"the prongs would bend {100 * self.strain():.1f} % passing the neck (over "
-                             f"{100 * self.max_strain:.0f} %): make the peg longer or the barb smaller")
+        _flex.check_block(self, "snap-peg", "the prongs passing the neck", self.strain(),
+                         "make the peg longer or the barb smaller")
 
     def strain(self) -> float:
         """The prongs' peak bending strain as the barb passes the neck (a cantilever bent by `barb`
         at its tip)."""
         t = self.d / 2 - self.slit / 2
-        return 1.5 * t * self.barb / self.slit_h ** 2
+        return _flex.cantilever(t, self.barb, self.slit_h)
 
     def _rise(self) -> float:
         import math
@@ -478,4 +483,4 @@ class SnapPeg:
 
     def interface(self, id: str = "snap-peg") -> dict:
         return {"id": id, "type": "snap-peg", "d_mm": self.d, "h_mm": self.h, "barb_mm": self.barb,
-                "release_deg": self.release, "fit": self.fit, "strain": round(self.strain(), 4)}
+                "release_deg": self.release, "fit": self.fit, **_flex.report(self, self.strain())}

@@ -14,9 +14,12 @@ Clips that hold round or flat objects.
   inset_slot   a slot following an outline at an inset, closed where you say: a springy
                tongue (bookmark)
   SpringClip   a belt clip: spine, loop and a spring arm with a bead (spring_clip)   (MOLLE clip)
-  bend_strain  1.5 * t * deflection / L^2: every flexing block here checks it
+  bend_strain  1.5 * t * deflection / L^2 (flex.cantilever)
 
-Every block that flexes refuses sizes whose bending strain is over max_strain (2 %, PLA).
+Every block that flexes works out its bending strain with makerlib.flex and refuses sizes over
+its limit: by default PLA flexed again and again, along the layers (2 %); material=, use="once"
+| "repeated" and layers="along" | "across" pick another (makerlib.fit.strain_limit, calibrated by
+a fit profile), and max_strain= sets it outright. interface() reports the strain and the limit.
 
 round_clip is built with its axis along +Z (z = 0..length) and the opening facing +X; rotate it
 into place. The back plate sits on the -X side, opposite the opening.
@@ -26,6 +29,7 @@ import math
 from dataclasses import dataclass
 from solid2 import circle, cube, cylinder, translate, hull, polygon, linear_extrude, rotate, square, offset, union
 
+from . import flex
 from .fit import EPS, OVERSHOOT, clearance, hole
 from .shapes import arc_points, prism, teardrop
 
@@ -197,15 +201,9 @@ def pole_interface(d: float, fit: str | float = "slide", id: str = "pole") -> di
 # ---------------------------------------------------------------- flexing clips: strain
 def bend_strain(t: float, deflection: float, length: float) -> float:
     """Peak bending strain of a cantilever t thick and `length` long whose free end is pushed
-    `deflection` sideways: 1.5 * t * deflection / length^2 (as joints.SnapPeg checks it). PLA
-    takes about 2 % again and again; PETG and nylon more."""
-    return 1.5 * t * deflection / length ** 2
-
-
-def _check_strain(what: str, strain: float, max_strain: float, fix: str):
-    if strain > max_strain:
-        raise ValueError(f"{what} would bend {100 * strain:.1f} % (over {100 * max_strain:.1f} %): {fix}, "
-                         f"or pass max_strain for a tougher material")
+    `deflection` sideways: 1.5 * t * deflection / length^2 (flex.cantilever). PLA takes about 2 %
+    again and again; PETG and nylon more (makerlib.fit.strain_limit)."""
+    return flex.cantilever(t, deflection, length)
 
 
 _DIRECTIONS = {"+x": 0, "+y": 90, "-x": 180, "-y": 270}
@@ -232,13 +230,19 @@ class SnapHook:
     It prints standing, root on the bed. The flat catch face is a short overhang of `hook` mm: it
     prints for a hook up to about 1.5 mm (or use release=45).
 
-    The bending strain as the hook passes the edge, 1.5 * thickness * hook / catch_at^2, is
-    checked against max_strain (2 %, PLA) and too much is refused. The fixes, in the order to try
-    them: a smaller hook, a thinner tab, a longer arm (a bigger catch_at: sink the root into a
-    pocket below the face so the catch stays where it is). A gusset stiffens the root, so keep it
-    short. The Fluval Flex inlet cover's tab (15 wide, 2.7 thick, catch at 13.15, hook 1.45) works
-    out at 3.4 % and is refused: in PLA, make it 1.5 thick (1.9 %), or the hook 0.8 (1.9 %), or
-    the arm 17.2 long (catch_at 17.2: the root in a 4 mm pocket); in PETG pass max_strain=0.035.
+    The bending strain as the hook passes the edge, 1.5 * thickness * hook / catch_at^2 for a
+    plain tab, is checked against the limit for `material` and `use` (default PLA, "repeated":
+    2 %; layers="across" for a tab printed standing up once that is calibrated; max_strain sets
+    the limit outright) and too much is refused. A gusset stiffens the root, so the arm above it
+    bends more: the strain is worked out along the arm with the gusset's thickness
+    (flex.gusset_cantilever) and peaks at the gusset's top when it is tall. The fixes, in the
+    order to try them: a smaller hook, a thinner tab, a longer arm (a bigger catch_at: sink the
+    root into a pocket below the face so the catch stays where it is), a shorter gusset. The
+    Fluval Flex inlet cover's tab (15 wide, 2.7 thick, catch at 13.15, hook 1.45, a 1.35 x 5
+    gusset) works out at 3.4 % and is refused: in PLA, make the hook 0.8 (1.9 %), or make it 1.5
+    thick (2.3 % with that gusset: 1.9 % with a 0.5 x 1.5 root fillet in its place), or the arm
+    17.2 long (catch_at 17.2: the root in a 4 mm pocket, and the small fillet); or print it in
+    PETG with use="once".
 
     window(wall) is the mating side: the hole in a wall the hook springs into.
 
@@ -256,7 +260,10 @@ class SnapHook:
     corner_r: float | None = None
     gusset: tuple | None = None
     direction: str = "+x"
-    max_strain: float = 0.02
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if self.corner_r is None:
@@ -282,15 +289,16 @@ class SnapHook:
             gd, gh = self.gusset
             if gd <= 0 or gh <= 0 or gh >= self.catch_at:
                 raise ValueError("the gusset (depth, height) needs both > 0 and its height below the catch")
-        _check_strain("the tab", self.strain(), self.max_strain,
-                      "make the hook smaller, the tab thinner or its arm (catch_at) longer")
+        flex.check_block(self, "snap-hook", "the tab", self.strain(),
+                         "make the hook smaller, the tab thinner, its arm (catch_at) longer or the gusset shorter")
 
     def _drop(self) -> float:
         return 0.0 if self.release >= 90 else self.hook / math.tan(math.radians(self.release))
 
     def strain(self) -> float:
-        """Peak bending strain at the root as the hook passes the edge (pushed back by `hook`)."""
-        return bend_strain(self.thickness, self.hook, self.catch_at)
+        """Peak bending strain as the hook passes the edge (pushed back by `hook`): at the root,
+        or with a gusset wherever along the arm it peaks (flex.gusset_cantilever)."""
+        return flex.gusset_cantilever(self.thickness, self.hook, self.catch_at, self.gusset)[0]
 
     def lead_angle(self) -> float:
         """The lead-in ramp, degrees from the tab's axis."""
@@ -339,7 +347,7 @@ class SnapHook:
     def interface(self, id: str = "snap-hook") -> dict:
         return {"id": id, "type": "snap-hook", "width_mm": self.width, "thickness_mm": self.thickness,
                 "catch_at_mm": self.catch_at, "hook_mm": self.hook, "land_mm": self.land,
-                "release_deg": self.release, "flex_room_mm": self.hook, "strain": round(self.strain(), 4)}
+                "release_deg": self.release, "flex_room_mm": self.hook, **flex.report(self, self.strain())}
 
 
 def snap_hook(**kw):
@@ -363,7 +371,8 @@ class FlexTab:
     nub() is a cone under the pad: nub = (d at the plate, d at its tip, height), or None.
 
     Pressing the pad `travel` mm bends the neck; that strain, 1.5 * plate_t * travel / length^2,
-    is checked against max_strain (2 %, PLA). A longer neck or a thinner plate bends easier.
+    is checked against the limit for `material`, `use` and `layers` (default PLA, "repeated":
+    2 %; max_strain sets it outright). A longer neck or a thinner plate bends easier.
 
     It prints pressed face down, the nubs up (or either way: the slot is vertical, the nub a
     cone). The Flipper Wi-Fi devboard cap's two buttons:
@@ -379,7 +388,10 @@ class FlexTab:
     chamfer: float = 0.0
     nub: tuple | None = (2.5, 0.4, 1.5)
     travel: float = 0.3
-    max_strain: float = 0.02
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if min(self.pad_d, self.neck_w, self.plate_t, self.slot, self.travel) <= 0:
@@ -392,11 +404,11 @@ class FlexTab:
             d0, d1, h = self.nub
             if not (0 <= d1 <= d0 and h > 0 and d0 <= self.pad_d + 2 * self.slot):
                 raise ValueError("nub = (d at the plate, d at the tip, height): d0 >= d1 >= 0, h > 0, d0 no wider than the pad")
-        _check_strain("the button's neck", self.strain(), self.max_strain,
-                      "make the neck longer, the plate thinner or the travel smaller")
+        flex.check_block(self, "flex-tab", "the button's neck", self.strain(),
+                         "make the neck longer, the plate thinner or the travel smaller")
 
     def strain(self) -> float:
-        return bend_strain(self.plate_t, self.travel, self.length)
+        return flex.cantilever(self.plate_t, self.travel, self.length)
 
     def _parts(self):
         """The tongue as convex pieces: the pad and the neck (run past the root, cut off later)."""
@@ -439,7 +451,7 @@ class FlexTab:
         return {"id": id, "type": "flex-tab", "pad_d_mm": self.pad_d, "neck_w_mm": self.neck_w,
                 "length_mm": self.length, "plate_t_mm": self.plate_t, "slot_mm": self.slot,
                 "travel_mm": self.travel, "nub_mm": list(self.nub) if self.nub else None,
-                "strain": round(self.strain(), 4)}
+                **flex.report(self, self.strain())}
 
 
 def flex_tab(**kw):
@@ -487,7 +499,8 @@ class SpringClip:
     Opening it to take a strap `holds` thick bends the arm by holds - gap. The strain, worked out
     as a straight cantilever from the loop's bottom to the contact point (1.5 * arm_t *
     (holds - gap) / (contact - arm_t / 2)^2, pessimistic for the curved arm), is checked against
-    max_strain (2 %, PLA).
+    the limit for `material`, `use` and `layers` (default PLA, "repeated": 2 %; max_strain sets
+    it outright).
 
     The MOLLE spring clip (a 2.2 arm within 0.5 of a 1 mm spine, r1 bead, 10 wide):
 
@@ -504,7 +517,10 @@ class SpringClip:
     flare: float = 15.0
     tip_r: float = 1.0
     holds: float = 2.0
-    max_strain: float = 0.02
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if min(self.length, self.width, self.spine_t, self.loop_r, self.arm_t, self.tip_r) <= 0:
@@ -519,8 +535,8 @@ class SpringClip:
             raise ValueError("the clip only grips something thicker than its gap: holds > gap")
         if self.contact > self.length:
             raise ValueError("the contact point is above the spine's top: a longer spine or a lower contact")
-        _check_strain("the arm", self.strain(), self.max_strain,
-                      "make the arm thinner, the contact higher (a longer arm) or the gap bigger")
+        flex.check_block(self, "spring-clip", "the arm", self.strain(),
+                         "make the arm thinner, the contact higher (a longer arm) or the gap bigger")
 
     def _centres(self):
         t = self.arm_t
@@ -535,7 +551,7 @@ class SpringClip:
         return (u * u + b * b - r1 * r1) / (2 * (r1 - u))
 
     def strain(self) -> float:
-        return bend_strain(self.arm_t, self.holds - self.gap, self.contact - self.arm_t / 2)
+        return flex.cantilever(self.arm_t, self.holds - self.gap, self.contact - self.arm_t / 2)
 
     def profile(self):
         t = self.arm_t
@@ -571,7 +587,7 @@ class SpringClip:
     def interface(self, id: str = "spring-clip") -> dict:
         return {"id": id, "type": "spring-clip", "holds_mm": self.holds, "gap_mm": self.gap,
                 "width_mm": self.width, "contact_mm": self.contact, "arm_r_mm": round(self.arm_r(), 3),
-                "strain": round(self.strain(), 4)}
+                **flex.report(self, self.strain())}
 
 
 def spring_clip(**kw):

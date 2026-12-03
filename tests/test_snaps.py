@@ -49,10 +49,12 @@ FLUVAL = dict(width=15, thickness=2.7, length=19.1, catch_at=13.15, hook=1.45, l
 def test_fluval_tab_is_refused_and_the_fixes_pass():
     with pytest.raises(ValueError, match=r"3\.4 %"):
         SnapHook(**FLUVAL)
-    assert SnapHook(**{**FLUVAL, "thickness": 1.5}).strain() < 0.02
+    # 0.21: the strain counts the gusset (a tall one raises it): the thinner tab and the longer arm
+    # pass with a 0.5 x 1.5 root fillet in place of the 1.35 x 5 gusset (tests/test_flex.py)
+    assert SnapHook(**{**FLUVAL, "thickness": 1.5, "gusset": (0.5, 1.5)}).strain() < 0.02
     assert SnapHook(**{**FLUVAL, "hook": 0.8}).strain() < 0.02
-    assert SnapHook(**{**FLUVAL, "catch_at": 17.2, "length": 23.15}).strain() < 0.02
-    assert SnapHook(**FLUVAL, max_strain=0.035).strain() == pytest.approx(1.5 * 2.7 * 1.45 / 13.15 ** 2)
+    assert SnapHook(**{**FLUVAL, "catch_at": 17.2, "length": 23.15, "gusset": (0.5, 1.5)}).strain() < 0.02
+    assert SnapHook(**FLUVAL, max_strain=0.035).strain() == pytest.approx(0.03379, abs=1e-5)
     assert bend_strain(2.7, 1.45, 13.15) == pytest.approx(0.03396, abs=1e-5)
 
 
