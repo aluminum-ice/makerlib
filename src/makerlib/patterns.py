@@ -12,7 +12,7 @@ A pattern is an interface: two parts that share one fit each other. Patterns are
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field, replace
-from solid2 import circle, cylinder, hull, intersection, linear_extrude, polygon, rotate, translate, union
+from solid2 import circle, cylinder, hull, intersection, linear_extrude, polygon, polyhedron, rotate, translate, union
 
 from .fit import OVERSHOOT
 from .layout import place
@@ -31,7 +31,15 @@ PRESETS = {
     "fan_40":      dict(spacing=(32.0, 32.0), screw="M3", board=(40.0, 40.0), inset=(4.0, 4.0), src="40 mm fan"),
     "bambu_h2_exhaust": dict(spacing=(143.0, 108.0), screw="M3", board=None, inset=None,
                         src="measured from the H2 air filter base and the H2D exhaust (2026-11)"),
+    # a line of holes, not a rectangle: "points" gives them
+    "bottle_cage": dict(spacing=(64.0, 0.0), screw="M5", board=None, inset=None, points=((-32.0, 0.0), (32.0, 0.0)),
+                        src="bicycle bottle-cage bosses: 2 x M5 rivnuts 64 mm apart (ISO 4210-7 leaves it open; "
+                            "the de-facto standard every frame and cage uses)"),
+    "bottle_cage_3": dict(spacing=(128.0, 0.0), screw="M5", board=None, inset=None,
+                          points=((-64.0, 0.0), (0.0, 0.0), (64.0, 0.0)),
+                          src="three bottle bosses in a line, 64 mm apart (bikepacking forks and down tubes)"),
 }
+BOTTLE_CAGE_SPACING = 64.0     # mm between a bicycle's bottle-cage bosses (M5)
 
 
 @dataclass(frozen=True)
@@ -83,8 +91,12 @@ class HolePattern:
 
 
 def hole_pattern(name_or_spacing="pi_b", screw: str | None = None, long_axis: str = "x") -> HolePattern:
-    """A named preset ("pi_b", "pi_zero", "drive_2_5", "fan_30", "fan_40", "bambu_h2_exhaust")
-    or a rectangular (dx, dy) pattern, centred on the origin."""
+    """A named preset ("pi_b", "pi_zero", "drive_2_5", "fan_30", "fan_40", "bambu_h2_exhaust", and
+    the lines "bottle_cage" (2 x M5, 64 apart) and "bottle_cage_3") or a rectangular (dx, dy)
+    pattern, centred on the origin.
+
+        cage = hole_pattern("bottle_cage")             # points (-32, 0) and (32, 0), M5
+    """
     if isinstance(name_or_spacing, str):
         if name_or_spacing not in PRESETS:
             raise ValueError(f"unknown pattern {name_or_spacing!r}; known: {', '.join(PRESETS)}")
@@ -95,6 +107,8 @@ def hole_pattern(name_or_spacing="pi_b", screw: str | None = None, long_axis: st
         dx, dy = name_or_spacing
         name, board, src, screw = f"rect_{dx:g}x{dy:g}", None, "custom", screw or "M3"
     pts = ((-dx / 2, -dy / 2), (dx / 2, -dy / 2), (dx / 2, dy / 2), (-dx / 2, dy / 2))
+    if isinstance(name_or_spacing, str) and "points" in PRESETS[name_or_spacing]:
+        pts = PRESETS[name_or_spacing]["points"]
     hp = HolePattern(name, pts, screw, board, src)
     return hp.swap_xy() if long_axis == "y" else hp
 
@@ -540,3 +554,143 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
     cutter = translate([0, 0, -depth - OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(holes2d))
     return Perforation(cutter, holes2d, len(centres), whole, part, open_area, abs(_area(outline)),
                        pitch, row_pitch, tuple(centres))
+
+
+# ---------------------------------------------------------------- textures wrapped round a body
+WRAP_MOTIFS = ("scales", "ribs", "diamonds", "dimples")
+
+
+def _motif(name, size, w, p):
+    """A built-in motif: f(x, y) in 0..1, x round and y up (mm) from the motif's centre, in a cell
+    w round by p tall."""
+    if name == "scales":                     # a shingle: thickest at its lower rim, thinning to its top
+        rho = (size or w) / 2
+        return lambda x, y: (0.5 - y / (2 * rho)) if x * x + y * y <= rho * rho else 0.0
+    if name == "ribs":                       # a half-round rib along the cell
+        half = (size or w / 2) / 2
+        return lambda x, y: math.sqrt(max(0.0, 1 - (x / half) ** 2))
+    if name == "diamonds":                   # a pyramid whose base is the cell's inscribed diamond
+        return lambda x, y: max(0.0, 1 - 2 * abs(x) / w - 2 * abs(y) / p)
+    rho = (size or 0.8 * min(w, p)) / 2      # dimples: a spherical cap
+    return lambda x, y: math.sqrt(max(0.0, 1 - (x * x + y * y) / (rho * rho)))
+
+
+def _base_fn(base):
+    if callable(base):
+        return base
+    if isinstance(base, (int, float)):
+        return lambda z, r=float(base): r
+    pts = sorted((float(z), float(r)) for r, z in base)
+    if len(pts) < 2:
+        raise ValueError("a base profile needs at least 2 (r, z) points")
+
+    def f(z):
+        if z <= pts[0][0]:
+            return pts[0][1]
+        for (z0, r0), (z1, r1) in zip(pts, pts[1:]):
+            if z <= z1:
+                return r0 if z1 - z0 < 1e-12 else r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+        return pts[-1][1]
+    return f
+
+
+def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float | None = None, depth: float = 1.0,
+                 size: float | None = None, stagger: float = 0.5, tilt: float = 0.0, band=None,
+                 overhang: float | None = 45.0, res: float = 0.4):
+    """A solid of revolution about the z axis, from z = 0 to h, with a texture wrapped round it:
+    rows of motifs (fish scales, ribs, diamonds, dimples) standing out of (or sunk into) its
+    surface, made as one polyhedron (a few hundred motifs unioned as solids take OpenSCAD minutes).
+    Any part of the texture that would overhang more than `overhang` degrees is filled below at
+    that angle, so it prints upright without support: a scale's lower rim gets a 45 degree
+    chamfer under it, a dimple's top edge a 45 degree slope.
+
+    base      the surface the texture stands on: a radius (a cylinder), a lathe profile
+              [(r, z), ...] (straight between the points) or a function r(z) (mm). The solid
+              fills it to the axis; cut a cavity out of it
+    h         the height (mm)
+    motif     "scales" (shingles, thickest at their lower rim: the Textured Container's), "ribs"
+              (half-round, along z; tilt them for a helix), "diamonds" (pyramids, a diamond
+              knurl), "dimples" (spherical caps; give a negative depth to sink them), or a
+              function f(x, y, w, p) -> 0..1: the relief at (x round, y up) mm from a motif's
+              centre, in a cell w round by p tall
+    per_row   motifs round the circumference; a cell is w = 2 pi r / per_row round (at the
+              local radius, so the motifs follow a tapering base)
+    pitch     the rows' spacing along z (mm); default w at z = 0
+    depth     how far a motif stands out (mm, square to the axis); negative sinks it in
+    size      the motif's size (mm): a scale's or a dimple's diameter (default w, 0.8 of the
+              smaller side), a rib's width (default w / 2)
+    stagger   how far each row is turned from the one below, in cells (0.5: half a cell)
+    tilt      the columns' lean from the axis (degrees): ribs become helical
+    band      (z0, z1): where the rows are (default the whole height); a motif may reach past
+              the band's ends by its own size
+    overhang  the steepest overhang left, degrees from vertical (None: as drawn)
+    res       the mesh's spacing round and along z (mm): finer is truer and slower
+
+    Frame: the axis is z, the solid from z = 0 to h.
+
+        body = wrap_pattern(16, 31, "scales", per_row=16, pitch=2.9, depth=1.6, size=6.4, band=(4.9, 31))
+    """
+    if h <= 0 or per_row < 1 or res <= 0:
+        raise ValueError("wrap_pattern needs h > 0, per_row >= 1 and res > 0")
+    if not callable(motif) and motif not in WRAP_MOTIFS:
+        raise ValueError(f"motif must be one of {WRAP_MOTIFS} or a function f(x, y, w, p): got {motif!r}")
+    if overhang is not None and not 0 < overhang < 90:
+        raise ValueError("overhang must be between 0 and 90 degrees (or None)")
+    rb = _base_fn(base)
+    z0, z1 = (0.0, float(h)) if band is None else (float(band[0]), float(band[1]))
+    if not 0 <= z0 < z1 <= h:
+        raise ValueError("band must be (z0, z1) with 0 <= z0 < z1 <= h")
+    r_ref = rb(0.0)
+    if r_ref <= 0:
+        raise ValueError("the base's radius must be > 0")
+    p = float(pitch) if pitch else 2 * math.pi * r_ref / per_row
+    if p <= 0:
+        raise ValueError("pitch must be > 0")
+    rows = max(1, round((z1 - z0) / p))
+    zs = sorted(set([h * k / math.ceil(h / res) for k in range(math.ceil(h / res) + 1)] + [z0, z1]))
+    r_max = max(rb(z) for z in zs) + max(depth, 0.0)
+    cols = per_row * max(2, math.ceil(2 * math.pi * r_max / per_row / res))
+    tan_tilt = math.tan(math.radians(tilt))
+    base_r = [rb(z) for z in zs]
+    if min(base_r) <= 0:
+        raise ValueError("the base's radius must stay > 0")
+    grid = []
+    for z, r in zip(zs, base_r):
+        w = 2 * math.pi * r / per_row
+        f = motif if callable(motif) else None
+        g = (lambda x, y, w=w: f(x, y, w, p)) if f else _motif(motif, size, w, p)
+        jz = math.floor((z - z0) / p)
+        row = []
+        for i in range(cols):
+            u = i / cols * per_row - z * tan_tilt / w           # cells round from theta = 0
+            best = 0.0
+            for j in (jz - 1, jz, jz + 1):
+                if not 0 <= j < rows:
+                    continue
+                uc = u - j * stagger - 0.5                     # the row's motif centres are at whole uc
+                y = z - (z0 + (j + 0.5) * p)
+                for c in (round(uc) - 1, round(uc), round(uc) + 1):
+                    best = max(best, min(1.0, g((uc - c) * w, y)))
+            row.append(r + depth * best)
+        grid.append(row)
+    if overhang is not None:                                    # fill under what overhangs, from the top down
+        t = math.tan(math.radians(overhang))
+        for k in range(len(zs) - 2, -1, -1):
+            dz = zs[k + 1] - zs[k]
+            for i in range(cols):
+                above = grid[k + 1][i]
+                fill = min(above - dz * t, base_r[k] + (above - base_r[k + 1]))
+                if fill > grid[k][i]:
+                    grid[k][i] = fill
+    pts, faces = [], []
+    for z, row in zip(zs, grid):
+        pts += [(rr * math.cos(2 * math.pi * i / cols), rr * math.sin(2 * math.pi * i / cols), z) for i, rr in enumerate(row)]
+    faces.append(list(range(cols)))
+    for k in range(len(zs) - 1):
+        lo, hi = k * cols, (k + 1) * cols
+        for i in range(cols):
+            j = (i + 1) % cols
+            faces += [[lo + i, hi + i, hi + j], [lo + i, hi + j, lo + j]]
+    top = (len(zs) - 1) * cols
+    faces.append([top + i for i in reversed(range(cols))])
+    return polyhedron(points=pts, faces=faces)
