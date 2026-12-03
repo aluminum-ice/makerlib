@@ -2,7 +2,7 @@
 Cut-out features: connector windows, rounded cut-out boxes, vent slots, bores, recesses, text labels,
 slots round a tube (ring_slot) and a dial's numbers (arc_scale). And two things that stand out of a
 vertical face and still print without support: a pull handle (pull_handle) and the ramp under a
-knob or boss (support_wedge).
+knob or boss (support_wedge). And a knob printed on its own with pegs, and their holes (PegKnob).
 
 Window cutters are centred on the origin in X and Z and run through a wall along +Y, from
 y = -OVERSHOOT to y = wall + OVERSHOOT. Rotate them for other faces. rounded_cutout is
@@ -17,6 +17,7 @@ them to the surface and subtract (or add) them.
 """
 from __future__ import annotations
 import math
+from dataclasses import dataclass
 from solid2 import circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
 
 from .fit import EPS, OVERSHOOT, clearance
@@ -374,3 +375,103 @@ def support_wedge(width: float | None, reach: float, angle: float = 60.0, sectio
     def at(y, z=0.0):            # a thin slice of the section, ending at y, lowered by z
         return translate([0, y, -z])(rotate([90, 0, 0])(linear_extrude(EPS)(section)))
     return hull()(at(-reach + EPS), at(EPS), at(EPS, drop))
+
+
+# ---------------------------------------------------------------- a knob on pegs
+@dataclass
+class PegKnob:
+    """A knob printed on its own, face down, with alignment pegs that go into holes in a drawer's
+    front: the knob and its holes from one set of numbers (the HIVE 2.0 knob: a hexagon 15 across
+    flats, 9 thick, a 1.5 V-groove round its middle for the fingers, two 3 mm pegs 2.5 long, 8.66
+    apart). Print it on instead (support_wedge) if you'd rather not glue.
+
+    shape2d    the knob's outline: a CONVEX polygon() / square() / circle() or points, centred on
+               the knob's axis
+    t          its thickness, mm (face to back)
+    pegs       the pegs' centres (x, y) on the back
+    peg_d, peg_l   the pegs' diameter and length, mm; `tip` chamfers their ends
+    fit        the holes: total clearance on the pegs, a name or mm ("press", 0.1: pushed in and
+               holds; the HIVE 2.0's 3.4 holes for 3.0 pegs are 0.4, "groove": a glued fit)
+    groove     a 45 degree V-groove this deep round the side at groove_at (default t / 2), mm
+    edge       a 45 degree chamfer round the face's edge (it prints on the bed), mm
+
+    Frames: knob() as it prints, the face on z = 0, the back at z = t, the pegs standing up from
+    it. holes() the cutter for the drawer's front: the front's face at z = 0, the holes going
+    down (into the plate) `depth` (default peg_l + 0.5), overshooting up; the knob's axis on x = y = 0.
+
+        k = PegKnob(hex_profile(15, center=True), 9, pegs=[(-4.33, 0), (4.33, 0)], groove=1.5)
+        knob = k.knob(); front -= k.holes().translate(where)
+    """
+    shape2d: object
+    t: float = 9.0
+    pegs: tuple = ((-4.33, 0.0), (4.33, 0.0))
+    peg_d: float = 3.0
+    peg_l: float = 2.5
+    fit: str | float = "press"
+    groove: float = 0.0
+    groove_at: float | None = None
+    edge: float = 0.0
+    tip: float = 0.4
+
+    def __post_init__(self):
+        from .patterns import _inset, _is_convex, _outline_points
+        pts = _outline_points(self.shape2d)
+        if pts is None or not _is_convex(pts):
+            raise ValueError("PegKnob needs a convex outline: points or polygon() / square() / circle()")
+        self._pts = pts
+        if min(self.t, self.peg_d, self.peg_l) <= 0 or min(self.groove, self.edge, self.tip) < 0:
+            raise ValueError("PegKnob needs t, peg_d, peg_l > 0 and groove, edge, tip >= 0")
+        if self.tip >= min(self.peg_d / 2, self.peg_l / 2):
+            raise ValueError("the pegs' tip chamfer must be under half their diameter and length")
+        g, m = self.groove, self.mid
+        if g and not (self.edge + g < m and m + g < self.t):
+            raise ValueError("the groove (and the face's edge chamfer) must fit in the knob's thickness")
+        room = _inset(pts, self.peg_d / 2 + 0.8)
+        for x, y in self.pegs:
+            if not room or not _inside_convex((x, y), room):
+                raise ValueError(f"the peg at ({x}, {y}) is off the knob: keep 0.8 of its back round each peg")
+
+    @property
+    def mid(self) -> float:
+        return self.t / 2 if self.groove_at is None else float(self.groove_at)
+
+    @property
+    def hole_d(self) -> float:
+        return self.peg_d + clearance(self.fit)
+
+    def knob(self):
+        """The knob as it prints: face on z = 0, pegs up."""
+        from .storage import _offset_loft
+        e, g, m, t = self.edge, self.groove, self.mid, self.t
+        lv = [(0, e)] if e else [(0, 0)]
+        lv += [(e, 0)] if e else []
+        lv += [(m - g, 0), (m, g), (m + g, 0), (t, 0)] if g else [(t, 0)]
+        body = _offset_loft(self._pts, lv)
+        r, L, c = self.peg_d / 2, self.peg_l, self.tip
+        peg = rotate_extrude()(polygon([(0, -EPS), (r, -EPS), (r, L - c), (r - c, L), (0, L)]))
+        return union()(body, *[translate([x, y, t])(peg) for x, y in self.pegs])
+
+    def holes(self, fit: str | float | None = None, depth: float | None = None):
+        """Cutter for the pegs' holes: entry at z = 0 going down `depth` (default peg_l + 0.5)."""
+        d = self.peg_d + clearance(self.fit if fit is None else fit)
+        depth = self.peg_l + 0.5 if depth is None else float(depth)
+        if depth <= 0:
+            raise ValueError("the holes need depth > 0")
+        return union()(*[translate([x, y, -depth])(cylinder(d=d, h=depth + OVERSHOOT)) for x, y in self.pegs])
+
+    def interface(self, id: str = "peg-knob") -> dict:
+        return {"id": id, "type": "peg-knob", "t_mm": self.t, "peg_d_mm": self.peg_d, "peg_l_mm": self.peg_l,
+                "hole_d_mm": round(self.hole_d, 3), "fit": self.fit, "pegs_mm": [list(p) for p in self.pegs],
+                "groove_mm": self.groove}
+
+
+def _inside_convex(p, poly) -> bool:
+    n = len(poly)
+    return all((poly[(i + 1) % n][0] - poly[i][0]) * (p[1] - poly[i][1])
+               - (poly[(i + 1) % n][1] - poly[i][1]) * (p[0] - poly[i][0]) >= -1e-9 for i in range(n))
+
+
+def peg_knob(shape2d, t: float = 9.0, pegs=((-4.33, 0.0), (4.33, 0.0)), peg_d: float = 3.0, peg_l: float = 2.5,
+             **kw) -> PegKnob:
+    """PegKnob(shape2d, t, pegs, peg_d, peg_l, ...): .knob() and .holes(fit)."""
+    return PegKnob(shape2d, t, tuple(tuple(p) for p in pegs), peg_d, peg_l, **kw)
