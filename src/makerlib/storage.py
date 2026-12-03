@@ -13,6 +13,9 @@ Storage: bins and drawers drawn from their end view, and the slot a drawer slide
   SpineTray      a drawer of front plate, floor and a spine with rails, and the bins that hang on
                  the rails as its sides (spine_tray, spine_bin)   (HIVE Evo Customizable drawer)
   cell_tray      a drop-in insert: compartments in any plan outline        (Altoids organisers)
+  Nesting        how tapered cups stack: their pitch, and whether the taper wedges (atan(mu))
+  vase_body      a cup or vase from its outside: solid for spiral vase mode, or shelled
+                                                                        (the paint mixing cups)
 
 Profiles are given as numbers (a list of (u, v) points, or polygon() / square(), as
 chamfer_corners_2d makes them), because the trays work out sizes from them: u runs across the
@@ -765,8 +768,44 @@ def spine_bin(profile2d, units: int = 1, side: str = "right", length: float = 77
 
 
 # ---------------------------------------------------------------- compartment inserts
+def _round_fn(r: float, tol: float = 0.02) -> int:
+    """Sides for a small round (a cell's floor sphere, a corner post) of radius r: enough that a
+    side's chord strays at most tol mm from the circle, a multiple of 4, at least 12."""
+    n = math.pi / math.acos(max(-1.0, 1 - tol / r)) if r > tol else 3
+    return max(12, 4 * math.ceil(n / 4))
+
+
+def _cell_cutter(x, y, w, d, floor, h, r, rc, fast):
+    """A rectangular cell's cutter, from its floor up through h + OVERSHOOT: floor edges rounded
+    to r (spheres in its corners), upright corners to rc (posts)."""
+    from solid2 import cube, cylinder, hull, sphere
+    if r <= 0 and rc <= 0:
+        return translate([x, y, floor])(cube([w, d, h + OVERSHOOT - floor]))
+    def corners(q):                                           # one per distinct centre (a scoop has 2)
+        return sorted({(cx, cy) for cx in (x + q, x + w - q) for cy in (y + q, y + d - q)})
+    z = floor + r
+    if r > 0 and fast:
+        # n sides: OpenSCAD's sphere has n / 2 rings, the lowest pi / n off the pole and none on
+        # the equator, so a sphere of r / cos(pi / n) puts that ring on the floor and the two
+        # beside the equator at r: the floor and the walls where they were asked, as with $fn
+        n = _round_fn(r)
+        big = r / math.cos(math.pi / n)
+        low = [translate([cx, cy, z])(sphere(r=big, _fn=n)) for cx, cy in corners(r)]
+    elif r > 0:
+        low = [translate([cx, cy, z])(sphere(r=r)) for cx, cy in
+               [(x + r, y + r), (x + w - r, y + r), (x + r, y + d - r), (x + w - r, y + d - r)]]
+    else:
+        low = []
+    if rc > 0:
+        top = [translate([cx, cy, z])(cylinder(r=rc, h=h + OVERSHOOT - z, _fn=_round_fn(rc))) for cx, cy in corners(rc)]
+    else:
+        top = [translate([x, y, h])(cube([w, d, OVERSHOOT]))]
+    return hull()(*low, *top)
+
+
 def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=(1, 1), divider_t: float | None = None,
-              floor_r: float = 0.0, scoop: bool = False, divider_h: float | None = None):
+              floor_r: float = 0.0, scoop: bool = False, divider_h: float | None = None, corner_r: float = 0.0,
+              fast: bool = True):
     """A drop-in insert or a block of pockets in any plan outline: the outline `h` tall, its
     inside (the outline moved in by `wall`) divided into cells `divider_t` apart, `floor` above
     the bottom (an Altoids tin's organisers, a capsule's shaker insert, a firestarter's pockets).
@@ -782,13 +821,24 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
     floor_r    the rectangular cells' floor edges rounded to this radius, mm (Altoids: 1.4; where
                the outline clips a cell, that edge stays square)
     scoop      rectangular cells get a half-round floor across their narrow side (radius half
-               the narrow side): a scoop to slide small parts out
+               the narrow side): a scoop to slide small parts out. It replaces floor_r
     divider_h  the dividers stop this high (default h): above it the inside is one open pocket
+    corner_r   the rectangular cells' upright corners rounded to this radius, mm, straight up
+               from the floor's rounding (capped at half the cell's narrow side). 0: square
+               corners; with floor_r or scoop they then lean from the floor's rounding out to
+               square at the top (the 0.23 cells), so give corner_r = floor_r for upright ones.
+               corner_r = half the narrow side with scoop: round-ended cells, upright
+    fast       the floor's spheres and the corner posts get their sides from their radius (a
+               side strays at most 0.02 mm from the circle: 20 for r 1.4), not the part's $fn,
+               so a rounded tray renders 5-25x faster (3 x 2 cells, floor_r 1.4: 18 s -> 1.1 s
+               at $fn 96; the floor and walls stay put, the rounding moves under 0.02 mm).
+               False: the spheres at $fn, as 0.23 made them (for one release)
 
         tin = cell_tray(rounded_rect([90.17, 55.58], 12.5), 19.05, 1.5, 2, cells=(3, 2), floor_r=1.4)
+        tin = cell_tray(rounded_rect([89.67, 55.08], 12.25), 18.55, cells=(3, 2), floor_r=1.5, corner_r=1.5)
         shaker = cell_tray(circle(d=18.7), 69.7, wall=1.0, floor=2)
     """
-    from solid2 import cube, hull, offset, sphere
+    from solid2 import offset
     pts = _outline_points(outline2d)
     shape = polygon(pts) if pts is not None else outline2d
     box = _bbox(pts) if pts is not None else _plan_bbox(outline2d)
@@ -815,8 +865,8 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
         items = list(cells)
         if not items:
             raise ValueError("cells is (cols, rows) or a list of (x, y, w, d) / 2D shapes")
-    if floor_r < 0:
-        raise ValueError("floor_r must be >= 0")
+    if floor_r < 0 or corner_r < 0:
+        raise ValueError("floor_r and corner_r must be >= 0")
     top = h + OVERSHOOT
     pockets = []
     for it in items:
@@ -825,12 +875,7 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
             if w <= 0 or d <= 0:
                 raise ValueError("a cell (x, y, w, d) needs w and d > 0")
             r = min(w, d) / 2 if scoop else min(floor_r, min(w, d) / 2, h - floor)
-            if r > 0:
-                cs = [(x + r, y + r), (x + w - r, y + r), (x + r, y + d - r), (x + w - r, y + d - r)]
-                cut = hull()(*[translate([cx, cy, floor + r])(sphere(r=r)) for cx, cy in cs],
-                             translate([x, y, h])(cube([w, d, OVERSHOOT])))
-            else:
-                cut = translate([x, y, floor])(cube([w, d, top - floor]))
+            cut = _cell_cutter(x, y, w, d, floor, h, r, min(corner_r, min(w, d) / 2), fast)
         else:
             cut = translate([0, 0, floor])(linear_extrude(top - floor)(it))
         pockets.append(cut)
@@ -868,3 +913,133 @@ def _plan_bbox(obj):
         dx, dy = (list(params["v"]) + [0, 0])[:2]
         return x0 + dx, y0 + dy, x1 + dx, y1 + dy
     return None
+
+
+# ---------------------------------------------------------------- cups and pots: nesting, vase mode
+@dataclass
+class Nesting:
+    """How tapered cups (pots, trays, buckets) stack inside each other, and whether they wedge.
+    Two cups whose walls lean `draft` degrees from vertical nest until the inner one's outside
+    meets the outer one's inside: wedge_pitch apart along the axis. A taper shallower than the
+    friction angle (atan(friction)) is self-locking: pushed in, the cups stay stuck. `lift` holds
+    each cup that much above wedging (a bead or ledge round the outside resting on the rim
+    below) so they come apart; with a self-locking taper and no lift it refuses, unless lock=True
+    (you want them to wedge).
+
+    draft     the wall's lean from vertical, degrees (0 < draft < 90)
+    wall      the wall's thickness square to it, mm (vase mode: the slicer's line width)
+    friction  the friction coefficient of the cups on each other (PLA on PLA: 0.3 to 0.4)
+    lift      how far above wedging each cup is held, mm (0: none)
+    lock      allow a self-locking taper with no lift
+
+    wall_h is the wall across (horizontally), wedge_pitch the axial spacing when the walls touch,
+    pitch the spacing they stack at (wedge_pitch + lift), radial_gap the gap left between the
+    walls by the lift, friction_angle and self_locking as above.
+
+        n = Nesting(draft=10, wall=1.0, lift=2.0)        # the paint cups: pitch 7.8, self-locking
+        stack_h = cup_h + (count - 1) * n.pitch
+    """
+    draft: float
+    wall: float
+    friction: float = 0.35
+    lift: float = 0.0
+    lock: bool = False
+
+    def __post_init__(self):
+        if not 0 < self.draft < 90:
+            raise ValueError("the draft is the wall's lean from vertical: 0 < draft < 90 degrees")
+        if self.wall <= 0 or self.friction <= 0 or self.lift < 0:
+            raise ValueError("Nesting needs wall > 0, friction > 0 and lift >= 0")
+        if self.self_locking and not self.lift and not self.lock:
+            raise ValueError(f"a {self.draft:g} degree taper is shallower than the friction angle "
+                             f"({self.friction_angle:.1f} degrees, atan({self.friction:g})): nested cups would wedge. "
+                             "Give lift (a bead or ledge that holds each above wedging), a bigger draft, or lock=True")
+
+    @property
+    def wall_h(self) -> float:
+        return self.wall / math.cos(math.radians(self.draft))
+
+    @property
+    def wedge_pitch(self) -> float:
+        return self.wall_h / math.tan(math.radians(self.draft))
+
+    @property
+    def pitch(self) -> float:
+        return self.wedge_pitch + self.lift
+
+    @property
+    def friction_angle(self) -> float:
+        return math.degrees(math.atan(self.friction))
+
+    @property
+    def self_locking(self) -> bool:
+        return self.draft < self.friction_angle
+
+    @property
+    def radial_gap(self) -> float:
+        return self.lift * math.tan(math.radians(self.draft))
+
+    def interface(self, id: str = "nesting") -> dict:
+        return {"id": id, "type": "nesting", "draft_deg": self.draft, "wall_mm": self.wall,
+                "wedge_pitch_mm": round(self.wedge_pitch, 3), "pitch_mm": round(self.pitch, 3),
+                "friction_angle_deg": round(self.friction_angle, 1), "self_locking_taper": self.self_locking,
+                "lift_mm": self.lift, "radial_gap_mm": round(self.radial_gap, 3)}
+
+
+def vase_body(fr, zs, segments=96, vase: bool = True, wall: float = 1.0, floor: float = 1.2, inner=None,
+              overhang: float = 45.0, angle: float = 0.0):
+    """A cup, vase or pot from its outside, made either way it can print: for spiral vase mode
+    (vase=True), the solid body, which the slicer prints as one wall round the outside on a floor
+    of its bottom layers; or (vase=False) the body hollowed, its inside `wall` in from the outside
+    (square to it, in each direction's (r, z) plane) from `floor` up through the top.
+
+    fr, zs, segments, angle  the outside, as patterns.radial_solid: fr(z, phi) its radius (mm)
+              at height z in the direction phi (radians), rings at the heights zs (from 0 up)
+    wall      the wall's thickness square to the outside, mm (vase=False)
+    floor     the floor's thickness, mm (vase=False; in vase mode it is the slicer's bottom layers)
+    inner     vase=False: your own inside, fr_in(z, phi), instead of the outside moved in by wall
+              (where it isn't a plain offset: a spout's flanks)
+    overhang  the steepest the outside may lean out from vertical, degrees: vase mode has nothing
+              under an overhang, so a steeper outside is refused (the original cups' 30 degree
+              bowl is fine; a 60 degree flare isn't)
+
+    Frame: the axis is z, the bottom on z = 0.
+
+        cup = vase_body(lambda z, ph: 15 + 0.176 * z, [0, 36])                       # for vase mode
+        cup = vase_body(lambda z, ph: 15 + 0.176 * z, [0, 36], vase=False, wall=1.0)  # shelled
+    """
+    from .patterns import radial_solid
+    zs = [float(z) for z in zs]
+    if not zs or zs[0] != 0:
+        raise ValueError("vase_body's outside starts on the bed: zs[0] = 0")
+    if not 0 < overhang < 90:
+        raise ValueError("overhang must be between 0 and 90 degrees")
+    phis = [2 * math.pi * i / segments for i in range(segments)] if isinstance(segments, int) else [float(v) for v in segments]
+    k = math.tan(math.radians(overhang))
+    for z0, z1 in zip(zs, zs[1:]):
+        for ph in phis:
+            lean = (fr(z1, ph) - fr(z0, ph)) / (z1 - z0)
+            if lean > k + 1e-9:
+                raise ValueError(f"the outside leans out {math.degrees(math.atan(lean)):.1f} degrees from vertical "
+                                 f"between z {z0:g} and {z1:g}: over {overhang:g}, it would droop (vase mode has "
+                                 "nothing under it)")
+    outer = radial_solid(fr, zs, phis, angle)
+    if vase:
+        return outer
+    top = zs[-1]
+    if wall <= 0 or not 0 < floor < top:
+        raise ValueError("a shelled body needs wall > 0 and 0 < floor < its height")
+
+    def slope(z, ph, dz=1e-3):
+        a, b = max(0.0, z - dz), min(top, z + dz)
+        return (fr(b, ph) - fr(a, ph)) / (b - a)
+
+    def fin(z, ph):
+        zz = min(z, top)
+        return inner(zz, ph) if inner is not None else fr(zz, ph) - wall * math.sqrt(1 + slope(zz, ph) ** 2)
+    levels = [floor] + [z for z in zs if floor < z < top] + [top, top + OVERSHOOT]
+    for z in levels:
+        for ph in phis:
+            if fin(z, ph) <= 0:
+                raise ValueError(f"the wall ({wall:g}) leaves no inside at z {z:g}: a thinner wall or a wider body")
+    return outer - radial_solid(fin, levels, phis, angle)
