@@ -20,7 +20,7 @@ import math
 import warnings
 from dataclasses import dataclass
 
-from solid2 import cylinder, intersection, polyhedron, union
+from solid2 import cylinder, intersection, polygon, polyhedron, rotate_extrude, union
 
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import arc_points, lathe
@@ -134,6 +134,23 @@ class LocLine:
         """The cutting tool: lead-in, mouth bore and sphere seat, the nubs left standing in the
         mouth; `through` mm more below the seat as a bore of the seat's end diameter.
         (_seat_to: socket_body's, the seat's sphere carried on down to that z.)"""
+        cut = lathe(self.socket_profile(through, _seat_to))
+        if self.nub_h <= 0:
+            return cut
+        return cut - self._nubs()
+
+    def _nubs(self):
+        """The NUBS nubs standing in the mouth (each 0.5 of its height inside the wall)."""
+        h = self.nub_h + 0.5                                   # 0.5 of it is inside the wall
+        db = self.nub_base + (self.nub_base - self.nub_tip) * 0.5 / self.nub_h
+        nub = cylinder(d1=db, d2=self.nub_tip, h=h).rotate([0, -90, 0]).translate([self.mouth_d / 2 + 0.5, 0, -self.nub_z])
+        return union()(*[nub.rotate([0, 0, 360 * k / NUBS]) for k in range(NUBS)])
+
+    def socket_profile(self, through: float = 0.0, _seat_to: float | None = None) -> list:
+        """socket()'s profile, (r, z) points round it (without the nubs): the lead-in from OVERSHOOT
+        above the face, the mouth bore, the seat's sphere to its end and `through` below it, closed on
+        the axis. lathe() it for the cutter without nubs, or take it from your own profile before
+        turning it (a 2D difference, then one rotate_extrude: faster than two lathes)."""
         R, rm, lead, o = self.sphere_d / 2, self.mouth_d / 2, self.lead, OVERSHOOT
         zm, zs = self._mouth_z(), -self.sphere_z
         if zm > -lead:
@@ -151,22 +168,21 @@ class LocLine:
             prof.append((self.seat_d / 2, zb))
         if math.dist(prof[-1], (0, zb)) > 1e-9:
             prof.append((0, zb))
-        cut = lathe(prof)
-        if self.nub_h <= 0:
-            return cut
-        h = self.nub_h + 0.5                                   # 0.5 of it is inside the wall
-        db = self.nub_base + (self.nub_base - self.nub_tip) * 0.5 / self.nub_h
-        nub = cylinder(d1=db, d2=self.nub_tip, h=h).rotate([0, -90, 0]).translate([rm + 0.5, 0, -self.nub_z])
-        return cut - union()(*[nub.rotate([0, 0, 360 * k / NUBS]) for k in range(NUBS)])
+        return prof
 
-    def socket_body(self, depth: float | None = None):
+    def socket_body(self, depth: float | None = None, fast: bool = True):
         """The socket's wall: from the face (z = 0) down to `depth` below it (default the seat's
         end, z = -seat_z), a tube outer_d across down to the sphere's equator, then the outer
         sphere (outer_d across, round the seat's centre): a shell `wall` thick round the seat.
         Open at the bottom: seat_d across at the seat's end. A deeper `depth` carries the shell on
         round the ball, its inside the seat's sphere, as far as the outer sphere's bottom
         (sphere_z + outer_d / 2; past the seat sphere's bottom, sphere_z + sphere_d / 2, it is a
-        closed cup): the whole outside of the socket, for a nozzle that grows out of it."""
+        closed cup): the whole outside of the socket, for a nozzle that grows out of it.
+
+        fast (default True; makerlib 0.24): the shell's profile less socket_profile()'s, in 2D, turned
+        once, and the nubs added: about 1.4x faster to render (1/2 in, $fn 96: 8.7 -> 6 s), the same
+        shape to a facet. fast=False is 0.23's (a lathe less socket()), kept for one release (and used
+        for a depth within 0.05 of the seat sphere's bottom, where the 2D difference is degenerate)."""
         Ro, zs = self.outer_d / 2, -self.sphere_z
         d = self.seat_z if depth is None else float(depth)
         if not self.seat_z - 1e-9 <= d <= self.sphere_z + Ro + 1e-9:
@@ -174,9 +190,14 @@ class LocLine:
                              f"({self.sphere_z + Ro:.2f})")
         a1 = math.degrees(math.atan2(-d - zs, math.sqrt(max(0.0, Ro * Ro - (d - self.sphere_z) ** 2))))
         prof = [(0, 0), (Ro, 0)] + arc_points(0, zs, Ro, 0, a1, 48) + [(0, -d)]
-        if depth is None:
-            return lathe(prof) - self.socket(through=OVERSHOOT)
-        return lathe(prof) - self.socket(_seat_to=-d - OVERSHOOT)
+        kw = dict(through=OVERSHOOT) if depth is None else dict(_seat_to=-d - OVERSHOOT)
+        if not fast or abs(d - (self.sphere_z + self.sphere_d / 2)) < 0.05:
+            # at the seat sphere's bottom the 2D difference leaves a sliver at the axis that OpenSCAD
+            # can't close: 0.23's way there
+            return lathe(prof) - self.socket(**kw)
+        cut = [(max(0.0, x), z) for x, z in self.socket_profile(**kw)]
+        shell = rotate_extrude()(polygon([(max(0.0, x), z) for x, z in prof]) - polygon(cut))
+        return shell + self._nubs() if self.nub_h > 0 else shell
 
     def interface(self, id: str = "locline") -> dict:
         """The socket's record for build.json. ball_d_mm_assumed is Loc-Line's published range for

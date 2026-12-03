@@ -243,9 +243,19 @@ class ORingGland:
     width     the groove's width (mm), instead of the one FILL_TARGET gives
     land      "face": the flat each side of the groove where the faces meet (only reported, and
               used by land_d(); the part must have it)
+    seat_stretch  "face", pressure "external" (makerlib 0.24): stretch the ring onto the groove's
+              inside wall by this fraction (0.02: its inside 2 % bigger), so it holds itself in
+              the groove (a lid opened upside down doesn't drop it) and seats against the wall
+              the pressure pushes it on. Parker ORD 5700's face glands: the ring's inside 1-3 %
+              smaller than the groove's for external pressure. It thins the section (Parker's
+              stretch curve, as the piston gland's), and the gland is made for the thinner ring;
+              at most stretch_max; .stretch and report() give it. Default None: 0, the groove's
+              inside is the ring's (0.23's). "piston" and "rod" glands work out their stretch
+              from the diameters.
 
         g = ORingGland("18x2.5", kind="face")                    # EDC capsule's cap
         g = ORingGland("20x2.5", kind="piston", bore=26.0)       # a plug in a 26 bore
+        g = ORingGland("18x2.5", kind="face", seat_stretch=0.02)   # held on a 18.36 inside wall
     """
     ring: object
     kind: str = "face"
@@ -259,10 +269,16 @@ class ORingGland:
     fill_max: float = FILL_MAX
     stretch_max: float = STRETCH_MAX
     squeeze_range: tuple = SQUEEZE_RANGE
+    seat_stretch: float | None = None
     o: ORing = field(init=False, repr=False)
 
     def __post_init__(self):
         self.o = oring(self.ring)
+        if self.seat_stretch is not None and (self.kind != "face" or self.pressure != "external"):
+            raise ValueError("seat_stretch is for a face gland with external pressure (the ring on the groove's "
+                             "inside wall): piston and rod glands take their stretch from the diameters")
+        if self.seat_stretch is not None and self.seat_stretch < 0:
+            raise ValueError("seat_stretch must be >= 0 (a fraction: 0.02 = 2 %)")
         if self.kind not in GLAND_KINDS:
             raise ValueError(f"kind must be one of {GLAND_KINDS}")
         if self.pressure not in PRESSURES:
@@ -279,16 +295,17 @@ class ORingGland:
         if self.kind == "face":
             if self.bore is not None or self.rod is not None:
                 raise ValueError("a face gland takes no bore or rod: it sits at the ring's own diameter")
-            self.stretch = 0.0
-            self.cs_eff = o.cs
-            self.height = o.cs * (1 - self.squeeze)                # the gland: face to groove floor, at the stop
+            self.stretch = float(self.seat_stretch or 0.0)
+            self.cs_eff = o.cs * (1 - stretch_thinning(self.stretch)) if self.stretch else o.cs
+            self.height = self.cs_eff * (1 - self.squeeze)         # the gland: face to groove floor, at the stop
             self.depth = self.height - self.gap
             if self.depth <= 0:
                 raise ValueError(f"gap {self.gap} leaves no groove: the gland must be {self.height:.2f} high")
             w = o.area / (FILL_TARGET * self.height) if self.width is None else float(self.width)
             self.width = w
             if self.pressure == "external":
-                self.groove_id, self.groove_od = o.id, o.id + 2 * w
+                gid = o.id * (1 + self.stretch)
+                self.groove_id, self.groove_od = gid, gid + 2 * w
             else:
                 self.groove_id, self.groove_od = o.od - 2 * w, o.od
         elif self.kind == "piston":
