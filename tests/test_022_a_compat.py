@@ -65,8 +65,8 @@ ROUND = [
 
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip_without_fillets(old, kw):
-    same(ml.round_clip(**kw), old.round_clip(**kw))
-    same(ml.round_clip_2d(**kw), old.round_clip_2d(**kw))
+    same(ml.round_clip(**kw, max_strain=1), old.round_clip(**kw))             # 0.23 refuses some: geometry only
+    same(ml.round_clip_2d(**kw, max_strain=1), old.round_clip_2d(**kw))
 
 
 def test_round_clip_2d_with_fillets_changes(old):
@@ -123,7 +123,7 @@ def test_clip_latch(old, kw):
 
 def test_knuckle_hinge(old):
     h = dict(length=30, pin="M3", a_w=6.2, gap=0.1, axis=(5.86, 0), r=3.4, grip_d=2.85, free_d=3.35, tangent=True)
-    for f in ("a", "b", "hole_a", "hole_b"):
+    for f in ("a", "b"):                  # the holes are pin_hole since 0.23: test_023_f_flexing renders them
         same(getattr(ml.KnuckleHinge(**h), f)(), getattr(old.KnuckleHinge(**h), f)())
 
 

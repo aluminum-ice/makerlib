@@ -66,9 +66,9 @@ ROUND = [
 
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip(old, kw):
-    same(ml.round_clip(**kw), old.round_clip(**kw))
+    same(ml.round_clip(**kw, max_strain=1), old.round_clip(**kw))             # 0.23 refuses some: geometry only
     k2 = {k: v for k, v in kw.items() if k != "length"}
-    same(ml.round_clip_2d(**k2), old.round_clip_2d(**k2))
+    same(ml.round_clip_2d(**k2, max_strain=1), old.round_clip_2d(**k2))
     geo = {k: v for k, v in ml.clip_interface(kw["d"], kw.get("wall", 2.0)).items()
            if k in old.clip_interface(kw["d"], kw.get("wall", 2.0))}
     assert geo == old.clip_interface(kw["d"], kw.get("wall", 2.0))
@@ -94,7 +94,7 @@ def test_clip_latch_geometry(old, kw):
                                          free_d=3.35, tangent=True), dict(grip="far", drop=2.0)])
 def test_knuckle_hinge(old, kw):
     a, b = ml.KnuckleHinge(**kw), old.KnuckleHinge(**kw)
-    for f in ("a", "b", "hole_a", "hole_b"):
+    for f in ("a", "b"):                  # the holes are pin_hole since 0.23: test_023_f_flexing renders them
         same(getattr(a, f)(), getattr(b, f)())
     was = b.interface()
     assert {k: v for k, v in a.interface().items() if k in was} == was      # 0.22.1 adds the profile's keys

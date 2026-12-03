@@ -7,7 +7,6 @@ import pytest
 from solid2 import square
 
 import makerlib as ml
-from makerlib import flex
 
 
 def recipe(tmp_path, name="r"):
@@ -60,18 +59,16 @@ def test_interface_takes_the_first_block_built_and_says_what(tmp_path):
     assert len(r.flex_report()) == 3                  # the d 6 peg is a block of its own
 
 
-def test_reported_strain_warning_reaches_the_build_record(tmp_path):
+def test_strain_over_its_limit_stops_the_build(tmp_path):
+    """0.22.1 built a clip its new check put over the limit, with a warning in the record; 0.23 refuses it."""
     r = recipe(tmp_path)
     r.interface(lambda p: ml.clip_interface(9.5, 2.0, "free", opening_angle=59.7, id="cable"), part="clip")
 
     @r.part("clip")
     def clip(p):
         return ml.round_clip(9.5, 2.0, 10, "free", opening_angle=59.7)
-    with pytest.warns(flex.StrainWarning):
-        rec = r.main(["--outdir", str(tmp_path / "out")])           # it builds
-    (e,) = rec["flex"]
-    assert (e["id"], e["block"], e["parts"], e["strain"]) == ("cable", "round-clip", ["clip"], 0.0393)
-    assert e["headroom"] < 0 and "0.22.1 adds this check" in e["warning"]
+    with pytest.raises(ValueError, match=r"would bend 3\.9 %"):
+        r.main(["--outdir", str(tmp_path / "out")])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         under = recipe(tmp_path, "u")

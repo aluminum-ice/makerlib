@@ -187,8 +187,8 @@ def test_round_clip_defaults_unchanged(tmp_path_factory):
     old = old_makerlib(tmp_path_factory)
     for kw in [dict(d=8), dict(d=20, wall=2.5, length=12, opening=14), dict(d=12, opening_angle=90, plate=dict(w=30, t=3)),
                dict(d=10, fit=0, opening_angle=0)]:
-        assert ml.round_clip(**kw).as_scad() == old.round_clip(**kw).as_scad()
-        assert ml.round_clip(**kw, opening_dir=0, lip=None).as_scad() == old.round_clip(**kw).as_scad()
+        assert ml.round_clip(**kw, max_strain=1).as_scad() == old.round_clip(**kw).as_scad()   # geometry only
+        assert ml.round_clip(**kw, opening_dir=0, lip=None, max_strain=1).as_scad() == old.round_clip(**kw).as_scad()
 
 
 MOLLE_TUBE = dict(d=10, wall=2.5, fit=0, opening_angle=129, opening_dir=115.5,
@@ -210,8 +210,8 @@ def test_molle_tube_clip(render):
 
 
 def test_round_clip_lip_options(render):
-    a = render(ml.round_clip(12, opening=8, lip=(3, 45)), "lipa", fn=48)
-    b = render(ml.round_clip(12, opening=8, lip=dict(length=3, angle=-45, side="+")), "lipb", fn=48)
+    a = render(ml.round_clip(12, opening=8, lip=(3, 45), max_strain=1), "lipa", fn=48)
+    b = render(ml.round_clip(12, opening=8, lip=dict(length=3, angle=-45, side="+"), max_strain=1), "lipb", fn=48)
     assert a.is_watertight and b.is_watertight
     assert a.bounds[0][1] < -7.5 and b.bounds[1][1] > 7.5                # each lip flares off its own jaw
     with pytest.raises(ValueError, match="point out"):

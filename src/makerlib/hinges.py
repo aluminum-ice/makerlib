@@ -6,6 +6,10 @@ Hinges and pivots printed without hardware, and the pieces of pinned ones.
                 with a 45 degree underside so it prints without support         (rugged_box)
   hinge_pin     a printed pin with a flat to lie on, chamfered ends                 (rugged_box)
   pin_hole      its hole: a sliding fit, gripping it over the last few mm           (rugged_box)
+  KnuckleHinge  alternating knuckles on two halves round a pin or a screw: the screw grips the
+                end knuckles and turns freely in the middle ones, the stack sized to the screw's
+                length (in makerlib.latches up to 0.22, still imported from there)
+                                                (rugged_box, the Flipper Zero case's M3x30 hinge)
   TiltJoint     a tongue in a fork on a pivot bolt, locked at an angle by a bolt in an arc
                 slot, with an engraved scale of the tilt                              (starlink)
   PipJoint      a print-in-place rotating joint: a shaft printed in its bore with a named gap
@@ -32,11 +36,12 @@ from dataclasses import dataclass
 
 import numpy as np
 from solid2 import (circle, cylinder, hull, linear_extrude, mirror, multmatrix, offset, polygon, rotate, rotate_extrude,
-                    square, translate)
+                    square, translate, union)
 
 from .fit import EPS, OVERSHOOT, clearance
 from .features import arc_scale
-from .shapes import arc_slot, prism
+from .screws import bolt_length as _bolt_length, screw as _screw, shank_d as _shank_d
+from .shapes import arc_slot, lathe, prism
 from .shapes import teardrop as _teardrop
 
 _AXES = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
@@ -149,12 +154,17 @@ def lug_profile(axis, r: float, top: float | None = None, drop: float | None = N
     pts = [(-EPS, low), (0.0, low), (face, av - drop), (face, av)]
     if top is None:              # above the axis, only the knuckle's circle: it turns past the other half
         return polygon(pts + [(-EPS, av)]) + translate([au, av])(circle(r=r))
-    else:
-        if top < av + 1e-9:
-            raise ValueError("the top must be above the axis")
-        end = translate([au, top - r])(circle(r=r)) if top - r > av else translate([au, av])(circle(r=r))
-        pts += [(face, top - r), (-EPS, top)]
+    end = _lug_top(au, av, r, top)
+    pts += [(face, top - r), (-EPS, top)]
     return hull()(polygon(pts), end)
+
+
+def _lug_top(au: float, av: float, r: float, top: float):
+    """A flat-topped lug's rounded outer corner: the circle r round (u, top - r), or round the
+    axis when the top is less than r above it (lug_profile with top=)."""
+    if top < av + 1e-9:
+        raise ValueError("the top must be above the axis")
+    return translate([au, top - r])(circle(r=r)) if top - r > av else translate([au, av])(circle(r=r))
 
 
 def _lug_tangent(au: float, av: float, r: float, top, drop, angle: float):
@@ -170,9 +180,7 @@ def _lug_tangent(au: float, av: float, r: float, top, drop, angle: float):
     pts = [(-EPS, low), (0.0, low), t, (au, av)]
     if top is None:
         return polygon(pts + [(-EPS, av)]) + translate([au, av])(circle(r=r))
-    if top < av + 1e-9:
-        raise ValueError("the top must be above the axis")
-    end = translate([au, top - r])(circle(r=r)) if top - r > av else translate([au, av])(circle(r=r))
+    end = _lug_top(au, av, r, top)
     return hull()(polygon(pts + [(-EPS, top)]), translate([au, av])(circle(r=r)), end)
 
 
@@ -191,24 +199,164 @@ def hinge_pin(d: float, length: float, flat: float = 0.3, chamfer: float = 0.4):
     return body - cut
 
 
-def pin_hole(d: float, length: float, fit: str | float = "slide", grip: float = 0.0, grip_fit: str | float = "snug",
-             teardrop: bool = False):
+def pin_hole(d: float | None, length: float, fit: str | float = "slide", grip: float = 0.0,
+             grip_fit: str | float = "snug", teardrop: bool = False, d_free: float | None = None,
+             d_grip: float | None = None):
     """Cutter for a pin's hole along x, from 0 to length (and OVERSHOOT past both ends): the pin's
     diameter plus the fit, and, over the last `grip` mm (the far end, where the pin goes in last),
     the tighter grip_fit, so the pin slides in easily and locks over its last few mm.
-    teardrop=True gives it a 45 degree point toward +z, for a hole printed lying down."""
+    teardrop=True gives it a 45 degree point toward +z, for a hole printed lying down.
+
+    d_free, d_grip: the two holes' diameters outright, in place of d plus fit and d plus grip_fit
+    (a screw's free and grip holes, screws.shank_d; d may then be None).
+
+        hole = pin_hole(None, 30, grip=6.2, d_free=3.35, d_grip=2.85)     # an M3 turning, gripped at the far end
+    """
     if not 0 <= grip <= length:
         raise ValueError("grip must be between 0 and the hole's length")
+    if d is None and (d_free is None or (grip and d_grip is None)):
+        raise ValueError("pin_hole needs the pin's d, or the holes' diameters (d_free, and d_grip with a grip)")
+    slide_d = d + clearance(fit) if d_free is None else d_free
+    grip_d = (d + clearance(grip_fit) if d_grip is None else d_grip) if grip else None
 
     def rod(dd, h):               # a fresh node each time: a solid2 node collects every child it is called on
         if teardrop:
             return prism(_teardrop(dd), h, "x")
         return rotate([0, 90, 0])(cylinder(d=dd, h=h))
     slide_end = length - grip if grip else length + OVERSHOOT
-    out = translate([-OVERSHOOT, 0, 0])(rod(d + clearance(fit), slide_end + OVERSHOOT))
+    out = translate([-OVERSHOOT, 0, 0])(rod(slide_d, slide_end + OVERSHOOT))
     if grip:
-        out += translate([length - grip - EPS, 0, 0])(rod(d + clearance(grip_fit), grip + OVERSHOOT + EPS))
+        out += translate([length - grip - EPS, 0, 0])(rod(grip_d, grip + OVERSHOOT + EPS))
     return out
+
+
+# ---------------------------------------------------------------- knuckle hinge
+GRIPS = ("all", "far")
+
+
+@dataclass
+class KnuckleHinge:
+    """A pinned hinge: `knuckles` knuckles in a row along one pin, alternating between the two
+    halves. Half A has the end knuckles (and every other one), half B those between. The pin is a
+    screw (`pin` a size: "M3") that cuts its thread in A's grip holes and turns in B's free
+    holes, or a printed pin (`pin` a diameter). The stack, from one end knuckle's outer face to
+    the other's, is `length`: the screw's length under its head (an M3x30: 30).
+
+    Knuckle widths: A's are a_w each (default: every knuckle the same), B's share what's left;
+    gap each side between neighbours. Each knuckle is hinges.lug_profile round the pin at `axis`
+    = (u, v), r of material round it: round above the axis, so it turns past the other half's
+    rim, and its underside at 45 degrees so it prints, wall down: an outer face `drop` (default r)
+    below the axis, then the slope; or, with tangent=True, the slope straight from the round,
+    tangent to it (as an outer face of r (sqrt 2 - 1) would make it, without the corner).
+
+    In a station frame, both halves alike (as makerlib.latches': x along the pin, centred on the
+    station; y = u out from the wall's outer face, the wall at y < 0; z = v along the wall from the
+    half's rim, the half below): a() and b() are each half's
+    knuckles, hole_a() and hole_b() their holes (cut them after adding the knuckles and anything
+    else round them). The pattern is symmetric about x = 0, so it is the same when the other half
+    is turned over onto this one, except with grip="far" (a printed pin that slides through and
+    grips only in the last, +x, knuckle): mirror that half's hole in x if it is the half turned over.
+
+    The Flipper Zero case's hinge, an M3x30 through 6.2 / 17.4 / 6.2 knuckles, their undersides
+    tangent to their rounds:
+
+        h = KnuckleHinge(length=30, pin="M3", a_w=6.2, gap=0.1, axis=(5.86, 0), r=3.4, grip_d=2.85, free_d=3.35,
+                         tangent=True)
+        base += h.a().translate([x, -wall_y, rim]); base -= h.hole_a().translate([x, -wall_y, rim])
+    """
+    length: float = 30.0
+    pin: str | float = "M3"
+    knuckles: int = 3
+    a_w: float | None = None
+    gap: float = 0.1
+    axis: tuple = (5.0, 0.0)
+    r: float = 3.4
+    drop: float | None = None
+    grip_d: float | None = None
+    free_d: float | None = None
+    grip: str = "all"
+    tangent: bool = False
+
+    def __post_init__(self):
+        if self.tangent and self.drop is not None:
+            raise ValueError("tangent=True sets the knuckles' underside from their round: leave drop out")
+        if self.grip_d is None:
+            self.grip_d = _shank_d(self.pin, "grip") if isinstance(self.pin, str) else self.pin + clearance("snug")
+        if self.free_d is None:
+            self.free_d = _shank_d(self.pin, "free") if isinstance(self.pin, str) else self.pin + clearance("free")
+        n = self.knuckles
+        if n < 3 or n % 2 == 0:
+            raise ValueError("a knuckle hinge needs an odd number of knuckles, 3 or more (A's at both ends)")
+        if self.grip not in GRIPS:
+            raise ValueError(f"grip must be one of {GRIPS}")
+        if self.gap < 0 or self.r <= 0:
+            raise ValueError("KnuckleHinge needs gap >= 0 and r > 0")
+        if not 0 < self.grip_d <= self.free_d:
+            raise ValueError("the grip hole must be no bigger than the free hole")
+        if self.free_d > 2 * self.r - 1.6:
+            raise ValueError("the knuckles need 0.8 mm of wall round the free hole: a bigger r")
+        if self.axis[0] < self.r:
+            raise ValueError("the pin's axis must be at least r out from the wall's face, so the knuckles turn clear")
+        if min(w for _, w, _ in self._widths()) < 1.0:
+            raise ValueError("the knuckles come out under 1 mm wide: a longer stack, fewer knuckles or a smaller a_w")
+
+    def _widths(self):
+        n, g, L = self.knuckles, self.gap, self.length
+        na, nb = (n + 1) // 2, (n - 1) // 2
+        a = (L - (n - 1) * g) / n if self.a_w is None else self.a_w
+        b = (L - na * a - (n - 1) * g) / nb
+        out, x = [], -L / 2
+        for i in range(n):
+            w = a if i % 2 == 0 else b
+            out.append((x, w, "a" if i % 2 == 0 else "b"))
+            x += w + g
+        return out
+
+    def spans(self) -> list:
+        """[(x0, x1, half)] of every knuckle, along the pin."""
+        return [(round(x, 4), round(x + w, 4), h) for x, w, h in self._widths()]
+
+    def _profile(self):
+        if self.tangent:
+            return lug_profile(self.axis, self.r, tangent=True)
+        return lug_profile(self.axis, self.r, drop=self.drop)
+
+    def _knuckles(self, half: str):
+        return union()(*[translate([x, 0, 0])(prism(self._profile(), w, "x"))
+                         for x, w, h in self._widths() if h == half])
+
+    def a(self):
+        """Half A's knuckles (the end ones)."""
+        return self._knuckles("a")
+
+    def b(self):
+        """Half B's knuckles (the middle ones)."""
+        return self._knuckles("b")
+
+    def _hole(self, **kw):
+        """pin_hole along the whole stack, centred on x = 0, at the axis."""
+        u, v = self.axis
+        return translate([-self.length / 2, u, v])(pin_hole(None, self.length, **kw))
+
+    def hole_a(self):
+        """Half A's holes: the grip hole all through (grip="all"), or the free hole through all but
+        the last (+x) knuckle and the grip hole there (grip="far")."""
+        if self.grip == "all":
+            return self._hole(d_free=self.grip_d)
+        return self._hole(grip=self.length / 2 - self._widths()[-1][0], d_free=self.free_d, d_grip=self.grip_d)
+
+    def hole_b(self):
+        """Half B's holes: the free hole all through."""
+        return self._hole(d_free=self.free_d)
+
+    def interface(self, id: str = "knuckle-hinge") -> dict:
+        """The hinge's record: the pin, the stack, the holes, each knuckle's span and the knuckles'
+        profile (r round the axis; tangent, or the outer face drop_mm below the axis)."""
+        return {"id": id, "type": "knuckle-hinge", "pin": self.pin, "length_mm": self.length,
+                "axis_mm": list(self.axis), "grip_d_mm": self.grip_d, "free_d_mm": self.free_d,
+                "knuckles": [[a, b, h] for a, b, h in self.spans()], "gap_mm": self.gap, "grip": self.grip,
+                "r_mm": self.r, "tangent": self.tangent,
+                "drop_mm": None if self.tangent else (self.r if self.drop is None else self.drop)}
 
 
 _UP = {"+z": 0, "-x": 90, "-z": 180, "+x": -90}       # turn a teardrop (point +v) so it points that way in (x, z)
@@ -250,8 +398,7 @@ class TiltJoint:
 
     @property
     def hole_d(self) -> float:
-        from .screws import screw
-        return screw(self.bolt)["free_d"]
+        return _screw(self.bolt)["free_d"]
 
     @property
     def gap(self) -> float:
@@ -264,8 +411,7 @@ class TiltJoint:
         return self.gap + 2 * self.cheek_t
 
     def bolt_length(self) -> int:
-        from .screws import bolt_length
-        return bolt_length(self.bolt, self.width)
+        return _bolt_length(self.bolt, self.width)
 
     def _through(self, section, span):
         return translate([0, -span / 2 - OVERSHOOT, 0])(prism(section, span + 2 * OVERSHOOT, "y"))
@@ -492,7 +638,6 @@ class PipJoint:
 
     def shaft(self):
         """The shaft, round the z axis, with its bed relief."""
-        from .shapes import lathe
         pts = list(self._pts)
         if self._bed():
             pts = self._relief_pts()[0] + pts[1:]
@@ -501,7 +646,6 @@ class PipJoint:
     def bore(self):
         """Cutter for the part round the shaft: the profile grown by the gaps (and the bed relief),
         overshooting both ends along the end segments."""
-        from .shapes import lathe
         pts = self._offset_pts()
         if self._bed():
             pts = self._relief_pts()[1] + pts[1:]            # the bore's bottom edge chamfered out
