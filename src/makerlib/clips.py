@@ -1,20 +1,26 @@
 """
 Clips that hold round or flat objects.
 
-  u_clip       hull-shaped U clip (cr-v visor clip, wall broom clip)
+  u_clip       U clip, round-ended or square (cr-v visor clip, wall broom clip, tea box staple)
   round_clip   C-ring that snaps over a round object, with an optional back plate, its gap
-               facing any way and an optional lead-in lip   (cable clip, Relic XR2 clip,
-               MOLLE water-tube clip)
+               facing any way, an optional lead-in lip, an eccentric outside and fillets
+               (cable clip, Relic XR2 clip, MOLLE water-tube clip); round_clip_2d: its outline
   pole_bore    the socket a pole slides into: open, flat or cone-roofed, or a teardrop to print
                lying down; pole_interface is the record parts on one pole share   (starlink)
   SnapHook     a flat cantilever snap-fit tab with a hook, and the window it springs into
                (snap_hook: the tab alone)   (Fluval Flex inlet covers)
   FlexTab      a push button cut into a plate: the U slot and the press nub (flex_tab)
                (Flipper Wi-Fi devboard cap)
+  FlexStrip    a strip held at both ends, cut into a plate, with a nub: prints as a bridge in a
+               raised floor   (Pi rack cradle's floor latch)
+  DetentBeam   a spring beam held at both ends along a drop-in part's side, with a notch, and
+               the bump on the pocket's wall it clicks over   (MOLLE clips' tongue)
   inset_slot   a slot following an outline at an inset, closed where you say: a springy
                tongue (bookmark)
-  SpringClip   a belt clip: spine, loop and a spring arm with a bead (spring_clip)   (MOLLE clip)
-  bend_strain  1.5 * t * deflection / L^2: every flexing block here checks it
+  SpringClip   a belt clip: spine, loop and a spring arm with a bead or a curled tip
+               (spring_clip)   (MOLLE clip)
+  bend_strain  1.5 * t * deflection / L^2: every cantilever here checks it;
+  fixed_fixed_strain  12 * t * deflection / L^2: a beam held at both ends, pushed at its middle
 
 Every block that flexes refuses sizes whose bending strain is over max_strain (2 %, PLA).
 
@@ -30,11 +36,31 @@ from .fit import EPS, OVERSHOOT, clearance, hole
 from .shapes import arc_points, prism, teardrop
 
 
-def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: float = 25.4):
-    """U-shaped clip: a stadium length x outer_w, minus a gap-wide slot open at x = 0 with a round
-    end. Exactly your cr-v / wall-broom clip(height, depth, diameter, gap)."""
+def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: float = 25.4,
+           shape: str = "round", back: float | None = None):
+    """U-shaped clip, h tall (z = 0..h), open at x = 0, its back at x = length, centred on y = 0.
+
+      shape="round"   a stadium length x outer_w, minus a gap-wide slot with a round end (your
+                      cr-v / wall-broom clip(height, depth, diameter, gap))
+      shape="square"  a square U: a length x outer_w block minus a gap-wide slot, square inside
+                      and out; its back is `back` thick (default the legs' width, (outer_w -
+                      gap) / 2). The tea box's staple: legs 3.6 wide, back 2, 15.8 deep, 39.6 long,
+                      7.6 thick, printed flat:
+
+        staple = u_clip(length=15.8, outer_w=39.6, gap=39.6 - 2 * 3.6, h=7.6, shape="square", back=2)
+    """
     if gap >= outer_w:
         raise ValueError("gap must be smaller than outer_w")
+    if shape not in ("round", "square"):
+        raise ValueError('u_clip shape must be "round" or "square"')
+    if shape == "square":
+        b = (outer_w - gap) / 2 if back is None else back
+        if gap <= 0 or not 0 < b < length:
+            raise ValueError("a square u_clip needs gap > 0 and a back thinner than its length (0 < back < length)")
+        body = translate([0, -outer_w / 2, 0])(cube([length, outer_w, h]))
+        return body - translate([-OVERSHOOT, -gap / 2, -OVERSHOOT])(cube([length - b + OVERSHOOT, gap, h + 2 * OVERSHOOT]))
+    if back is not None:
+        raise ValueError("back is for shape='square': a round u_clip's back is its legs' width")
     c = hull()(translate([outer_w / 2, 0, 0])(cylinder(d=outer_w, h=h)),
                translate([length - outer_w / 2, 0, 0])(cylinder(d=outer_w, h=h)))
     g = hull()(translate([-OVERSHOOT, -gap / 2, -OVERSHOOT])(cube([gap + OVERSHOOT, gap, h + 2 * OVERSHOOT])),
@@ -51,14 +77,19 @@ def opening_for(d_inner: float, opening: float) -> float:
 
 def round_clip(d: float, wall: float = 2.0, length: float = 10.0, fit: str | float = "free",
                opening: float | None = None, opening_angle: float | None = None,
-               plate=None, opening_dir: float = 0.0, lip=None):
-    """C-ring for a round object of diameter d (inner diameter = d + fit clearance).
+               plate=None, opening_dir: float = 0.0, lip=None, outside=None, web_r: float = 0.0,
+               neck_r: float = 0.0, jaw_r: float = 0.0):
+    """C-ring for a round object of diameter d (inner diameter = d + fit clearance), its axis along
+    +z (z = 0..length), the opening facing +x by default, the back plate on -x.
 
     opening        chord width of the gap at the inner circle (how hard it snaps), or
     opening_angle  the gap as a full angle in degrees (default 60)
-    plate          optional back plate dict(w=, t=, length=None, face=None): w across, t thick,
-                   length along the axis (default: the clip length), outer face at x = -face
-                   (default: tangent to the ring, face = outer radius)
+    plate          optional back plate dict(w=, t=, length=None, face=None, ends="square",
+                   flush=False): w across, t thick, length along the axis (default: the clip
+                   length), outer face at x = -face (default: tangent to the ring, face = outer
+                   radius); ends="round" rounds its two front corners (the side facing the ring)
+                   to radius t; flush=True trims anything behind the plate's outer face (a ring
+                   wider than the plate is set back), so the back stays flat
     opening_dir    the direction the gap faces, degrees counter-clockwise from +x (default 0, away
                    from the plate; 90 faces +y, along the plate). The plate stays on -x.
     lip            a lead-in lip flaring from one jaw of the gap: dict(length=, angle=, t=wall,
@@ -67,13 +98,41 @@ def round_clip(d: float, wall: float = 2.0, length: float = 10.0, fit: str | flo
                    +x, like opening_dir), t thick on the side away from the gap, ending in a round
                    bead of radius `bead`. side="-" puts it on the jaw at opening_dir - angle/2,
                    "+" on the other. The object slides along it into the gap.
+    outside        an eccentric outside: dict(out=, walls=((dir, wall), (dir, wall))): a circle
+                   `out` bigger in radius than the inner one, moved off centre so that it is
+                   tangent to two lines, each `wall` outside the inner circle in direction `dir`
+                   (degrees, like opening_dir): a thick floor and a thin side, say. It is added to
+                   the ring (whose wall stays `wall` where the circle is inside it) and cut by the
+                   gap. It must go round the inner circle.
+    web_r          fillets of this radius where the ring's outside meets the plate's front face,
+                   either side (cut away where the gap opens): the web under a clip on a spine
+    neck_r         a fillet of this radius where the lip leaves the ring, on its outer side
+    jaw_r          rounds the jaw's inside corner, where the lip leaves the inner circle, to this
+                   radius (the object slides over it)
 
-    The MOLLE water-tube clip: a 10 mm tube in a 2.5 wall C on a 1 mm spine, the gap facing up
-    the spine and a lip flaring at 60 degrees:
+    With outside, web_r, neck_r, jaw_r or plate's ends/flush it is round_clip_2d(...) extruded
+    (and the plate, if its length differs, extruded to its own length).
 
-        round_clip(10, wall=2.5, fit=0, opening_angle=129, opening_dir=115.5,
-                   lip=dict(length=5, angle=60, t=2), plate=dict(w=30, t=1, face=6))
+    The MOLLE water-tube clip: a 10 mm tube in a 2 wall C on a 1 mm spine, the gap facing up
+    the spine (from the jaw at 60 degrees round to the spine) and a lip flaring at 60 degrees:
+
+        round_clip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
+                   lip=dict(length=5.4, angle=60, t=2), plate=dict(w=30, t=1, face=6))
+
+    and its outline with the original's 3 floor, fillets and rounded jaw:
+
+        round_clip_2d(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
+                      lip=dict(length=5.4, angle=60, t=2), outside=dict(out=2.6, walls=((270, 3), (0, 2))),
+                      plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7, neck_r=3.5, jaw_r=0.65)
     """
+    plate_extra = bool(plate) and (plate.get("ends", "square") != "square" or plate.get("flush"))
+    if outside is not None or web_r or neck_r or jaw_r or plate_extra:
+        shape = round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r,
+                              neck_r, jaw_r)
+        pl = (plate.get("length") or length) if plate else length
+        if pl == length:
+            return linear_extrude(length)(shape)
+        return linear_extrude(length)(shape) + linear_extrude(pl)(_plate_2d(plate, d, wall, fit))
     di = hole(d, fit)
     ro = di / 2 + wall
     if opening is not None:
@@ -99,6 +158,198 @@ def round_clip(d: float, wall: float = 2.0, length: float = 10.0, fit: str | flo
         pl, face = plate.get("length") or length, plate.get("face") or ro
         ring += translate([-face, -w / 2, 0])(cube([t, w, pl]))
     return ring
+
+
+def _plate_2d(plate, d, wall, fit):
+    """round_clip's back plate, seen along the axis (see round_clip)."""
+    unknown = set(plate) - {"w", "t", "length", "face", "ends", "flush"}
+    if unknown:
+        raise ValueError(f"plate takes dict(w=, t=, length=, face=, ends=, flush=), not {', '.join(sorted(unknown))}")
+    w, t = plate["w"], plate["t"]
+    face = plate.get("face") or hole(d, fit) / 2 + wall
+    ends = plate.get("ends", "square")
+    if ends not in ("square", "round"):
+        raise ValueError('plate ends must be "square" or "round"')
+    if ends == "square":
+        return translate([-face, -w / 2])(square([t, w]))
+    if w < 2 * t:
+        raise ValueError("round plate ends need the plate at least twice as wide as it is thick")
+    box = translate([-face, -w / 2])(square([t, w]))
+    core = translate([-face, -w / 2 + t])(square([t, w - 2 * t]))
+    return (core + translate([-face, w / 2 - t])(circle(r=t)) + translate([-face, -w / 2 + t])(circle(r=t))) * box
+
+
+def _wedge_2d(opening_angle: float, opening_dir: float, R: float):
+    a = math.radians(opening_angle / 2)
+    n = max(2, math.ceil(opening_angle / 20))
+    pts = [(0.0, 0.0)] + [(R * math.cos(-a + 2 * a * i / n), R * math.sin(-a + 2 * a * i / n)) for i in range(n + 1)]
+    wedge = polygon(pts)
+    return rotate([0, 0, opening_dir])(wedge) if opening_dir else wedge
+
+
+def _corner_patch(A, D, n, o, rho: float, r: float):
+    """The corner between a line and a circle, rounded by a circle of radius r tangent to both:
+    the line through A along the unit vector D, the rounding circle's centre on its side n (unit,
+    normal to D) and outside the circle (centre o, radius rho). Returns the region between the
+    corner, the two tangent points and the rounding arc (add it: a fillet in a concave corner;
+    subtract it: a convex corner rounded), as polygon - circle; None if r doesn't fit. The corner
+    taken is the one further along D."""
+    wx, wy = A[0] + r * n[0] - o[0], A[1] + r * n[1] - o[1]
+    wd = wx * D[0] + wy * D[1]
+    disc = wd * wd - (wx * wx + wy * wy) + (rho + r) ** 2
+    if disc < 0:
+        return None
+    lam = -wd + math.sqrt(disc)
+    c = (A[0] + r * n[0] + lam * D[0], A[1] + r * n[1] + lam * D[1])
+    t1 = (c[0] - r * n[0], c[1] - r * n[1])
+    k = rho / (rho + r)
+    t2 = (o[0] + k * (c[0] - o[0]), o[1] + k * (c[1] - o[1]))
+    vx, vy = A[0] - o[0], A[1] - o[1]
+    vd = vx * D[0] + vy * D[1]
+    disc2 = vd * vd - (vx * vx + vy * vy) + rho * rho
+    if disc2 >= 0:                                     # the line crosses the circle: the corner's point
+        mu = -vd + math.sqrt(disc2)
+        pts = [(A[0] + mu * D[0], A[1] + mu * D[1]), t1, c, t2]
+    else:                                              # it misses it: bridge the gap from the centre
+        pts = [(A[0] - vd * D[0], A[1] - vd * D[1]), t1, c, t2, tuple(o)]
+    return {"shape": polygon(pts) - translate(list(c))(circle(r=r)), "lam": lam, "t1": t1, "t2": t2, "c": c,
+            "x": pts[0]}
+
+
+def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
+    """A fillet of radius r between two circles (o1, r1: a plate's rounded corner; o2, r2: the
+    ring), the one toward s along y; x is a point inside both the plate and the ring, where the
+    plate's face crosses the ring. None if r doesn't fit."""
+    dx, dy = o2[0] - o1[0], o2[1] - o1[1]
+    d = math.hypot(dx, dy)
+    a, b = r1 + r, r2 + r
+    if d < 1e-9 or d > a + b or d < abs(a - b):
+        return None
+    m = (a * a - b * b + d * d) / (2 * d)
+    h = math.sqrt(max(0.0, a * a - m * m))
+    px, py = o1[0] + m * dx / d, o1[1] + m * dy / d
+    cs = [(px - h * dy / d, py + h * dx / d), (px + h * dy / d, py - h * dx / d)]
+    c = max(cs, key=lambda q: s * q[1])
+    t1 = (o1[0] + r1 * (c[0] - o1[0]) / a, o1[1] + r1 * (c[1] - o1[1]) / a)
+    t2 = (o2[0] + r2 * (c[0] - o2[0]) / b, o2[1] + r2 * (c[1] - o2[1]) / b)
+    return {"shape": polygon([tuple(o1), t1, c, t2, tuple(x)]) - translate(list(c))(circle(r=r)), "t1": t1}
+
+
+def _outside_circle(di: float, outside):
+    """round_clip's eccentric outside: (centre, radius) of the circle `out` bigger in radius than
+    the inner one, tangent to the two wall lines."""
+    if not isinstance(outside, dict) or set(outside) - {"out", "walls"} or "out" not in outside or "walls" not in outside:
+        raise ValueError("outside takes dict(out=, walls=((dir, wall), (dir, wall)))")
+    out = float(outside["out"])
+    (a1, w1), (a2, w2) = outside["walls"]
+    R = di / 2 + out
+    u1 = (math.cos(math.radians(a1)), math.sin(math.radians(a1)))
+    u2 = (math.cos(math.radians(a2)), math.sin(math.radians(a2)))
+    det = u1[0] * u2[1] - u1[1] * u2[0]
+    if out <= 0 or min(w1, w2) <= 0 or abs(det) < 1e-6:
+        raise ValueError("outside needs out > 0, walls > 0 and two wall directions that are not parallel")
+    b1, b2 = di / 2 + w1 - R, di / 2 + w2 - R                    # o . u_i = b_i: the circle touches line i
+    o = ((b1 * u2[1] - b2 * u1[1]) / det, (u1[0] * b2 - u2[0] * b1) / det)
+    if math.hypot(*o) + di / 2 >= R - 0.1:
+        raise ValueError("the outside circle doesn't go round the inner one (less than 0.1 mm of wall somewhere): "
+                         "a bigger out or walls closer to it")
+    return o, R
+
+
+def round_clip_2d(d: float, wall: float = 2.0, fit: str | float = "free", opening: float | None = None,
+                  opening_angle: float | None = None, plate=None, opening_dir: float = 0.0, lip=None,
+                  outside=None, web_r: float = 0.0, neck_r: float = 0.0, jaw_r: float = 0.0):
+    """round_clip's outline, seen along its axis (the axis at the origin, the plate on -x): a 2D
+    shape to extrude, profile or combine with other outlines. The parameters are round_clip's
+    (no length; plate's length is ignored).
+
+        c = round_clip_2d(10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=(5.4, 60, 2), web_r=7,
+                          plate=dict(w=30, t=1, face=6))
+    """
+    di = hole(d, fit)
+    ro = di / 2 + wall
+    if opening is not None:
+        opening_angle = opening_for(di, opening)
+    opening_angle = 60.0 if opening_angle is None else opening_angle
+    if min(web_r, neck_r, jaw_r) < 0:
+        raise ValueError("web_r, neck_r and jaw_r must be >= 0")
+    circles = [((0.0, 0.0), ro)]
+    if outside is not None:
+        circles.append(_outside_circle(di, outside))
+    body = union()(*[translate(list(o))(circle(r=r)) for o, r in circles])
+    reach = 2 * max(math.hypot(*o) + r for o, r in circles) + OVERSHOOT
+    wedge = _wedge_2d(opening_angle, opening_dir, reach) if opening_angle > 0 else None
+    if wedge is not None:
+        body -= wedge
+    if plate:
+        plate2d = _plate_2d(plate, d, wall, fit)
+        face, t, w = plate.get("face") or ro, plate["t"], plate["w"]
+        if web_r > 0:
+            fills = []
+            for s in (-1.0, 1.0):
+                for o, r in circles:
+                    p = _corner_patch((-face + t, 0.0), (0.0, s), (1.0, 0.0), o, r, web_r)
+                    if p is None:
+                        continue
+                    straight = w / 2 - (t if plate.get("ends") == "round" else 0.0)
+                    if abs(p["t1"][1]) > straight + 1e-9 and plate.get("ends") == "round":
+                        corner = (-face, s * straight)                      # it meets the rounded end instead
+                        p = _round_end_patch(corner, t, o, r, web_r, s, p["x"])
+                        if p is not None and p["t1"][0] < -face - 1e-9:     # past the corner, on the end face
+                            p = None
+                    if p is None or abs(p["t1"][1]) > w / 2 + 1e-9:
+                        raise ValueError(f"the web fillet (web_r={web_r:g}) runs off the plate's end: a smaller web_r "
+                                         "or a wider plate")
+                    fills.append(p["shape"])
+            if fills:
+                fill = union()(*fills)
+                body += fill - wedge if wedge is not None else fill
+        body += plate2d
+    elif web_r > 0:
+        raise ValueError("web_r fillets the ring onto its plate: give a plate")
+    lip_info = None
+    if lip:
+        if opening_angle <= 0:
+            raise ValueError("a lip needs a gap to lead into: give an opening")
+        body += _lip_2d(di, ro, wall, opening_angle, opening_dir, lip)
+        lip_info = _lip_frame(di, wall, opening_angle, opening_dir, lip)
+    elif neck_r or jaw_r:
+        raise ValueError("neck_r and jaw_r round where the lip leaves the ring: give a lip")
+    if lip_info is not None:
+        p0, D, nrm, length, t = lip_info
+        if neck_r > 0:
+            A = (p0[0] + t * nrm[0], p0[1] + t * nrm[1])
+            for o, r in circles:
+                p = _corner_patch(A, D, nrm, o, r, neck_r)
+                if p is None:
+                    continue
+                if p["lam"] > length + 1e-9:
+                    raise ValueError(f"the neck fillet (neck_r={neck_r:g}) runs past the lip's end: a smaller neck_r")
+                body += p["shape"]
+        if jaw_r > 0:
+            p = _corner_patch(p0, D, nrm, (0.0, 0.0), di / 2, jaw_r)
+            if p is None or p["lam"] > length:
+                raise ValueError("jaw_r is too big for the lip")
+            body -= p["shape"]
+    body -= circle(d=di)
+    if plate and plate.get("flush"):
+        face = plate.get("face") or ro
+        body *= translate([-face, -reach])(square([2 * reach, 2 * reach]))
+    return body
+
+
+def _lip_frame(di: float, wall: float, opening_angle: float, opening_dir: float, lip):
+    """The lip's start p0 (the jaw's inner corner), direction D, the normal n away from the gap,
+    its length and thickness (as _lip_2d reads them)."""
+    if isinstance(lip, dict):
+        length, angle, t, side = float(lip["length"]), float(lip["angle"]), float(lip.get("t") or wall), lip.get("side", "-")
+    else:
+        length, angle, *rest = lip
+        t, side = (float(rest[0]) if rest else wall), "-"
+    s = 1.0 if side == "+" else -1.0
+    phi = math.radians(opening_dir + s * opening_angle / 2)
+    D = (math.cos(math.radians(angle)), math.sin(math.radians(angle)))
+    return ((di / 2 * math.cos(phi), di / 2 * math.sin(phi)), D, (-s * D[1], s * D[0]), float(length), t)
 
 
 def _lip_2d(di: float, ro: float, wall: float, opening_angle: float, opening_dir: float, lip):
@@ -354,7 +605,9 @@ def snap_hook(**kw):
 @dataclass
 class FlexTab:
     """A push button cut into a plate: a tongue (a round pad on a neck) freed by a U-shaped slot,
-    with a nub under the pad that presses a switch. A case's buttons without extra parts.
+    with a nub under the pad that presses a switch. A case's buttons without extra parts. Its
+    tongue is held at one end; for a strip held at both ends (it prints as a bridge in a raised
+    floor), see FlexStrip.
 
     Frame: the plate's pressed (outer) face on z = 0, the plate below it to z = -plate_t; the pad's
     centre at the origin, the neck running +y to its root at y = length. cutter() is the slot,
@@ -452,23 +705,219 @@ def flex_tab(**kw):
     return ft.cutter(), ft.nub_solid()
 
 
-def inset_slot(shape2d, inset: float, width: float, cut=None):
+def inset_slot(shape2d, inset: float, width: float, cut=None, stop: float | None = None, tongue_r: float = 0.0):
     """A 2D band `width` wide that follows an outline `inset` in from it, all the way round,
     except inside `cut` (a 2D shape), where the band is left out so the slot stays closed. Cut it
     through a flat part and the inside becomes a springy tongue joined to the frame where `cut`
     says: a paper-clip bookmark, a spring catch, a flexure. `cut` must close the band right
     across, or the tongue falls out. The inset is an offset with round joins (offset(r=...)), so
-    the band is the same width round every corner. Extrude it through the part. The bookmark (20
-    wide, its top edge at y = 18, a 2 mm slot 3 in from the edge, the tongue joined at the top):
+    the band is the same width round every corner. Extrude it through the part.
 
-        slot = inset_slot(bookmark, 3, 2, cut=translate([-10, 13])(square([20, 10])))
+      stop       the tongue joins the frame toward +y: the slot's sides stop at y = stop, and the
+                 band's run across the top (over the tongue) is left out, so the tongue runs
+                 straight up into the bar above stop. The bar can be as thin as you like, down to
+                 the inset. The tongue must be convex (an inset of a convex outline is) and no
+                 wider below than at the join. With cut too, both are left out.
+      tongue_r   rounds the tongue's corners (its tip) to this radius: the slot widens there
+
+    The bookmark (20 wide, its top edge at y = 18, a 2 mm slot 3 in from the edge, the tongue
+    joined to a 3.85 bar at the top, its tip rounded):
+
+        slot = inset_slot(bookmark, 3, 2, stop=18 - 3.85, tongue_r=1)
         mark = linear_extrude(1)(bookmark - slot)
     """
-    if inset < 0 or width <= 0:
-        raise ValueError("inset_slot needs inset >= 0 and width > 0")
+    if inset < 0 or width <= 0 or tongue_r < 0:
+        raise ValueError("inset_slot needs inset >= 0, width > 0 and tongue_r >= 0")
     outer = offset(r=-inset)(shape2d) if inset else shape2d
-    band = outer - offset(r=-(inset + width))(shape2d)
+    tongue = offset(r=-(inset + width))(shape2d)
+    if stop is None and not tongue_r:
+        band = outer - tongue
+        return band - cut if cut is not None else band
+    if tongue_r:
+        tongue = offset(r=tongue_r)(offset(r=-tongue_r)(tongue))
+    band = outer - tongue
+    if stop is not None:
+        big = 1e4
+        band = band * translate([-big, stop - 2 * big])(square([2 * big, 2 * big]))
+        band -= hull()(tongue, translate([0, big])(tongue))          # over the tongue, up to the bar
     return band - cut if cut is not None else band
+
+
+# ---------------------------------------------------------------- strip held at both ends
+def fixed_fixed_strain(t: float, deflection: float, span: float) -> float:
+    """Peak bending strain of a beam t thick held (clamped) at both ends, `span` between them,
+    pushed `deflection` at its middle: 12 * t * deflection / span^2 (a load P at the middle bends
+    it P span^3 / (192 E I), with the moment P span / 8 at the ends and the middle)."""
+    # TODO(flex): use the flex module's fixed-fixed beam once it lands (makerlib 0.21)
+    return 12 * t * deflection / span ** 2
+
+
+@dataclass
+class FlexStrip:
+    """A strip cut into a plate and held at BOTH ends: a slot along each long side (or one, with
+    edge=True, for a strip along the plate's edge), with a nub at its middle. A latch in a floor
+    that a part pushes down as it slides over (a rack cradle's), or a button that must print as a
+    bridge: in a raised floor, a strip spanning two supports bridges cleanly where a FlexTab's
+    tongue, held at one end, would print in the air.
+
+    Frame: the plate's top face on z = 0, the plate below it to z = -plate_t; the strip centred on
+    the origin, its free span along x from -span/2 to span/2 (its ends carry on into the plate:
+    put them over the supports), width along y. cutter() is the slots, `slot` wide, along y =
+    width/2 .. width/2 + slot (and -width/2 - slot .. -width/2 unless edge=True: then the strip's
+    -y side is the plate's edge), square-ended, from OVERSHOOT above to OVERSHOOT below the plate.
+    nub_solid() is a cone at the middle: nub = (d at the plate, d at its tip, height) standing up
+    from the top face (nub_up=True: a catch the part pushes down), or hanging under the plate
+    (nub_up=False: it presses a switch below), or None.
+
+    Pushing the middle `travel` mm bends the strip; that strain, fixed at both ends, is 12 *
+    plate_t * travel / span^2 (fixed_fixed_strain), checked against max_strain (2 %, PLA). The
+    Pi rack cradle's floor latch: on ribs 60 apart (58 between their faces), 1.6 thick, 8 wide along
+    the floor's front edge, its 3 mm catch pushed down level with the floor:
+
+        latch = FlexStrip(span=58, width=8, plate_t=1.6, slot=1, edge=True, nub=None, travel=3)
+        floor -= latch.cutter().translate([cx, y_strip, floor_top])
+    """
+    span: float = 40.0
+    width: float = 8.0
+    plate_t: float = 1.6
+    slot: float = 1.0
+    edge: bool = False
+    nub: tuple | None = (3.0, 1.0, 1.5)
+    nub_up: bool = True
+    travel: float = 1.5
+    max_strain: float = 0.02
+
+    def __post_init__(self):
+        if min(self.span, self.width, self.plate_t, self.slot, self.travel) <= 0:
+            raise ValueError("FlexStrip needs span, width, plate_t, slot and travel > 0")
+        if self.nub is not None:
+            d0, d1, h = self.nub
+            if not (0 <= d1 <= d0 <= self.width and h > 0):
+                raise ValueError("nub = (d at the plate, d at the tip, height): width >= d0 >= d1 >= 0, h > 0")
+        _check_strain("the strip", self.strain(), self.max_strain,
+                      "make it longer (span), thinner (plate_t) or the travel smaller")
+
+    def strain(self) -> float:
+        return fixed_fixed_strain(self.plate_t, self.travel, self.span)
+
+    def slot_2d(self):
+        """The slots' outline, in the plate's plane."""
+        one = translate([-self.span / 2, self.width / 2])(square([self.span, self.slot]))
+        if self.edge:
+            return one
+        return one + translate([-self.span / 2, -self.width / 2 - self.slot])(square([self.span, self.slot]))
+
+    def cutter(self):
+        t = self.plate_t
+        return translate([0, 0, -t - OVERSHOOT])(linear_extrude(t + 2 * OVERSHOOT)(self.slot_2d()))
+
+    def nub_solid(self):
+        if self.nub is None:
+            return None
+        d0, d1, h = self.nub
+        if self.nub_up:
+            return translate([0, 0, -EPS])(cylinder(d1=d0, d2=d1, h=h + EPS))
+        return translate([0, 0, -self.plate_t - h])(cylinder(d1=d1, d2=d0, h=h + EPS))
+
+    def interface(self, id: str = "flex-strip") -> dict:
+        return {"id": id, "type": "flex-strip", "span_mm": self.span, "width_mm": self.width,
+                "plate_t_mm": self.plate_t, "slot_mm": self.slot, "edge": self.edge, "travel_mm": self.travel,
+                "nub_mm": list(self.nub) if self.nub else None, "held": "both ends", "strain": round(self.strain(), 4)}
+
+
+# ---------------------------------------------------------------- detent beams for a drop-in part
+@dataclass
+class DetentBeam:
+    """A click for a part that drops into a pocket (a tongue in a dock): a spring beam along the
+    part's side, held at both ends, with a notch, and a bump on the pocket's wall that the notch
+    clicks over. The beam is freed by a slot behind it (gap) and, with top_gap, one over its top
+    (under a flange the part hangs from). It bulges inward behind the notch, so the notch doesn't
+    thin it. Use one each side (mirror it).
+
+    Frame: the part's side face on x = 0, the part on x < 0 (the beam is its outermost t, from x =
+    -t to 0), the beam along y from -length/2 to length/2, from the part's bottom face on z = 0 to
+    z = height. cutter() is what to take out of the part (it overshoots out of the side and below
+    z = 0; with top_gap = 0 it runs out of the top too, else it stops at height + top_gap, the
+    part's top under its flange). wall_bump() is the bump to add to the pocket's wall, which faces the
+    part fit/2 away (x = clearance(fit) / 2), the wall on x > that: `bump` high toward -x, its
+    flanks at 45 degrees and its top `land` flat, bump_l along y, at the beam's middle height
+    (both reach 0.3 into the wall).
+
+    The beam is pushed in by the bump as the part goes in; the worst case, the part against that
+    wall, bends it the whole bump: 12 * t * bump / length^2 (fixed_fixed_strain), checked against
+    max_strain (2 %, PLA). The MOLLE clips' tongue (10 x 26 x 2, a 0.4 bump, beams 1.2 x 22):
+
+        db = DetentBeam(length=22, t=1.2, height=1.5, gap=0.8, top_gap=0.5, bump=0.4, bump_l=4, fit="groove")
+        tongue -= db.cutter().translate([5, 0, 0]) + mirror([1, 0, 0])(db.cutter().translate([5, 0, 0]))
+        base += db.wall_bump().translate([5, 0, seat]) + mirror([1, 0, 0])(db.wall_bump().translate([5, 0, seat]))
+    """
+    length: float = 22.0
+    t: float = 1.2
+    height: float = 1.5
+    gap: float = 0.8
+    top_gap: float = 0.0
+    bump: float = 0.4
+    bump_l: float = 4.0
+    land: float = 0.2
+    fit: str | float = "groove"
+    notch_fit: float = 0.1
+    max_strain: float = 0.02
+
+    def __post_init__(self):
+        c = clearance(self.fit)
+        if min(self.length, self.t, self.height, self.gap, self.bump, self.bump_l) <= 0 or min(self.top_gap, self.land,
+                                                                                                 self.notch_fit) < 0:
+            raise ValueError("DetentBeam needs length, t, height, gap, bump, bump_l > 0 and top_gap, land, notch_fit >= 0")
+        if self.bump <= c / 2:
+            raise ValueError(f"the bump ({self.bump:g}) must stand out further than the fit's room each side "
+                             f"({c / 2:g}), or the part just passes it: a bigger bump or a closer fit")
+        if self.gap < 2 * self.bump - c / 2 + self.notch_fit + 0.1 - 1e-9:
+            raise ValueError("no room behind the beam for it to bend in past the bump (and the bulge behind its "
+                             f"notch): a gap of at least {2 * self.bump - c / 2 + self.notch_fit + 0.1:.2f}")
+        if 2 * (self.bump + self.notch_fit) + self.land > self.height:
+            raise ValueError("the bump and its notch are taller than the beam: a smaller bump or a taller beam")
+        if self.bump_l + 2 * self.notch_fit > self.length / 2:
+            raise ValueError("the bump is too long for the beam: at most half its length")
+        _check_strain("the detent beam", self.strain(), self.max_strain,
+                      "make the bump smaller, the beam longer or thinner")
+
+    def strain(self) -> float:
+        return fixed_fixed_strain(self.t, self.bump, self.length)
+
+    def _section(self, grow: float = 0.0):
+        """The bump's section, x across and y standing for z (the wall at x = c/2)."""
+        w, zc, h, land = clearance(self.fit) / 2, self.height / 2, self.bump, self.land
+        half = h + land / 2
+        sec = polygon([(w + 0.3, zc - half), (w, zc - half), (w - h, zc - land / 2), (w - h, zc + land / 2),
+                       (w, zc + half), (w + 0.3, zc + half)])
+        return offset(delta=grow)(sec) if grow else sec
+
+    @staticmethod
+    def _along_y(sec2d, length: float):
+        return translate([0, length / 2, 0])(rotate([90, 0, 0])(linear_extrude(length)(sec2d)))
+
+    def wall_bump(self):
+        """The bump to add to the pocket's wall (see the class for the frame)."""
+        return self._along_y(self._section(), self.bump_l)
+
+    def cutter(self):
+        t, g, L, h = self.t, self.gap, self.length, self.height
+        top = h + (self.top_gap if self.top_gap else OVERSHOOT)
+        slot = translate([-t - g, -L / 2, -OVERSHOOT])(cube([t + g + OVERSHOOT, L, top + OVERSHOOT]))
+        beam_top = h if self.top_gap else h + 2 * OVERSHOOT
+        beam = translate([-t, -L / 2 - OVERSHOOT, -2 * OVERSHOOT])(cube([t + 2 * OVERSHOOT, L + 2 * OVERSHOOT,
+                                                                          beam_top + 2 * OVERSHOOT]))
+        n_len = self.bump_l + 2 * self.notch_fit
+        notch = self._along_y(self._section(self.notch_fit), n_len)
+        d = self.bump + self.notch_fit + 1.0
+        inside = translate([-d, -n_len, -d])(cube([d + EPS, 2 * n_len, h + 2 * d]))   # EPS: the bulge fuses to the beam
+        bulge = translate([-t, 0, 0])(notch * inside)
+        return slot - (beam - notch + bulge)
+
+    def interface(self, id: str = "detent-beam") -> dict:
+        return {"id": id, "type": "detent-beam", "beam_mm": [self.length, self.t, self.height], "gap_mm": self.gap,
+                "bump_mm": self.bump, "bump_len_mm": self.bump_l, "release_deg": 45, "fit": self.fit,
+                "held": "both ends", "strain": round(self.strain(), 4)}
 
 
 # ---------------------------------------------------------------- belt / strap spring clip
@@ -489,10 +938,32 @@ class SpringClip:
     (holds - gap) / (contact - arm_t / 2)^2, pessimistic for the curved arm), is checked against
     max_strain (2 %, PLA).
 
+    Options (off by default):
+
+      floor_t     the loop's wall at its bottom (default arm_t): a thicker floor lifts the loop
+                  and the arm (contact stays measured from y = 0); the floor is filled from the
+                  spine round the loop's outside
+      loop_out    an eccentric loop outside: a circle loop_out bigger in radius than the loop's
+                  inside, sitting on the floor (y = 0) and `loop_side` (default arm_t) outside
+                  the loop at its side (x = 2 loop_r + loop_side); it must go round the loop.
+                  It replaces the loop's outside up to where it passes inside the arm's face
+      curl        (radius, sweep[, start]): the tip curls away from the spine on a tighter arc
+                  (radius, centre-line) for `sweep` degrees, leaving the arm `start` degrees
+                  (default 0) before its contact point (the arm still runs on to it, so the gap
+                  holds), and ends round (radius arm_t / 2). It replaces the flare, the taper
+                  and the bead (flare and tip_r are then unused)
+      spine_end   "round" (a semicircle), "front" (only the working face's corner rounded, to
+                  spine_t: the back stays flat to the top) or "square"
+
     The MOLLE spring clip (a 2.2 arm within 0.5 of a 1 mm spine, r1 bead, 10 wide):
 
         clip = SpringClip(length=30, width=10, spine_t=1, loop_r=4, arm_t=2.2, gap=0.5, contact=23.5)
         part = clip.solid()                       # or spring_clip(...) for the solid alone
+
+    and the original's: a 3 mm floor, an eccentric loop outside, a curled tip, a flat-backed spine:
+
+        SpringClip(length=30, width=10, spine_t=1, loop_r=4, arm_t=2, gap=0.5, contact=23.7, floor_t=3,
+                   loop_out=2.8, loop_side=2, curl=(4.9, 57, 2.7), spine_end="front")
     """
     length: float = 30.0
     width: float = 10.0
@@ -502,11 +973,17 @@ class SpringClip:
     gap: float = 0.5
     contact: float = 23.5
     flare: float = 15.0
+    floor_t: float | None = None
+    loop_out: float | None = None
+    loop_side: float | None = None
+    curl: tuple | None = None
+    spine_end: str = "round"
     tip_r: float = 1.0
     holds: float = 2.0
     max_strain: float = 0.02
 
     def __post_init__(self):
+        self._check_options()
         if min(self.length, self.width, self.spine_t, self.loop_r, self.arm_t, self.tip_r) <= 0:
             raise ValueError("SpringClip needs length, width, spine_t, loop_r, arm_t and tip_r > 0")
         if not 0 < self.gap < 2 * self.loop_r:
@@ -522,16 +999,44 @@ class SpringClip:
         _check_strain("the arm", self.strain(), self.max_strain,
                       "make the arm thinner, the contact higher (a longer arm) or the gap bigger")
 
+    def _check_options(self):
+        if self.spine_end not in ("round", "front", "square"):
+            raise ValueError('spine_end must be "round", "front" or "square"')
+        if self.floor_t is not None:
+            if self.floor_t < self.arm_t:
+                raise ValueError("floor_t is the loop's wall at its bottom: at least arm_t")
+            if self.contact <= self.loop_r + self.floor_t:
+                raise ValueError("the contact point is too low for the loop on its floor: raise contact or a thinner floor_t")
+        if self.loop_side is not None and self.loop_out is None:
+            raise ValueError("loop_side places the eccentric loop outside: give loop_out too")
+        if self.loop_out is not None:
+            side = self.arm_t if self.loop_side is None else self.loop_side
+            fl = self._floor()
+            if self.loop_out <= 0 or side <= 0:
+                raise ValueError("loop_out and loop_side must be > 0")
+            if self.loop_out > fl or math.hypot(side - self.loop_out, self.loop_out - fl) >= self.loop_out - 0.1:
+                raise ValueError("the loop's outside circle must sit on the floor and the side and go round the loop "
+                                 "(loop_out <= floor_t, and at least 0.1 of wall all round): change loop_out or loop_side")
+        if self.curl is not None:
+            if len(self.curl) not in (2, 3):
+                raise ValueError("curl = (radius, sweep[, start])")
+            rc, sweep, start = (tuple(self.curl) + (0.0,))[:3]
+            if not self.arm_t / 2 < rc or not 0 < sweep <= 180 or start < 0:
+                raise ValueError("curl needs a radius over arm_t / 2, a sweep of 0 to 180 degrees and start >= 0")
+
+    def _floor(self) -> float:
+        return self.arm_t if self.floor_t is None else self.floor_t
+
     def _centres(self):
         t = self.arm_t
-        c1 = (self.loop_r, self.loop_r + t)
+        c1 = (self.loop_r, self.loop_r + self._floor())
         R = self.arm_r()
         return c1, (self.gap + t / 2 + R, self.contact), R
 
     def arm_r(self) -> float:
         """The arm's centre-line radius: the arc tangent to the loop that comes within gap of the spine."""
         t = self.arm_t
-        r1, u, b = self.loop_r + t / 2, self.gap + t / 2 - self.loop_r, self.contact - self.loop_r - t
+        r1, u, b = self.loop_r + t / 2, self.gap + t / 2 - self.loop_r, self.contact - self.loop_r - self._floor()
         return (u * u + b * b - r1 * r1) / (2 * (r1 - u))
 
     def strain(self) -> float:
@@ -541,7 +1046,11 @@ class SpringClip:
         t = self.arm_t
         (x1, y1), (x2, y2), R = self._centres()
         phi = math.degrees(math.atan2(y2 - y1, x2 - x1))             # the loop meets the arm here
-        theta0, theta1 = phi + 180.0, 180.0 - self.flare
+        curl = None if self.curl is None else (tuple(self.curl) + (0.0,))[:3]
+        theta0 = phi + 180.0
+        theta1 = 180.0 - self.flare if curl is None else 180.0         # with a curl, the arm still reaches its contact point
+        if curl is not None and 180.0 + curl[2] >= theta0:
+            raise ValueError("the curl leaves the arm before the arm leaves the loop: a smaller curl start")
         n_loop = max(8, int((phi + 180.0) / 6))
         n_arm = max(8, int((theta0 - theta1) / 3))
         inner = arc_points(x1, y1, self.loop_r, 180.0, 360.0 + phi, n_loop)
@@ -551,19 +1060,74 @@ class SpringClip:
             a = theta0 + (theta1 - theta0) * i / n_arm
             ca, sa = math.cos(math.radians(a)), math.sin(math.radians(a))
             inner.append((x2 + r_in * ca, y2 + r_in * sa))
-            k = 0.0 if a >= 180.0 else (180.0 - a) / self.flare            # the far face tapers to the bead past the contact
+            k = 0.0 if a >= 180.0 or curl is not None else (180.0 - a) / self.flare   # the far face tapers to the bead past the contact
             ro = R - t / 2 + k * (r_tip - (R - t / 2))
             outer.append((x2 + ro * ca, y2 + ro * sa))
         body = polygon(inner + outer[::-1])
-        rb = R + t / 2 - self.tip_r
-        ab = math.radians(theta1)
-        bead = translate([x2 + rb * math.cos(ab), y2 + rb * math.sin(ab)])(circle(r=self.tip_r))
+        if curl is None:
+            rb = R + t / 2 - self.tip_r
+            ab = math.radians(theta1)
+            bead = translate([x2 + rb * math.cos(ab), y2 + rb * math.sin(ab)])(circle(r=self.tip_r))
+        else:
+            bead = self._curl_2d(x2, y2, R, 180.0 + curl[2], curl)
         st = self.spine_t
-        spine = hull()(translate([-st, 0])(square([st, self.length - st / 2])),
-                       translate([-st / 2, self.length - st / 2])(circle(d=st)))
+        if self.spine_end == "round":
+            spine = hull()(translate([-st, 0])(square([st, self.length - st / 2])),
+                           translate([-st / 2, self.length - st / 2])(circle(d=st)))
+        elif self.spine_end == "front":
+            spine = (translate([-st, 0])(square([st, self.length - st])) + translate([-st, self.length - st])(circle(r=st))) \
+                * translate([-st, 0])(square([st, self.length]))
+        else:
+            spine = translate([-st, 0])(square([st, self.length]))
         big = 4 * (self.length + self.loop_r + R)
         keep = translate([-st, -big])(square([2 * big, 3 * big]))
-        return (spine + body + bead) * keep
+        if self.floor_t is None and self.loop_out is None:
+            return (spine + body + bead) * keep
+        return (spine + body + bead + self._floor_2d(x1, y1, phi)) * keep
+
+    def _curl_2d(self, x2: float, y2: float, R: float, a0: float, curl):
+        """The curled tip: an arc band arm_t wide round (centre-line) radius rc, tangent to the arm at
+        angle a0 round its centre, turning `sweep` degrees the same way as the arm, ending round."""
+        t = self.arm_t
+        rc, sweep, _ = curl
+        if rc >= R:
+            raise ValueError("the curl must be tighter than the arm: a curl radius under the arm's (arm_r())")
+        ca, sa = math.cos(math.radians(a0)), math.sin(math.radians(a0))
+        cx, cy = x2 + (R - rc) * ca, y2 + (R - rc) * sa
+        n = max(8, int(sweep / 3))
+        band = polygon(arc_points(cx, cy, rc + t / 2, a0, a0 - sweep, n) + arc_points(cx, cy, rc - t / 2, a0 - sweep, a0, n))
+        ae = math.radians(a0 - sweep)
+        return band + translate([cx + rc * math.cos(ae), cy + rc * math.sin(ae)])(circle(r=t / 2))
+
+    def _floor_2d(self, x1: float, y1: float, phi: float):
+        """The loop's floor and outside below where it meets the arm: from the spine round the
+        loop's outside (the eccentric circle, or the loop's own outside carried down to y = 0)."""
+        t, st = self.arm_t, self.spine_t
+        r_loop = self.loop_r + t
+        if self.loop_out is not None:
+            side = t if self.loop_side is None else self.loop_side
+            ro = self.loop_r + self.loop_out
+            ox, oy = 2 * self.loop_r + side - ro, ro
+            out = translate([ox, oy])(circle(r=ro))
+            # up to where it passes inside the loop's own outside (or the arm, at phi)
+            dx, dy = ox - x1, oy - y1
+            dd = math.hypot(dx, dy)
+            cut = phi
+            if dd > 1e-9:
+                cosv = (r_loop ** 2 + dd ** 2 - ro ** 2) / (2 * r_loop * dd)
+                if -1 < cosv < 1:            # the two circles cross at beta +- gamma, seen from the loop's centre
+                    beta, gamma = math.degrees(math.atan2(dy, dx)), math.degrees(math.acos(cosv))
+                    cands = [(a + 180.0) % 360.0 - 180.0 for a in (beta - gamma, beta + gamma)]
+                    cands = [a for a in cands if a <= phi]
+                    cut = max(cands) if cands else phi
+        else:
+            ox, oy = x1, y1 - (self._floor() - t)
+            out = hull()(translate([x1, y1])(circle(r=r_loop)), translate([ox, oy])(circle(r=r_loop)))
+            cut = 0.0
+        corner = translate([-st, 0])(square([ox + st, oy]))
+        far = 4 * (self.loop_r + t + self._floor() + st)
+        sector = polygon([(x1, y1)] + arc_points(x1, y1, far, 360.0 + cut, 180.0, 24))
+        return (out + corner) * sector - translate([x1, y1])(circle(r=self.loop_r))
 
     def solid(self):
         return linear_extrude(self.width)(self.profile())
