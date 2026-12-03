@@ -22,6 +22,7 @@ OUT = ROOT / "docs" / "images"
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "examples" / "reverse"))
 sys.path.insert(0, str(ROOT / "examples" / "rod_bracket"))
+sys.path.insert(0, str(ROOT / "examples" / "strain_coupon"))
 
 import makerlib  # noqa: E402
 import solid2  # noqa: E402
@@ -177,8 +178,26 @@ GALLERIES = {
         ("FlexTab", "a push button cut into a plate", "translate([-8, -8, -2])(cube([16, 20, 2])) - FlexTab(chamfer=0.8).cutter() + FlexTab(chamfer=0.8).nub_solid()"),
         ("inset_slot", "a bookmark's spring tongue", "linear_extrude(1)(polygon([(-10, 18), (10, 18), (10, -35), (0, -52), (-10, -35)]) - inset_slot(polygon([(-10, 18), (10, 18), (10, -35), (0, -52), (-10, -35)]), 3, 2, cut=translate([-10, 13])(square([20, 10]))))"),
         ("SpringClip", "a belt clip: loop, arm and bead", "spring_clip()"),
-        ("round_clip(lip=)", "a tube clip with a lead-in lip", "round_clip(10, wall=2.5, fit=0, opening_angle=129, opening_dir=115.5, lip=dict(length=5, angle=60, t=2), plate=dict(w=30, t=1, face=6))"),
+        ("round_clip(lip=)", "a tube clip with a lead-in lip", "round_clip(10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2), plate=dict(w=30, t=1, face=6))"),
         ("LocLine", "a Loc-Line hose socket, cut open", "half(LocLine('1/2').socket_body())"),
+    ]),
+    "release021": ("0.21: how far it bends, and finer fits", [
+        ("strain coupon", "tabs bent 1 % to 6 %, both ways", "[(__import__('coupon').along(__import__('coupon').r.resolve()), BLUE, 1), (__import__('coupon').across(__import__('coupon').r.resolve()).translate([0, 36, 0]), ORANGE, 1)]"),
+        ("FlexStrip", "a latch held at both ends: it prints as a bridge", "translate([-30, -10, -1.6])(cube([60, 20, 1.6])) - FlexStrip(span=40, width=8, slot=1).cutter() + FlexStrip(span=40, width=8, slot=1).nub_solid()"),
+        ("DetentBeam", "a click: a notched beam, a bump", "[(translate([-10, -13, 0])(cube([10, 26, 2])) - DetentBeam(top_gap=0.5).cutter(), BLUE, 1), (translate([0.2, -15, 0])(cube([2, 30, 2])) + DetentBeam(top_gap=0.5).wall_bump(), ORANGE, 1)]"),
+        ("round_clip_2d", "a tube clip: thick floor, fillets, rounded jaw", "linear_extrude(10)(round_clip_2d(10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2), outside=dict(out=2.6, walls=((270, 3), (0, 2))), plate=dict(w=30, t=1, face=6, ends='round', flush=True), web_r=7, neck_r=3.5, jaw_r=0.65))"),
+        ("SpringClip(curl=)", "a belt clip: thick floor, curled tip", "SpringClip(length=30, width=10, spine_t=1, loop_r=4, arm_t=2, gap=0.5, contact=23.7, floor_t=3, loop_out=2.8, loop_side=2, curl=(4.9, 57, 2.7), spine_end='front').solid()"),
+        ("u_clip(shape='square')", "a square U: the tea box's staple", "u_clip(length=15.8, outer_w=39.6, gap=32.4, h=7.6, shape='square', back=2)"),
+        ("LipJoint(stretches=)", "a lip that changes side, its ends at 45°", "(lambda lj, b: [(half(b * lj.masks(10)[0]), BLUE, 1), (half(b * lj.masks(10)[1]).translate([0, 0, 8]), ORANGE, 1)])(LipJoint(rounded_rect([40, 30], 4, center=True), lip_h=4, ring_t=1, gap=0.2, end_clear=0.2, wall=2.5, stretches=[dict(region=square([100, 200]).translate([-100, -100]), ends=True), dict(region=square([100, 200]).translate([0, -100]), owner='upper', ends=True)]), linear_extrude(20)(rounded_rect([40, 30], 4, center=True)) - translate([0, 0, 2])(linear_extrude(16)(offset(delta=-2.5)(rounded_rect([40, 30], 4, center=True)))))"),
+        ("label(chamfer=)", "engraved text with 45° edges", "translate([-22, -8, -3])(cube([44, 16, 3])) - label('MAKER', size=7, height=1, style='engraved', chamfer=0.5)"),
+        ("ClipLatch(hook='open')", "a latch with an open hook", "ClipLatch(ring_fit=0.3, clip_fit=0.3, mouth=2.6, hook='open', max_strain=0.04).latch()"),
+        ("sweep_path", "a channel round part of a track, seamless", "Tambour(12).walls(outline_path([50, 90], 22), 14) - Tambour(12).channel(outline_path([50, 90], 22), outline_path([50, 90], 22).s_at(-16), outline_path([50, 90], 22).s_at(180, 'last')).translate([0, 0, 14])"),
+        ("Tambour.shutter", "a wide lead slat, a pad and a knob", "Tambour(30, slat_t=1.2).shutter(50, handle=('knob', 18, 8, 5, 1.5, 1), pad=10, lead=4, lead_gap=1)"),
+        ("profiled_extrude(square=)", "45° chamfers all round but the back", "profiled_extrude(polygon([(0, 0), (12, 0), (12, 30), (0, 30)]), 10, top=1.5, bottom=1.5, square=square([5, 32]).translate([-5, -1]))"),
+        ("knurl(bottom=('round', r))", "a diamond knurl with a rounded foot", "knurl(30, 14, count=24, depth=1, bottom=('round', 2), top=0.8)"),
+        ("Thread(profile='polygon')", "a hexagon twisted along a 6-start lead", "[(Thread(20, None, 12, starts=6, lead_per_turn=36, profile='polygon', tooth=arc_points(0, 0, 10, 0, 300, 5), phase=5).rod(), BLUE, 1), (half(cylinder(d=28, h=10) - Thread(20, None, 10, starts=6, lead_per_turn=36, profile='polygon', tooth=arc_points(0, 0, 10, 0, 300, 5), phase=5, fit=0.6).bore()).translate([26, 0, 0]), ORANGE, 1)]"),
+        ("perforation(keepout_mode='drop')", "holes on the pads left out whole", "slab(square([60, 40]), 0, 2) - perforation(square([60, 40]), size=8, keepouts=[square([10, 14]).translate([-1, 13]), square([10, 14]).translate([51, 13])], keepout_mode='drop', depth=2).cutter.translate([0, 0, 2])"),
+        ("twisted_vanes", "fins as thick at the tip as at the root", "twisted_vanes(4, 1.2, 10, 20, twist_rate=4, straight=(0, 6), envelope=[(3, 0), (10, 0), (10, 20), (3, 20)])"),
     ]),
 }
 

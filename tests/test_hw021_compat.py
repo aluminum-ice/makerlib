@@ -12,6 +12,15 @@ from solid2 import square, translate
 
 import makerlib as ml
 
+# 0.21's strain capability adds where each flexing block's limit comes from to its interface; the
+# rest of the record must stay as it was.
+FLEX_KEYS = {"material", "strain_limit", "use", "layers"}
+
+
+def _geometry_keys(record):
+    return {k: v for k, v in record.items() if k not in FLEX_KEYS}
+
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -90,7 +99,7 @@ def test_lip_joint(old, kw):
     same(a.recess(20), b.recess(20))
     same(a.ring(12), b.ring(12))
     same(a.ring(12, hanging=True), b.ring(12, hanging=True))
-    assert a.interface() == b.interface()
+    assert _geometry_keys(a.interface()) == _geometry_keys(b.interface())
 
 
 @pytest.mark.parametrize("kw", [{}, dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9, squeeze=0.0)])
@@ -98,7 +107,7 @@ def test_tongue_groove(old, kw):
     a, b = ml.TongueGroove(**kw), old.TongueGroove(**kw)
     for m in ("groove", "tongue", "gasket"):
         same(getattr(a, m)((60, 40), 5), getattr(b, m)((60, 40), 5))
-    assert a.interface() == b.interface()
+    assert _geometry_keys(a.interface()) == _geometry_keys(b.interface())
 
 
 @pytest.mark.parametrize("kw", [{}, dict(ring_fit=0.3, clip_fit=0.3, mouth=2.6, max_strain=0.04),
@@ -108,7 +117,7 @@ def test_clip_latch(old, kw):
     a, b = ml.ClipLatch(**kw), old.ClipLatch(**kw)
     same(a.latch(), b.latch())
     same(a.lugs(4.76), b.lugs(4.76))
-    assert a.interface() == b.interface()
+    assert _geometry_keys(a.interface()) == _geometry_keys(b.interface())
 
 
 @pytest.mark.parametrize("kw", [{}, dict(length=30, pin="M3", a_w=6.2, gap=0.1, axis=(5.86, 0.0), r=3.4,

@@ -797,7 +797,10 @@ class FlexStrip:
     nub: tuple | None = (3.0, 1.0, 1.5)
     nub_up: bool = True
     travel: float = 1.5
-    max_strain: float = 0.02
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         if min(self.span, self.width, self.plate_t, self.slot, self.travel) <= 0:
@@ -806,8 +809,8 @@ class FlexStrip:
             d0, d1, h = self.nub
             if not (0 <= d1 <= d0 <= self.width and h > 0):
                 raise ValueError("nub = (d at the plate, d at the tip, height): width >= d0 >= d1 >= 0, h > 0")
-        _check_strain("the strip", self.strain(), self.max_strain,
-                      "make it longer (span), thinner (plate_t) or the travel smaller")
+        flex.check_block(self, "flex-strip", "the strip", self.strain(),
+                         "make it longer (span), thinner (plate_t) or the travel smaller")
 
     def strain(self) -> float:
         return fixed_fixed_strain(self.plate_t, self.travel, self.span)
@@ -834,7 +837,7 @@ class FlexStrip:
     def interface(self, id: str = "flex-strip") -> dict:
         return {"id": id, "type": "flex-strip", "span_mm": self.span, "width_mm": self.width,
                 "plate_t_mm": self.plate_t, "slot_mm": self.slot, "edge": self.edge, "travel_mm": self.travel,
-                "nub_mm": list(self.nub) if self.nub else None, "held": "both ends", "strain": round(self.strain(), 4)}
+                "nub_mm": list(self.nub) if self.nub else None, "held": "both ends", **flex.report(self, self.strain())}
 
 
 # ---------------------------------------------------------------- detent beams for a drop-in part
@@ -873,7 +876,10 @@ class DetentBeam:
     land: float = 0.2
     fit: str | float = "groove"
     notch_fit: float = 0.1
-    max_strain: float = 0.02
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
 
     def __post_init__(self):
         c = clearance(self.fit)
@@ -890,8 +896,8 @@ class DetentBeam:
             raise ValueError("the bump and its notch are taller than the beam: a smaller bump or a taller beam")
         if self.bump_l + 2 * self.notch_fit > self.length / 2:
             raise ValueError("the bump is too long for the beam: at most half its length")
-        _check_strain("the detent beam", self.strain(), self.max_strain,
-                      "make the bump smaller, the beam longer or thinner")
+        flex.check_block(self, "detent-beam", "the detent beam", self.strain(),
+                         "make the bump smaller, the beam longer or thinner")
 
     def strain(self) -> float:
         return fixed_fixed_strain(self.t, self.bump, self.length)
@@ -929,7 +935,7 @@ class DetentBeam:
     def interface(self, id: str = "detent-beam") -> dict:
         return {"id": id, "type": "detent-beam", "beam_mm": [self.length, self.t, self.height], "gap_mm": self.gap,
                 "bump_mm": self.bump, "bump_len_mm": self.bump_l, "release_deg": 45, "fit": self.fit,
-                "held": "both ends", "strain": round(self.strain(), 4)}
+                "held": "both ends", **flex.report(self, self.strain())}
 
 
 # ---------------------------------------------------------------- belt / strap spring clip
