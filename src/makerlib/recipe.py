@@ -42,9 +42,12 @@ each part wrapped in let($fn = ...) with its own resolution (nothing global is s
 """
 from __future__ import annotations
 import argparse
+import contextlib
+import contextvars
 import datetime as _dt
 import hashlib
 import json
+import math
 import pathlib
 import shutil
 import subprocess
@@ -57,6 +60,9 @@ from . import flex as _flex
 from .meshid import stl_fingerprint
 from . import __version__
 
+__all__ = ["with_fn", "current_fn", "facets", "RESERVED", "Params", "Recipe", "openscad_exe", "OpenSCADError",
+           "openscad_errors", "check_openscad_output", "render", "mesh_report"]
+
 
 def with_fn(obj, fn):
     """A part with its own circle resolution: let($fn = fn) { part }. The $fn travels with the part
@@ -64,6 +70,47 @@ def with_fn(obj, fn):
     living in solid2's global header, where it leaked into every later as_scad() in the process and
     gave every part of a build the last part's $fn."""
     return OpenSCADObject("let", {"_fn": fn})(obj)
+
+
+_FN = contextvars.ContextVar("makerlib_part_fn", default=None)
+
+
+@contextlib.contextmanager
+def _building(fn):
+    """While a recipe makes a part: current_fn() is that part's $fn."""
+    token = _FN.set(fn)
+    try:
+        yield
+    finally:
+        _FN.reset(token)
+
+
+def current_fn() -> int | None:
+    """The $fn of the part a recipe is making right now (Recipe.build, its command line,
+    flex_report), or None outside one: what facets() follows."""
+    return _FN.get()
+
+
+_GRID_FINE = 0.00000095367431640625      # OpenSCAD's smallest radius that still gets more than 3 sides
+
+
+def facets(r: float, fn: int | None = None, fa: float = 12.0, fs: float = 2.0) -> int:
+    """How many sides OpenSCAD 2021 gives a circle of radius r (mm), so a polygon or polyhedron
+    made in Python can match the circles round it: fn sides (at least 3; default: the $fn of the
+    part a recipe is making, see current_fn), or with no fn, from $fa (degrees) and $fs (mm) as
+    OpenSCAD does: ceil(max(min(360 / fa, 2 pi r / fs), 5)). A radius under 2^-20 mm (OpenSCAD's
+    GRID_FINE) gets 3. Nothing in makerlib uses it yet (0.23): the blocks' own fixed counts (a
+    thread's segments=96, LocLine's 64 and 48 point arcs, the AirTag's 24) don't follow the part's
+    $fn, so following it would change their parts.
+
+        n = facets(12.5)            # 96 in a part built at the recipe's default $fn
+    """
+    fn = current_fn() if fn is None else fn
+    if r < _GRID_FINE:
+        return 3
+    if fn and fn > 0:
+        return int(fn) if fn >= 3 else 3
+    return int(math.ceil(max(min(360.0 / fa, r * 2 * math.pi / fs), 5)))
 
 
 # the built-in command-line options' names and dests: a parameter can't take them (its flag or its
@@ -257,51 +304,7 @@ class Recipe:
         strain is 40 % below its limit (it uses 60 % of it), 0 is at the limit, below 0 over it.
         It is not limit / strain. "margin" is the same number under its old name: deprecated in
         0.22 and to be removed in 0.23; read headroom."""
-        out, keys = [], []
-
-        def add(part, block, id, what, strain, limit, material, use, layers, warning, key):
-            headroom = round(1 - strain / limit, 3) if limit else None
-            o = {"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
-                 "what": what, "strain": strain, "limit": limit, "headroom": headroom, "margin": headroom,
-                 "material": material, "use": use, "layers": layers}
-            if warning:
-                o["warning"] = warning
-            out.append(o)
-            keys.append(key)
-
-        def used_by(o, part):
-            if o["part"] is None:
-                o["part"] = part
-            if part is not None and part not in o["parts"]:
-                o["parts"].append(part)
-        for part, rec in self._interface_records(p):
-            if isinstance(rec, dict) and rec.get("strain_limit") is not None and isinstance(rec.get("strain"), (int, float)):
-                part = rec.get("part", part)
-                key = (rec.get("id"), rec.get("type"), rec["strain"], rec["strain_limit"])
-                same = [o for o in out if o["id"] is not None and (o["id"], o["block"], o["strain"], o["limit"]) == key]
-                if same:                                   # one interface declared for several parts
-                    for o in same:
-                        used_by(o, part)
-                    continue
-                add(part, rec.get("type"), rec.get("id"), rec.get("what"), rec["strain"], rec["strain_limit"],
-                    rec.get("material"), rec.get("use"), rec.get("layers"), rec.get("warning"), _ADOPT)
-        for part, log in logs.items():
-            for e in log:
-                k = e.get("key")
-                num = (e["block"], e["strain"], e["limit"])
-                same = [i for i, o in enumerate(out) if (o["block"], o["strain"], o["limit"]) == num
-                        and (keys[i] is _ADOPT or keys[i] == k)]
-                if same:                                   # the same block, in this part or an earlier one
-                    for i in same:
-                        o = out[i]
-                        if keys[i] is _ADOPT:
-                            keys[i] = k                    # an interface's block: this one, from now on
-                        used_by(o, part)
-                        o["what"] = o["what"] or e["what"]
-                    continue
-                add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"],
-                    e.get("warning"), k)
-        return out
+        return _flex_entries(self._interface_records(p), logs)
 
     def flex_report(self, parts=None, **overrides) -> list[dict]:
         """The flex section a build with these parameters would record (see _flex), without
@@ -310,7 +313,7 @@ class Recipe:
         names = self.active_parts(p) if parts in (None, "all") else [parts] if isinstance(parts, str) else parts
         logs = {}
         for n in names:
-            with _flex.recording() as log:
+            with _flex.recording() as log, _building(self._fn_for(n, p, "fn" in overrides)):
                 self.parts[n](p)
             logs[n] = log
         return self._flex(p, logs)
@@ -320,7 +323,9 @@ class Recipe:
         names = self.active_parts(p) if parts in (None, "all") else [parts] if isinstance(parts, str) else parts
         out = {}
         for n in names:
-            out[n] = with_fn(self.parts[n](p), self._fn_for(n, p, "fn" in overrides))
+            fn = self._fn_for(n, p, "fn" in overrides)
+            with _building(fn):
+                out[n] = with_fn(self.parts[n](p), fn)
         return out
 
     def _fn_for(self, name, p, fn_given):
@@ -420,7 +425,38 @@ class Recipe:
         for d in (scad_dir, stl_dir):
             d.mkdir(parents=True, exist_ok=True)
         rec_path = stl_dir / f"{base}.build.json"
-        record = {
+        records = self._interface_records(p)               # evaluated once for the whole build
+        record = self._record(p, pfile, records)
+        fmts = (["stl"] if a.stl or a.check else []) + (["3mf"] if a.tmf else [])
+        allow = self.allow_openscad_errors or getattr(a, "allow_openscad_errors", False)
+        logs = {}
+        for n in names:
+            stem = self.stem(base, n, p)
+            scad = scad_dir / f"{stem}.scad"
+            fn = self._fn_for(n, p, "fn" in given)
+            with _flex.recording() as logs[n], _building(fn):
+                part_obj = self.parts[n](p)
+            record["flex"] = _flex_entries(records, logs)
+            with_fn(part_obj, fn).save_as_scad(str(scad))
+            out = {"part": n, "scad": str(scad.relative_to(outdir)), "fn": fn}
+            print(scad)
+            _render_part(scad, stl_dir, stem, fmts, allow, outdir, out)
+            if a.check and "stl" in out and not out.get("watertight", False):
+                print(f"CHECK FAILED: {out['stl']} is not a closed, printable mesh", file=sys.stderr)
+                record["outputs"].append(out)
+                _write_record(rec_path, record)
+                sys.exit(2)
+            record["outputs"].append(out)
+        _write_record(rec_path, record)
+        print(rec_path)
+        return record
+
+    def _record(self, p, pfile, records=None) -> dict:
+        """The build record before any part is made: the recipe, its parameters, the fits and
+        strain limits in effect, the interfaces and their flex entries; "outputs" empty.
+        records: the interface records [(part, record), ...] if already evaluated."""
+        records = self._interface_records(p) if records is None else records
+        return {
             "recipe": self._rel(self.file), "recipe_sha256": _sha256(self.file), "title": self.title,
             "recipe_version": self.version, "library": f"makerlib {__version__}",
             "built": _dt.datetime.now().isoformat(timespec="seconds"),
@@ -429,52 +465,96 @@ class Recipe:
             "fit_profile": _fit.profile_info(), "clearances": {k: v["clearance_mm"] for k, v in _fit.fits().items()},
             "strain_limits": {k: {u: v[u] for u in ("once", "repeated", "across")} for k, v in _fit.materials().items()},
             "default_material": _fit.material_name(None),
-            "interfaces": self.interfaces(p), "flex": self._flex(p, {}), "license": self.license,
+            "interfaces": [rec for _, rec in records], "flex": _flex_entries(records, {}), "license": self.license,
             "lineage": self.lineage, "outputs": [],
         }
-        logs = {}
-        for n in names:
-            stem = self.stem(base, n, p)
-            scad = scad_dir / f"{stem}.scad"
-            fn = self._fn_for(n, p, "fn" in given)
-            with _flex.recording() as logs[n]:
-                part_obj = self.parts[n](p)
-            record["flex"] = self._flex(p, logs)
-            with_fn(part_obj, fn).save_as_scad(str(scad))
-            out = {"part": n, "scad": str(scad.relative_to(outdir)), "fn": fn}
-            print(scad)
-            fmts = (["stl"] if a.stl or a.check else []) + (["3mf"] if a.tmf else [])
-            allow = self.allow_openscad_errors or getattr(a, "allow_openscad_errors", False)
-            for ext in fmts:
-                f = stl_dir / f"{stem}.{ext}"
-                if ext == "stl" and f.exists():
-                    # OpenSCAD writes the triangles in a different order on every run: keep the
-                    # existing file when the shape is the same, so version control sees no change
-                    new = f.with_name(f".{f.stem}.new.stl")
-                    errors = _render(scad, new, allow)
-                    same = stl_fingerprint(new) is not None and stl_fingerprint(new) == stl_fingerprint(f)
-                    new.unlink() if same else new.replace(f)
-                    out["stl_unchanged"] = same
-                else:
-                    errors = _render(scad, f, allow)
-                if errors:
-                    out["openscad_errors"] = list(dict.fromkeys(out.get("openscad_errors", []) + errors))
-                out[ext] = str(f.relative_to(outdir))
-                out[f"{ext}_sha256"] = _sha256(f)
-                if ext == "stl":
-                    out["stl_geometry_sha256"] = stl_fingerprint(f)
-                print(f)
-            if "stl" in out:
-                out.update(mesh_report(outdir / out["stl"]))
-                if a.check and not out.get("watertight", False):
-                    print(f"CHECK FAILED: {out['stl']} is not a closed, printable mesh", file=sys.stderr)
-                    record["outputs"].append(out)
-                    _write_record(rec_path, record)
-                    sys.exit(2)
-            record["outputs"].append(out)
-        _write_record(rec_path, record)
-        print(rec_path)
-        return record
+
+
+def _render_part(scad, stl_dir, stem: str, fmts, allow_errors: bool = False, base=None, out: dict | None = None) -> dict:
+    """Render one part's .scad to stl_dir/<stem>.<ext> for each of fmts ("stl", "3mf") and
+    describe the files for the build record: their paths (relative to base, default stl_dir's
+    parent), sha256s, the STL's geometry fingerprint (meshid.stl_fingerprint) and mesh_report,
+    any OpenSCAD errors kept (allow_errors). An STL whose shape is unchanged keeps its old file
+    (stl_unchanged): OpenSCAD writes the triangles in a different order on every run, and version
+    control then sees no change. Adds to `out` (a new dict if None) and returns it."""
+    out = {} if out is None else out
+    stl_dir = pathlib.Path(stl_dir)
+    base = stl_dir.parent if base is None else pathlib.Path(base)
+    for ext in fmts:
+        f = stl_dir / f"{stem}.{ext}"
+        fp = None
+        if ext == "stl" and f.exists():
+            new = f.with_name(f".{f.stem}.new.stl")
+            errors = _render(scad, new, allow_errors)
+            fp = stl_fingerprint(new)                      # each STL is fingerprinted once
+            same = fp is not None and fp == stl_fingerprint(f)
+            new.unlink() if same else new.replace(f)
+            out["stl_unchanged"] = same
+        else:
+            errors = _render(scad, f, allow_errors)
+            if ext == "stl":
+                fp = stl_fingerprint(f)
+        if errors:
+            out["openscad_errors"] = list(dict.fromkeys(out.get("openscad_errors", []) + errors))
+        out[ext] = str(f.relative_to(base))
+        out[f"{ext}_sha256"] = _sha256(f)
+        if ext == "stl":
+            out["stl_geometry_sha256"] = fp
+        print(f)
+    if "stl" in out:
+        out.update(mesh_report(base / out["stl"]))
+    return out
+
+
+def _flex_entries(records, logs: dict) -> list[dict]:
+    """The build record's flex section (Recipe._flex) from the interface records [(part, record),
+    ...] (Recipe._interface_records) and the blocks checked while building each part (logs:
+    {part: [flex.recording() entries]}). See Recipe._flex for the entries."""
+    out, keys = [], []
+
+    def add(part, block, id, what, strain, limit, material, use, layers, warning, key):
+        headroom = round(1 - strain / limit, 3) if limit else None
+        o = {"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
+             "what": what, "strain": strain, "limit": limit, "headroom": headroom, "margin": headroom,
+             "material": material, "use": use, "layers": layers}
+        if warning:
+            o["warning"] = warning
+        out.append(o)
+        keys.append(key)
+
+    def used_by(o, part):
+        if o["part"] is None:
+            o["part"] = part
+        if part is not None and part not in o["parts"]:
+            o["parts"].append(part)
+    for part, rec in records:
+        if isinstance(rec, dict) and rec.get("strain_limit") is not None and isinstance(rec.get("strain"), (int, float)):
+            part = rec.get("part", part)
+            key = (rec.get("id"), rec.get("type"), rec["strain"], rec["strain_limit"])
+            same = [o for o in out if o["id"] is not None and (o["id"], o["block"], o["strain"], o["limit"]) == key]
+            if same:                                   # one interface declared for several parts
+                for o in same:
+                    used_by(o, part)
+                continue
+            add(part, rec.get("type"), rec.get("id"), rec.get("what"), rec["strain"], rec["strain_limit"],
+                rec.get("material"), rec.get("use"), rec.get("layers"), rec.get("warning"), _ADOPT)
+    for part, log in logs.items():
+        for e in log:
+            k = e.get("key")
+            num = (e["block"], e["strain"], e["limit"])
+            same = [i for i, o in enumerate(out) if (o["block"], o["strain"], o["limit"]) == num
+                    and (keys[i] is _ADOPT or keys[i] == k)]
+            if same:                                   # the same block, in this part or an earlier one
+                for i in same:
+                    o = out[i]
+                    if keys[i] is _ADOPT:
+                        keys[i] = k                    # an interface's block: this one, from now on
+                    used_by(o, part)
+                    o["what"] = o["what"] or e["what"]
+                continue
+            add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"],
+                e.get("warning"), k)
+    return out
 
 
 def _write_record(path, record):
@@ -567,4 +647,13 @@ def mesh_report(stl) -> dict:
     lo, hi = m.bounds
     return {"bbox_mm": [round(float(v), 3) for v in (hi - lo)], "bbox_min_mm": [round(float(v), 3) for v in lo],
             "volume_mm3": round(float(m.volume), 2), "triangles": int(len(m.faces)),
-            "watertight": bool(m.is_watertight), "bodies": int(len(m.split(only_watertight=False)))}
+            "watertight": bool(m.is_watertight), "bodies": _bodies(m)}
+
+
+def _bodies(m) -> int:
+    """How many separate bodies a trimesh holds: the connected components of its faces joined by
+    shared edges, as len(m.split(only_watertight=False)) counts them, without building (and
+    repairing) a mesh for each."""
+    import numpy as np
+    import trimesh
+    return len(trimesh.graph.connected_components(m.face_adjacency, nodes=np.arange(len(m.faces)), min_len=1))

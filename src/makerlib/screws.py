@@ -44,6 +44,10 @@ from solid2 import cylinder, translate, hull, union
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import TEARDROP_POINTS, teardrop_rod as _rod
 
+__all__ = ["SCREWS", "HEADS", "SECURITY", "HEX_HEADS", "BUTTON_HEADS", "SOCKET_HEADS", "HEAD_ROOM", "hex_head",
+           "head_size", "FITS", "screw", "shank_d", "screw_hole", "screw_slot", "nut_trap", "BOLT_LENGTHS",
+           "bolt_length", "head_fits", "screw_interface"]
+
 # All diameters in mm. "src" says where the numbers come from: "yours" = measured from your
 # designs (see the survey), "std" = standard/datasheet values you have not printed yet.
 _SCREWS_DEFAULT = {
@@ -99,6 +103,7 @@ BUTTON_HEADS = {"M3": (5.7, 1.65), "M4": (7.6, 2.2), "M5": (9.5, 2.75), "M6": (1
 SOCKET_HEADS = {"M2": (3.8, 2.0), "M2.5": (4.5, 2.5), "M3": (5.5, 3.0), "M4": (7.0, 4.0), "M5": (8.5, 5.0),
                 "M6": (10.0, 6.0)}                                   # ISO 4762: dk, k
 HEAD_ROOM = 0.5     # the pocket round a button or socket head: total, mm (snug, so pliers can't get in)
+_HEAD_FIT = "free"   # 0.23: the room is this fit's clearance, HEAD_ROOM by default, so a fit profile reaches it
 
 
 def hex_head(size: str) -> tuple[float, float]:
@@ -193,7 +198,7 @@ def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=Non
         pocket.append(translate([0, 0, -hh])(cylinder(r=af / math.sqrt(3), h=hh + OVERSHOOT, _fn=6)))
     elif head in ("button", "socket"):
         dk, k = head_size(size, head)
-        hd = dk + HEAD_ROOM if head_d is None else head_d
+        hd = dk + clearance(_HEAD_FIT) if head_d is None else head_d
         hh = k + sink if head_h is None else head_h
         pocket.append(translate([0, 0, -hh])(_rod(hd, hh + OVERSHOOT, teardrop)))
     elif head != "none":
@@ -306,7 +311,7 @@ def screw_interface(size: str, fit: str, head: str, security: str | None = None,
         rec.update(head_af=s["nut_af"], head_h=s["nut_h"])
     elif head in ("button", "socket"):
         dk, k = head_size(size, head)
-        rec.update(head_d=dk, head_h=k, pocket_d=round(dk + HEAD_ROOM, 3), pocket_h=round(k + sink, 3))
+        rec.update(head_d=dk, head_h=k, pocket_d=round(dk + clearance(_HEAD_FIT), 3), pocket_h=round(k + sink, 3))
     if security:
         rec["security"] = security
     return rec

@@ -22,8 +22,10 @@ from dataclasses import dataclass
 
 from solid2 import cylinder, intersection, polyhedron, union
 
-from .fit import OVERSHOOT, clearance
+from .fit import EPS, OVERSHOOT, clearance
 from .shapes import arc_points, lathe
+
+__all__ = ["LOCLINE", "NUBS", "LocLine", "twisted_vanes"]
 
 # The 1/2 in socket, measured (mm). sphere_z: the sphere's centre below the mouth's face; seat_z:
 # where the sphere seat ends below the face (the flow bore narrows from there); mouth_d: the bore
@@ -190,6 +192,12 @@ def _vane(xs, t2, levels):
     """One vane as a polyhedron: its section, the strip from x = xs[0] to xs[-1] (along the
     vane) and y = -t2 to t2, turned to `angle` degrees at each (z, angle) of levels; every point
     on the helicoid, so the vane is as thick at its tip as at its root."""
+    pts, faces = _vane_mesh(xs, t2, levels)
+    return polyhedron(points=pts, faces=faces)
+
+
+def _vane_mesh(xs, t2, levels):
+    """_vane's points and faces (clockwise seen from outside)."""
     k = len(xs)
     pts = []
     for z, a in levels:
@@ -216,7 +224,28 @@ def _vane(xs, t2, levels):
     ring = [v(0, i, 0) for i in range(k)] + [v(0, i, 1) for i in reversed(range(k))]
     faces.append(ring[::-1])
     faces.append([q + last * k * 2 for q in ring])
-    return polyhedron(points=pts, faces=[f[::-1] for f in faces])     # clockwise seen from outside
+    return pts, [f[::-1] for f in faces]                              # clockwise seen from outside
+
+
+def _vanes_apart(n: int, thickness: float, r: float) -> bool:
+    """Whether n vanes `thickness` thick, evenly spaced, that start r from the axis stand clear of
+    each other: their nearest corners (at r, where neighbours come closest) are at least
+    max(EPS, thickness / 10) apart."""
+    if n < 2 or r <= 0:
+        return False
+    gap = 2 * math.pi / n - 2 * math.atan2(thickness / 2, r)
+    return gap > 0 and 2 * math.hypot(r, thickness / 2) * math.sin(gap / 2) >= max(EPS, thickness / 10)
+
+
+def _one_polyhedron(meshes):
+    """Several closed meshes [(points, faces), ...] as one polyhedron with a shell each (for
+    solids that don't touch: OpenSCAD takes it as their union, without a CGAL union)."""
+    pts, faces = [], []
+    for p, f in meshes:
+        off = len(pts)
+        pts += p
+        faces += [[q + off for q in face] for face in f]
+    return polyhedron(points=pts, faces=faces)
 
 
 def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_rate: float | None = None,
@@ -248,7 +277,9 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
     seg          that spacing (mm) instead
 
     Prints upright without support while the vanes lean no more than 45 degrees from the axis:
-    r_out * twist_rate * pi / 180 <= 1.
+    r_out * twist_rate * pi / 180 <= 1. Vanes that stand clear of each other (their section starts
+    far enough from the axis) are one polyhedron with a shell each, so OpenSCAD needs no union of
+    them (0.23: the same solid, about half the render time); vanes that touch are unioned.
 
         twisted_vanes(5, 1.5, 12.4, 44.5, twist_rate=4.38, straight=(0, 11.5), start_angle=72.1, hand="left")
     """
@@ -290,10 +321,14 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
         if zb - za > 1e-9:
             m = 1 if (za, zb) == (z0, z1) else max(1, math.ceil(abs(rate) * (zb - za) / step))
             zs += [za + (zb - za) * j / m for j in range(1, m + 1)]
-    vanes = [_vane(xs, thickness / 2, [(z, theta(z) + 360 * j / n) for z in zs]) for j in range(n)]
-    if r_in == 0 and lo_r == 0:
-        vanes.append(cylinder(d=thickness, h=length))
-    vanes = vanes[0] if len(vanes) == 1 else union()(*vanes)
+    meshes = [_vane_mesh(xs, thickness / 2, [(z, theta(z) + 360 * j / n) for z in zs]) for j in range(n)]
+    if _vanes_apart(n, thickness, lo_r):
+        vanes = _one_polyhedron(meshes)                  # 0.23: no CGAL union of vanes that don't touch
+    else:
+        vanes = [polyhedron(points=p, faces=f) for p, f in meshes]
+        if r_in == 0 and lo_r == 0:
+            vanes.append(cylinder(d=thickness, h=length))
+        vanes = vanes[0] if len(vanes) == 1 else union()(*vanes)
     if envelope is None:
         return vanes
     env = lathe(envelope) if isinstance(envelope, (list, tuple)) else envelope

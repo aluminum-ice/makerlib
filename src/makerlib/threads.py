@@ -79,12 +79,16 @@ isn't the original single-start thread puts its chamfer's edge EPS inside the ro
 root, OpenSCAD could leave a sliver edge (a 6-start round rod at $fn 48/64/96 was not watertight).
 """
 from __future__ import annotations
+import bisect
 import math
 
 from solid2 import polyhedron, intersection, union
 
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import lathe
+
+__all__ = ["THREAD_ANGLES", "THREAD_ENDS", "THREAD_PROFILES", "CURVE_POINTS", "POLYGON_POINTS",
+           "thread_depth", "FLANK_SPAN", "BORE_MODES", "Thread"]
 
 THREAD_ANGLES = {"iso": 60.0, "printable": 90.0}
 THREAD_ENDS = ("top", "bottom", "both", "none")
@@ -182,55 +186,74 @@ def _edge_near(pts) -> float:
 def _helix(r_major: float, pitch: float, depth: float, z0: float, z1: float, segments: int, starts: int = 1,
            tooth=None, phase: float = 0.0, hand: str = "right", window=None):
     """A closed threaded solid covering at least z0..z1 (cut to length afterwards): its side is one
-    helical band, a grid of `segments` points round each turn by the profile's corners along it,
-    and each end is closed by a fan to a point on the axis. One turn advances starts x pitch.
+    helical band, `segments` rows round each turn of the profile's corners along it, and each end
+    is closed by a fan to a point on the axis. One turn advances starts x pitch.
     window=(za, zb, ramp): the thread is full depth only where its crest line is between za and
-    zb, going down to the root over `ramp` mm of crest-line height at each end (partial arcs)."""
+    zb, going down to the root over `ramp` mm of crest-line height at each end (partial arcs).
+
+    Each row keeps only the profile points from one below z0 - step to one above z1 + step (step:
+    how far one row is lifted from the last), so the band carries nothing the cut to z0..z1 throws
+    away (0.23; before, every row ran a whole lead past both ends). Every face that reaches z0..z1
+    is the same as before, so the cut part is the same; where two neighbouring rows end at
+    different points, a small fan closes the gap, below z0 or above z1."""
     if tooth is None:
         c, f, w = CREST * pitch, (1 - CREST - ROOT) / 2 * pitch, ROOT * pitch
         tooth = [(c / 2, r_major), (c / 2 + f, r_major - depth), (c / 2 + f + w, r_major - depth), (pitch - c / 2, r_major)]
     lead = pitch * starts
-    n0 = math.floor(z0 / pitch) - 2 if starts == 1 else math.floor((z0 - lead) / pitch) - 1
-    n1 = math.ceil(z1 / pitch) + 1
+    n, m = segments, len(tooth)
+    step = lead / n
+    n0 = math.floor((z0 - lead - step) / pitch) - 3
+    n1 = math.ceil((z1 + step) / pitch) + 3
     prof = [(z + k * pitch, r) for k in range(n0, n1) for z, r in tooth]
-    n, m, kk = segments, len(tooth), len(prof)
+    zs = [z for z, _ in prof]
     sm = starts * m                                         # one turn on is `starts` teeth up
-    pts = []
+    # row i's profile range A[i]..B[i]: one point past the last at or below z0 - step and the first
+    # at or above z1 + step. Row n is row 0 one turn on: its index k is row 0's k + sm.
+    A, B = [], []
+    for i in range(n):
+        dz = lead * i / n
+        A.append(bisect.bisect_right(zs, z0 - step - dz) - 2)
+        B.append(bisect.bisect_left(zs, z1 + step - dz) + 1)
+    A.append(A[0] - sm)
+    B.append(B[0] - sm)
+    pts, start = [], []
     for i in range(n):
         t = 2 * math.pi * i / n
         if hand == "left":                                  # the mirror image (y -> -y), then the phase
             t = -t
         if phase:
             t += math.radians(phase)
+        start.append(len(pts) - A[i])
         if window is None:
-            pts += [(r * math.cos(t), r * math.sin(t), z + lead * i / n) for z, r in prof]
+            pts += [(r * math.cos(t), r * math.sin(t), z + lead * i / n) for z, r in prof[A[i]:B[i] + 1]]
         else:
-            for z, r in prof:
+            for z, r in prof[A[i]:B[i] + 1]:
                 zz = z + lead * i / n
                 r = _windowed(r, zz - _crest_offset(z, pitch), r_major - depth, window)
                 pts.append((r * math.cos(t), r * math.sin(t), zz))
 
     def v(i, k):
-        return i * kk + k
+        return start[i] + k if i < n else start[0] + k + sm
 
     faces = []
     for i in range(n):
-        for k in range(kk - 1):
-            if i < n - 1:
-                a, b, cc, d = v(i, k), v(i + 1, k), v(i + 1, k + 1), v(i, k + 1)
-            elif k + sm + 1 < kk:                           # the seam: one turn on is one lead up
-                a, b, cc, d = v(i, k), v(0, k + sm), v(0, k + sm + 1), v(i, k + 1)
-            else:
-                continue
+        j = i + 1
+        for k in range(max(A[i], A[j]), min(B[i], B[j])):
+            a, b, cc, d = v(i, k), v(j, k), v(j, k + 1), v(i, k + 1)
             faces += [[a, d, b], [b, d, cc]]
+        # where one row runs past the other: fans to the shorter row's end point
+        faces += [[v(j, k), v(i, A[i]), v(j, k + 1)] for k in range(A[j], A[i])]
+        faces += [[v(i, k), v(i, k + 1), v(j, A[j])] for k in range(A[i], A[j])]
+        faces += [[v(i, k), v(i, k + 1), v(j, B[j])] for k in range(B[j], B[i])]
+        faces += [[v(j, k), v(i, B[i]), v(j, k + 1)] for k in range(B[i], B[j])]
+    bottom = [v(i, A[i]) for i in range(n + 1)]
+    top = [v(i, B[i]) for i in range(n + 1)]
     lo = len(pts)
-    pts.append((0.0, 0.0, prof[0][0] - pitch / 4))
+    pts.append((0.0, 0.0, min(z0 - 2 * pitch, min(pts[q][2] for q in bottom) - pitch / 4)))
     hi = len(pts)
-    pts.append((0.0, 0.0, prof[-1][0] + lead * (n - 1) / n + pitch / 4))
-    bottom = [v(i, 0) for i in range(n)] + [v(0, k) for k in range(sm, -1, -1)]
-    top = [v(i, kk - 1) for i in range(n)] + [v(n - 1, k) for k in range(kk - 1, kk - 2 - sm, -1)] + [v(0, kk - 1)]
-    faces += [[lo, bottom[j], bottom[j + 1]] for j in range(len(bottom) - 1)]
-    faces += [[hi, top[j + 1], top[j]] for j in range(len(top) - 1)]
+    pts.append((0.0, 0.0, max(z1 + 2 * pitch, max(pts[q][2] for q in top) + pitch / 4)))
+    faces += [[lo, bottom[j], bottom[j + 1]] for j in range(n)]
+    faces += [[hi, top[j + 1], top[j]] for j in range(n)]
     if hand == "left":                                      # mirrored: turn its faces back out
         faces = [f[::-1] for f in faces]
     return polyhedron(points=pts, faces=faces)
