@@ -164,7 +164,7 @@ def test_touched_modules_unchanged_from_v0210(tmp_path_factory):
         (ml.profile_tray(sq, 80, 2, dividers=(2, 2)), old.profile_tray(osq, 80, 2, dividers=(2, 2))),
         (DrawerFit(sq, 80, 1.0, lead_in=1, stop=(5, 2.5), recess=1, stop_chamfer=0.4).cavity(),
          old.DrawerFit(osq, 80, 1.0, lead_in=1, stop=(5, 2.5), recess=1, stop_chamfer=0.4).cavity()),
-        (LipJoint(outline, ring_t=1.2, bead=0.5, bead_flat=1, flex=20).ring(0),
+        (LipJoint(outline, ring_t=1.2, bead=0.5, bead_flat=1, flex=20, fast=False).ring(0),
          old.LipJoint(oout, ring_t=1.2, bead=0.5, bead_flat=1, flex=20).ring(0)),
         (LipJoint(outline).recess(14), old.LipJoint(oout).recess(14)),
         (ml.place(cube(1), ml.grid(2, 3, 5)), old.place(cube(1), old.grid(2, 3, 5))),

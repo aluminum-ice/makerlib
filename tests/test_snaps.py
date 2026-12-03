@@ -187,8 +187,8 @@ def test_round_clip_defaults_unchanged(tmp_path_factory):
     old = old_makerlib(tmp_path_factory)
     for kw in [dict(d=8), dict(d=20, wall=2.5, length=12, opening=14), dict(d=12, opening_angle=90, plate=dict(w=30, t=3)),
                dict(d=10, fit=0, opening_angle=0)]:
-        assert ml.round_clip(**kw, max_strain=1).as_scad() == old.round_clip(**kw).as_scad()   # geometry only
-        assert ml.round_clip(**kw, opening_dir=0, lip=None, max_strain=1).as_scad() == old.round_clip(**kw).as_scad()
+        assert ml.round_clip(**kw, max_strain=1, fast=False).as_scad() == old.round_clip(**kw).as_scad()   # geometry only
+        assert ml.round_clip(**kw, opening_dir=0, lip=None, max_strain=1, fast=False).as_scad() == old.round_clip(**kw).as_scad()
 
 
 MOLLE_TUBE = dict(d=10, wall=2.5, fit=0, opening_angle=129, opening_dir=115.5,

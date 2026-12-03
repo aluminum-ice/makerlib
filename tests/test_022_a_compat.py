@@ -65,7 +65,7 @@ ROUND = [
 
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip_without_fillets(old, kw):
-    same(ml.round_clip(**kw, max_strain=1), old.round_clip(**kw))             # 0.23 refuses some: geometry only
+    same(ml.round_clip(**kw, max_strain=1, fast=False), old.round_clip(**kw))             # 0.23 refuses some: geometry only
     same(ml.round_clip_2d(**kw, max_strain=1), old.round_clip_2d(**kw))
 
 

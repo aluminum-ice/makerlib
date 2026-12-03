@@ -5,16 +5,19 @@ makerlib: reusable building blocks for parametric 3D-printed parts (Python + sol
 
 Modules
   fit       clearances (EPS, clearance(), hole(), slot(), pocket(), fit profiles; FIT_NAMES, "press" to "pip"),
-            strain limits by material (strain_limit, materials: once / repeated, along / across the layers)
+            strain limits by material (strain_limit, materials: once / repeated, along / across the layers),
+            modulus (by material, profile-settable), fit_value (a fit name or mm)
   flex      beam strain formulas (cantilever, tapered_cantilever, cantilever_sections, gusset_cantilever,
-            fixed_beam, c_ring, film_bend, deflection_for, ring_ovalize, ring_stretch, clamped_plate, torsion), the
+            fixed_beam, c_ring, film_bend, deflection_for, ring_ovalize, ring_stretch, clamped_plate, torsion
+            (torque=), pulled_ring, cantilever_load, cantilever_on_arm), the
             Flexing base every flexing block shares, and the strain check they use (check_strain for a recipe's
             own: over the limit is refused; build records list each block's headroom and parts)
   shapes    rounded_rect, rounded_box, rounded_polygon, round_corners, prism, views, flatted_circle, rounded_cuboid,
-            sweep_outline, edge_ring (round, chamfer or fillet a ring's edge, inside or out), fillet_ring, round_ring,
+            sweep_outline, edge_ring (round, chamfer or fillet a ring's edge, inside or out; one polyhedron in a
+            recipe), fillet_ring, round_ring,
             chamfer_ring, arc_slot, teardrop, teardrop_rod, fluted_circle, lathe,
             arc_points, ridged_circle, chamfered_cylinder (edge specs at either end), rounded_cylinder, stadium,
-            profiled_extrude (fast= opt-in),
+            profiled_extrude (fast by default; fast=False: 0.23's),
             profiled_cutter (square= with a step or 45° end), hole_fillet, loft (twisted, scaled solids from any
             outline), notched_circle, regular_polygon_points, ...
   paths     TrackPath (lines and arcs by arc length, angles, offsets), outline_path, sweep_path (part of a path,
@@ -29,12 +32,14 @@ Modules
             (turn a part modelled along +z to another axis)
   patterns  hole_pattern presets (Pi B, Pi Zero, 2.5in drive, fans, Bambu H2 exhaust), standoffs, perforation
             (hex/round/slot hole fields with count and open area, keepout_mode; Perforation.plate), bottle-cage
-            bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in)
-  features  port_cutout, window, tube_window, rounded_cutout, vent_slots (merge2d= opt-in), bore (teardrop too),
-            recess, label, label_2d, ring_slot, arc_scale (merge2d= opt-in), pull_handle, support_wedge, PegKnob,
+            bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in), radial_solid
+  features  port_cutout, window, tube_window, rounded_cutout, vent_slots (2D-first; merge2d=False: 0.23's), bore
+            (teardrop too), recess, label, label_2d, ring_slot, arc_scale (2D-first; merge2d=False: 0.23's),
+            pull_handle, support_wedge, PegKnob,
             pole_bore, pole_interface
   storage   profile_tray (bins and drawers from their end view), DrawerFit (a drawer and its cavity), hex_profile,
-            KeyedModule (carcasses that tile), SpineTray (spine_tray, spine_bin), cell_tray
+            KeyedModule (carcasses that tile), SpineTray (spine_tray, spine_bin), cell_tray (corner_r=), Nesting
+            (cups that stack), vase_body
   magnets   magnet_pocket and the disc magnet table
   threads   Thread: threaded rod and hole, single or multi-start, trapezoid/round/sine/polygon profiles,
             rest_angles, tooth width, backlash, scaled bores, partial lugs, report() (no BOSL2)
@@ -47,7 +52,8 @@ Modules
   acoustics pipe_frequency, pipe_length (whistles, flutes, chimes), note_frequency, nearest_note, cents
   rails     slide_rail (C-channel under-shelf rail), rail_interface
   joints    PanelGroove, WallScrews, LipJoint (optional snap bead, rounded or placed, vertical gap, swapped lip),
-            SplitLip (stretches split by masks()), edge_band, TongueGroove, mate (each makes both sides of the joint)
+            SplitLip (stretches split by masks()), edge_band, TongueGroove, Dovetail, mate (each makes both sides
+            of the joint)
   slidekey  SlideKey (T-rail and T-slot, lead-ins, detent; still importable from joints)
   flexures  SnapHook, FlexTab, FlexStrip, DetentBeam, inset_slot, SpringClip, SeamClip, SnapPeg (snap tabs,
             flexure buttons, belt clips, seam clips, snap pegs; each checks its bending strain; still importable
@@ -64,14 +70,14 @@ Modules
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance; facets, current_fn (how many sides
             OpenSCAD gives a circle at the part's $fn)
 """
-__version__ = "0.23.0"
+__version__ = "0.24.0"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
-                  USES, LAYERS, FIT_NAMES)
+                  USES, LAYERS, FIT_NAMES, modulus, fit_value)
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, taper_factor, cantilever_sections, gusset_cantilever,
                    fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,
-                   StrainWarning, Flexing, check_strain)
+                   StrainWarning, Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring)
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadium, shell, slab,
                      chamfer_corners_2d, gusset, tube, box, rounded_polygon, prism, views, flatted_circle, corner_radii, CORNERS,
                      rounded_cuboid, sweep_outline, fillet_ring, round_ring, chamfer_ring, arc_slot, fluted_circle,
@@ -84,11 +90,12 @@ from .screws import (screw_interface, screw_hole, screw_slot, nut_trap, screw, s
                      head_size)
 from .layout import place, corners, grid, line, polar, mirror_copy, row, Row, hex_grid, HexGrid
 from .patterns import (hole_pattern, custom_pattern, standoffs, HolePattern, PRESETS, perforation, Perforation, HOLE_KINDS,
-                       KEEPOUT_MODES, wrap_pattern, WRAP_MOTIFS, BOTTLE_CAGE_SPACING)
+                       KEEPOUT_MODES, wrap_pattern, WRAP_MOTIFS, BOTTLE_CAGE_SPACING, radial_solid)
 from .features import (port_cutout, port_size, window, tube_window, rounded_cutout, vent_slots, bore, recess, dome_cutter, label, ring_slot,
                        arc_scale, pull_handle, support_wedge, PORTS,
                        LABEL_FONT, LABEL_STYLES, PegKnob, peg_knob, label_2d)
-from .storage import profile_tray, DrawerFit, hex_profile, FIT_SIDES, KeyedModule, SpineTray, spine_tray, spine_bin, cell_tray
+from .storage import (profile_tray, DrawerFit, hex_profile, FIT_SIDES, KeyedModule, SpineTray, spine_tray, spine_bin, cell_tray,
+                      Nesting, vase_body)
 from .threads import Thread, thread_depth, THREAD_ANGLES, THREAD_ENDS, THREAD_PROFILES, BORE_MODES
 from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G
 from .cords import CORDS, cord_d, bundle_d, cord_hole_d, cord_hole, cord_tunnel, bail, cord_interface
@@ -102,7 +109,7 @@ from .magnets import magnet_pocket, magnet_pocket_size, magnet_size, magnet_inte
 from .recipe import Recipe, Params, render, mesh_report, stl_fingerprint, facets, current_fn
 from .rails import slide_rail, rail_geometry, rail_interface
 from .joints import (PanelGroove, WallScrews, LipJoint, TongueGroove, SnapPeg, groove_ring, groove_width, panel_thickness, mate,
-                     SlideKey, SplitLip, edge_band)
+                     SlideKey, SplitLip, edge_band, Dovetail)
 from .clips import (u_clip, round_clip, round_clip_2d, clip_interface, opening_for, pole_bore, pole_interface, POLE_ENDS,
                     SnapHook, snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
                     bend_strain, fixed_fixed_strain, SeamClip, seam_clip)
