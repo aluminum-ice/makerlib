@@ -669,7 +669,8 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
     if square is not None:
         m = max([abs(e[1]) for e in (t, b) if e] + [0.0]) + OVERSHOOT
         body = profiled_extrude(shape2d + offset(delta=m)(shape2d) * square, h, top, bottom, steps, convex)
-        return body * linear_extrude(h)(shape2d + (offset(delta=m)(shape2d) - square))
+        cut = offset(delta=m + OVERSHOOT)(shape2d) * square - shape2d          # what was carried out, cut back
+        return body - translate([0, 0, -OVERSHOOT])(linear_extrude(h + 2 * OVERSHOOT)(cut))
     room = h - dzt - dzb > 2e-3
     lo, lo_x = _edge_stack(shape2d, 0.0, 1, b, steps, convex, room) if b else ([], 0.0)
     hi, hi_x = _edge_stack(shape2d, float(h), -1, t, steps, convex, room) if t else ([], 0.0)
