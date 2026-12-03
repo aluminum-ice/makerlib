@@ -9,7 +9,8 @@ the vanes inside a nozzle that straighten or spin the flow (twisted_vanes).
 
 The Loc-Line socket's numbers are measured from a printed 1/2 in nozzle that snaps onto real
 Loc-Line hose (the Turbulent Flow nozzles, things 4873047 and 4874842); the 1/4 in one is the same
-socket scaled by 0.58, as in those files. The ball end (the male side) is not made: no design
+socket scaled by 0.58, as in those files. Its wall scales to 1.01 mm, which LocLine raises to
+min_wall (1.2); the V2 file of the 1/4 in nozzle has a 1.31 mm wall (wall=1.31 makes that). The ball end (the male side) is not made: no design
 measured here has one, and Loc-Line's own figure for the ball (1/2 in: 20.4 to 21.5 across) is a
 range, not a size. LOCLINE lists it as "assumed".
 """
@@ -19,9 +20,9 @@ import math
 import warnings
 from dataclasses import dataclass
 
-from solid2 import circle, cylinder, intersection, linear_extrude, square, union
+from solid2 import cylinder, intersection, polyhedron, union
 
-from .fit import EPS, OVERSHOOT, clearance
+from .fit import OVERSHOOT, clearance
 from .shapes import arc_points, lathe
 
 # The 1/2 in socket, measured (mm). sphere_z: the sphere's centre below the mouth's face; seat_z:
@@ -37,8 +38,8 @@ LOCLINE = {
                 src="yours: measured from Turbulent Flow nozzle 4873047 (sphere fit rms 0.007); ball_d assumed "
                     "(Loc-Line PDF range), not measured"),
     "1/4": dict(scale=0.58, ball_d=(11.8, 12.5),
-                src="yours: the 1/2 in socket x 0.58, as nozzle 4874842 is (sphere 12.41 measured); ball_d assumed "
-                    "(the 1/2 in range x 0.58), not measured"),
+                src="yours: the 1/2 in socket x 0.58, as nozzle 4874842 is (sphere 12.41 measured; its V2 file's "
+                    "wall is 1.31); ball_d assumed (the 1/2 in range x 0.58), not measured"),
 }
 NUBS = 3
 
@@ -55,16 +56,19 @@ class LocLine:
               real hose; if yours is too tight, try 0.2 (or sand the nubs), too loose -0.1.
     nub_h     the nubs' height (mm) instead of the measured 0.46 (x 0.58 for 1/4 in); 0 leaves them off
     wall      the socket's wall at the sphere's equator, its thinnest point (mm). None: as
-              measured (1.74 for 1/2 in), but at least min_wall: the 1/4 in socket's measured 1.0
-              mm wall is raised to min_wall, with a warning.
+              measured (1.74 for 1/2 in), but at least min_wall: the 1/4 in socket's wall scales
+              to 1.01 mm and is raised to min_wall, with a warning. The 1/4 in nozzle's V2 file
+              has 1.31: wall=1.31.
     min_wall  the thinnest wall allowed (mm, default 1.2: three perimeters of a 0.4 nozzle); a
               thinner `wall` is refused
 
     Frame: the mouth's face at z = 0, the socket going down (-z), its axis on z. socket() is the
     cutting tool (it runs OVERSHOOT above the face, and `through` mm below the seat as a bore of
     the seat's diameter). socket_body() is the socket's own wall, from z = 0 down to the seat's end
-    (z = -seat_z), open at the bottom: join a nozzle or a fitting below it. It prints mouth up
-    without support.
+    (z = -seat_z), open at the bottom: join a nozzle or a fitting below it; socket_body(depth)
+    carries its outside on round the sphere, down to `depth` below the face (as far as the
+    sphere's bottom, sphere_z + outer_d / 2), the bore going on through at the seat's diameter.
+    It prints mouth up without support.
 
         ll = LocLine("1/2")
         nozzle = ll.socket_body() + cone.translate([0, 0, -ll.seat_z - 20])
@@ -148,14 +152,21 @@ class LocLine:
         nub = cylinder(d1=db, d2=self.nub_tip, h=h).rotate([0, -90, 0]).translate([rm + 0.5, 0, -self.nub_z])
         return cut - union()(*[nub.rotate([0, 0, 360 * k / NUBS]) for k in range(NUBS)])
 
-    def socket_body(self):
-        """The socket's wall: from the face (z = 0) down to the seat's end (z = -seat_z), a tube
-        outer_d across down to the sphere's equator, then a shell `wall` thick round the sphere.
-        Open at the bottom (the seat's end, seat_d across)."""
+    def socket_body(self, depth: float | None = None):
+        """The socket's wall: from the face (z = 0) down to `depth` below it (default the seat's
+        end, z = -seat_z), a tube outer_d across down to the sphere's equator, then the outer
+        sphere (outer_d across, round the seat's centre): a shell `wall` thick round the seat, and
+        below the seat (depth > seat_z) the sphere's outside on down, as far as its bottom
+        (depth = sphere_z + outer_d / 2), round a bore of the seat's end diameter. Open at the
+        bottom (seat_d across)."""
         Ro, zs = self.outer_d / 2, -self.sphere_z
-        a1 = math.degrees(math.atan2(-self.seat_z - zs, math.sqrt(Ro * Ro - (self.seat_z - self.sphere_z) ** 2)))
-        prof = [(0, 0), (Ro, 0)] + arc_points(0, zs, Ro, 0, a1, 48) + [(0, -self.seat_z)]
-        return lathe(prof) - self.socket(through=OVERSHOOT)
+        d = self.seat_z if depth is None else float(depth)
+        if not self.seat_z <= d <= self.sphere_z + Ro + 1e-9:
+            raise ValueError(f"depth must be from the seat's end ({self.seat_z:.2f}) to the sphere's bottom "
+                             f"({self.sphere_z + Ro:.2f})")
+        a1 = math.degrees(math.atan2(-d - zs, math.sqrt(max(0.0, Ro * Ro - (d - self.sphere_z) ** 2))))
+        prof = [(0, 0), (Ro, 0)] + arc_points(0, zs, Ro, 0, a1, 48) + [(0, -d)]
+        return lathe(prof) - self.socket(through=d - self.seat_z + OVERSHOOT)
 
     def interface(self, id: str = "locline") -> dict:
         """The socket's record for build.json. ball_d_mm_assumed is Loc-Line's published range for
@@ -167,9 +178,43 @@ class LocLine:
                 "ball_d_mm_assumed": list(LOCLINE[self.size]["ball_d"])}
 
 
+def _vane(xs, t2, levels):
+    """One vane as a polyhedron: its section, the strip from x = xs[0] to xs[-1] (along the
+    vane) and y = -t2 to t2, turned to `angle` degrees at each (z, angle) of levels; every point
+    on the helicoid, so the vane is as thick at its tip as at its root."""
+    k = len(xs)
+    pts = []
+    for z, a in levels:
+        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
+        for x in xs:
+            for y in (-t2, t2):
+                pts.append((x * c - y * s, x * s + y * c, z))
+
+    def v(level, i, side):
+        return (level * k + i) * 2 + side
+
+    faces = []
+    for lv in range(len(levels) - 1):
+        for i in range(k - 1):
+            a, b, c2, d = v(lv, i, 0), v(lv, i + 1, 0), v(lv + 1, i + 1, 0), v(lv + 1, i, 0)
+            faces += [[a, b, c2], [a, c2, d]]
+            a, b, c2, d = v(lv, i, 1), v(lv + 1, i, 1), v(lv + 1, i + 1, 1), v(lv, i + 1, 1)
+            faces += [[a, b, c2], [a, c2, d]]
+        for i, flip in ((0, True), (k - 1, False)):
+            q = [v(lv, i, 1), v(lv + 1, i, 1), v(lv + 1, i, 0), v(lv, i, 0)]
+            q = q[::-1] if flip else q
+            faces += [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
+    last = len(levels) - 1
+    ring = [v(0, i, 0) for i in range(k)] + [v(0, i, 1) for i in reversed(range(k))]
+    faces.append(ring[::-1])
+    faces.append([q + last * k * 2 for q in ring])
+    return polyhedron(points=pts, faces=[f[::-1] for f in faces])     # clockwise seen from outside
+
+
 def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_rate: float | None = None,
                   twist: float | None = None, straight: tuple[float, float] | None = None, start_angle: float = 0.0,
-                  hand: str = "right", envelope=None, r_in: float = 0.0, step: float = 1.0):
+                  hand: str = "right", envelope=None, r_in: float = 0.0, step: float = 1.0,
+                  seg: float | None = None):
     """n radial vanes about the z axis, from z = 0 to length: straight, helical, or straight for
     a span and helical either side of it, trimmed to a solid of revolution.
 
@@ -184,10 +229,14 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
     start_angle  the first vane's angle in the straight span (or at z = 0 with none), degrees
     hand         "right" (turning anticlockwise as z rises, like a right-hand thread) or "left"
     envelope     a lathe() profile [(r, z), ...] (or any solid) the vanes are cut to: the bore of
-                 the wall they stand in, and the core they stop short of
+                 the wall they stand in, and the core they stop short of. A profile also trims
+                 the vanes' section to the radii it spans
     step         the most the section turns between two slices (degrees). OpenSCAD makes each
-                 slice a ruled solid, which thickens a twisted vane a little (about 1 % of its
-                 volume per degree of step at r_out 10 and 3 deg/mm): lower it for a closer helix
+                 slice a ruled solid between the section's corners, so each vane's long sides
+                 carry a corner every `seg` mm (default: what keeps the vane within 1 % of its
+                 thickness, about 1.7 mm for 1.5 thick at 1 degree): a twisted vane keeps its
+                 thickness however long it is
+    seg          that spacing (mm) instead
 
     Prints upright without support while the vanes lean no more than 45 degrees from the axis:
     r_out * twist_rate * pi / 180 <= 1.
@@ -210,26 +259,32 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
         twist_rate = twist / turning
     rate = (twist_rate or 0.0) * (1 if hand == "right" else -1)
 
-    bars = [square([r_out - r_in, thickness]).translate([r_in, -thickness / 2]).rotate(360 * k / n) for k in range(n)]
-    if r_in == 0:
-        bars.append(circle(d=thickness))
-    section = union()(*bars)
+    if step <= 0 or (seg is not None and seg <= 0):
+        raise ValueError("step and seg must be > 0")
+    lo_r, hi_r = r_in, r_out
+    if isinstance(envelope, (list, tuple)):              # the section need reach no further than the envelope
+        rs = [float(q[0]) for q in envelope]
+        lo_r = max(r_in, min(rs) - thickness)
+        hi_r = min(r_out, max(rs) + thickness)
+        if hi_r <= lo_r:
+            raise ValueError("the envelope leaves no room for the vanes between r_in and r_out")
+    if seg is None:                                      # a ruled strip strays seg * turn / 4 from the helicoid
+        seg = max(0.1, 0.02 * thickness / max(math.radians(step), 1e-9))
+    k = max(1, math.ceil((hi_r - lo_r) / seg))
+    xs = [lo_r + (hi_r - lo_r) * i / k for i in range(k + 1)]
 
-    def piece(za, zb, angle_a):                             # the section at angle_a at za, turning `rate` to zb
-        turn = rate * (zb - za)
-        slices = max(1, math.ceil(abs(turn) / step))
-        # linear_extrude's twist turns the section clockwise as it rises, so it is minus our turn
-        return linear_extrude(height=zb - za, twist=-turn, slices=slices)(section.rotate(angle_a)).translate([0, 0, za])
+    def theta(z):                                        # the first vane's angle at height z (degrees)
+        return start_angle + rate * (min(z, z0) - z0 + max(z, z1) - z1)
 
-    pieces = []
-    if z0 > 0:
-        pieces.append(piece(0.0, z0 + (EPS if z1 > z0 else 0), start_angle - rate * z0))
-    if z1 > z0:
-        lo, hi = max(0.0, z0 - EPS), min(length, z1 + EPS)
-        pieces.append(linear_extrude(height=hi - lo)(section.rotate(start_angle)).translate([0, 0, lo]))
-    if z1 < length:
-        pieces.append(piece(z1, length, start_angle))
-    vanes = pieces[0] if len(pieces) == 1 else union()(*pieces)
+    zs = [0.0]
+    for za, zb in ((0.0, z0), (z0, z1), (z1, length)):
+        if zb - za > 1e-9:
+            m = 1 if (za, zb) == (z0, z1) else max(1, math.ceil(abs(rate) * (zb - za) / step))
+            zs += [za + (zb - za) * j / m for j in range(1, m + 1)]
+    vanes = [_vane(xs, thickness / 2, [(z, theta(z) + 360 * j / n) for z in zs]) for j in range(n)]
+    if lo_r == 0:
+        vanes.append(cylinder(d=thickness, h=length))
+    vanes = vanes[0] if len(vanes) == 1 else union()(*vanes)
     if envelope is None:
         return vanes
     env = lathe(envelope) if isinstance(envelope, (list, tuple)) else envelope

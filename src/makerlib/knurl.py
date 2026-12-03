@@ -91,6 +91,37 @@ def _split(poly, f, snap=None):
     return neg, pos
 
 
+def _end(spec, step):
+    """A knurl end: None, a number c (a 45 degree chamfer), ("chamfer", c) or ("round", r).
+    Returns (size, nodes): nodes are (t, inset) from the end face (t = 0, inset = size) to where
+    the edge meets the side (t = size, inset 0), a round as a polyline every `step` degrees."""
+    if spec is None or (isinstance(spec, (int, float)) and spec == 0):
+        return 0.0, None
+    if isinstance(spec, (int, float)):
+        return float(spec), None                         # the plain chamfer, by its own formula
+    if not isinstance(spec, (tuple, list)) or len(spec) != 2 or spec[0] not in ("chamfer", "round"):
+        raise ValueError(f"a knurl's end is a number (a 45 degree chamfer), ('chamfer', c) or ('round', r): got {spec!r}")
+    c = float(spec[1])
+    if c < 0:
+        raise ValueError("a knurl's end chamfer or round must be >= 0")
+    if spec[0] == "chamfer" or c == 0:
+        return c, None
+    n = max(2, math.ceil(90 / max(step, 1.0)))
+    nodes = []
+    for k in range(n + 1):
+        a = math.radians(-90 + 90 * k / n)
+        nodes.append((c + c * math.sin(a), c - c * math.cos(a)))
+    nodes[0], nodes[-1] = (0.0, c), (c, 0.0)
+    return c, nodes
+
+
+def _inset_at(nodes, t):
+    for (t0, i0), (t1, i1) in zip(nodes, nodes[1:]):
+        if t <= t1:
+            return i0 + (i1 - i0) * (t - t0) / (t1 - t0)
+    return 0.0
+
+
 def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float | None = None,
           depth: float = 1.0, kind: str = "diamond", v_angle: float = 90.0, phase: float = 0.0,
           bottom: float = 0.0, top: float = 0.0, pattern_z: float = 0.0, step: float = 4.0):
@@ -108,8 +139,11 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
              meet in sharp ridges; narrow ones leave flat lands (the twist container's 32 x 1.5
              deep knurl has about 47 degrees, lands 2/3 of the pitch).
     phase    turns the pattern about z (degrees, anticlockwise)
-    bottom, top   45 degree chamfers on the bed and top edges (mm), as chamfered_cylinder: the
-             chamfer's cone trims the knurl where it is deeper than the groove
+    bottom, top   the bed and top edges: a number or ("chamfer", c) is a 45 degree chamfer (mm),
+             as chamfered_cylinder, ("round", r) a round of radius r (a polyline every `step`
+             degrees; a round on the bed edge overhangs more than 45 degrees in its lowest
+             0.29 r): the chamfer's cone, or the round, trims the knurl where it is deeper than
+             the groove (the twist container's bed edge: ("round", 3))
     pattern_z  the height within the pattern at z = 0: a knurl stacked on another one ending at
              height H takes pattern_z=H (and the same phase) and the pattern carries on across
              the seam
@@ -131,6 +165,8 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
         raise ValueError(f"depth must be more than 0 and under a quarter of d ({R / 2:g})")
     if not 10 <= v_angle <= 150:
         raise ValueError("v_angle must be 10 to 150 degrees")
+    bottom, bnodes = _end(bottom, step)
+    top, tnodes = _end(top, step)
     if bottom < 0 or top < 0 or bottom + top > h + 1e-9 or max(bottom, top) >= R - depth:
         raise ValueError("the chamfers must be >= 0, fit the height, and be smaller than the groove's root radius")
     if kind == "straight":
@@ -182,10 +218,14 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
 
     def C(z):
         if bottom and z < bottom:
-            return R - bottom + z
+            return R - bottom + z if bnodes is None else R - _inset_at(bnodes, z)
         if top and z > h - top:
-            return R - top + (h - z)
+            return R - top + (h - z) if tnodes is None else R - _inset_at(tnodes, h - z)
         return R
+
+    # the heights where the ends' profiles bend: the pieces are cut there
+    cuts = ([bottom] if bottom else []) + ([h - top] if top else [])
+    cuts += [t for t, _ in (bnodes or [])[1:-1]] + [h - t for t, _ in (tnodes or [])[1:-1]]
 
     # the surface in (theta, z), as triangles anticlockwise
     tris = []
@@ -205,7 +245,7 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
                 else:
                     tris += [[q[0], q[1], q[3]], [q[1], q[2], q[3]]]
     else:
-        rows = sorted({0.0, h, *([bottom] if bottom else []), *([h - top] if top else [])})
+        rows = sorted({0.0, h, *cuts})
         zs = []
         for z0, z1 in zip(rows, rows[1:]):
             nz = max(1, math.ceil(kappa * (z1 - z0) / st))
@@ -230,7 +270,7 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
         if len(t) < 3:
             continue
         pieces = [t]
-        for zc in ([bottom] if bottom else []) + ([h - top] if top else []):
+        for zc in cuts:
             nxt = []
             for pc in pieces:
                 lo, hi = _split(pc, lambda x, zc=zc: x[1] - zc, snap=zc)
@@ -244,17 +284,21 @@ def knurl(d: float, h: float, count: int = 32, angle: float = 45.0, lead: float 
             pieces = nxt
         polys += pieces
 
-    # one vertex per point; theta wraps round
+    # one vertex per point; theta wraps round. The same point reached from either side of the
+    # wrap (or from another cell) can land one step of the 1e-7 grid away: look round it.
     turn = round(2 * math.pi * 1e7)
     index, pts, faces = {}, [], []
 
     def vid(t, z):
-        key = (round(math.fmod(t, 2 * math.pi) * 1e7) % turn, round(z * 1e7))
-        k = index.get(key)
-        if k is None:
-            k = index[key] = len(pts)
-            r = min(F(t, z), C(z))
-            pts.append((r * math.cos(t), r * math.sin(t), z))
+        a, b = round((t % (2 * math.pi)) * 1e7) % turn, round(z * 1e7)
+        for da in (0, -1, 1):
+            for db in (0, -1, 1):
+                k = index.get(((a + da) % turn, b + db))
+                if k is not None:
+                    return k
+        k = index[(a, b)] = len(pts)
+        r = min(F(t, z), C(z))
+        pts.append((r * math.cos(t), r * math.sin(t), z))
         return k
 
     rim = {0.0: {}, h: {}}
