@@ -145,6 +145,7 @@ def test_profiled_extrude_without_square_unchanged_from_v0210(tmp_path_factory):
                   (lambda m: circle(d=20), dict(top=("round", 1), convex=True)),
                   (lambda m: square([20, 10]) - translate([5, 3])(square([4, 4])), dict(top=0.6, bottom=0.6, steps=3)),
                   (lambda m: m.chamfer_corners_2d([41, 41], 5.293), dict(top=-1))]:
-        assert ml.profiled_extrude(f(ml), 5, **kw).as_scad() == old.profiled_extrude(f(old), 5, **kw).as_scad()
-    assert ml.profiled_cutter(circle(d=4), 20, mouth=1, floor=1, through=True).as_scad() == \
+        # 0.24: fast=True is the default; fast=False builds what 0.21 did
+        assert ml.profiled_extrude(f(ml), 5, **kw, fast=False).as_scad() == old.profiled_extrude(f(old), 5, **kw).as_scad()
+    assert ml.profiled_cutter(circle(d=4), 20, mouth=1, floor=1, through=True, fast=False).as_scad() == \
         old.profiled_cutter(circle(d=4), 20, mouth=1, floor=1, through=True).as_scad()
