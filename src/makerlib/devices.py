@@ -5,6 +5,12 @@ the maker's specs) or "yours" (measured).
 """
 from __future__ import annotations
 
+import math
+
+from solid2 import polygon, rotate_extrude
+
+from .fit import OVERSHOOT
+
 # AirTags: the same size in both generations, so one design fits both. d is the diameter, t the
 # thickness at the middle (both faces are domed).
 AIRTAGS = {
@@ -18,6 +24,99 @@ def airtag(gen: str = "gen2") -> dict:
     if gen not in AIRTAGS:
         raise ValueError(f"unknown AirTag {gen!r}; known: {', '.join(AIRTAGS)}")
     return dict(AIRTAGS[gen])
+
+
+# An AirTag's side: Apple publishes only 31.9 x 8.0. These are ESTIMATES from the inside of
+# weberflo's AirTag ring (thing 4845088, made for gen 1), which grips the edge: its widest inside
+# (32.49, 0.3 a side over the tag) is 3.2 above its face lip, and its back lip (30.7) holds the tag
+# 4.8 to 5.1 above it. The domes' heights are guesses that add up to 8.0. Measure a tag (gen 2
+# too) before relying on them to 0.2 mm.
+#   face_sag     how far the white face's dome rises from its edge to its middle
+#   face_r       the radius where the face's dome meets the rounded edge
+#   widest_z     the height of the widest point (d) above the face's apex
+#   back_r       the radius where the steel back's dome meets the rounded edge, back_z its height
+#   (the back's apex is at t)
+AIRTAG_SIDES = {
+    gen: {"face_sag": 0.9, "face_r": 13.25, "widest_z": 4.1, "back_r": 15.2, "back_z": 6.0,
+          "src": "est: from the inside of weberflo's AirTag ring (thing 4845088, gen 1); not measured"}
+    for gen in AIRTAGS
+}
+
+
+def _cap(r_edge, sag, z_apex, sign, n):
+    """A spherical dome's (r, z) points from the axis to its edge: apex at z_apex, rising (sign
+    +1) or falling (-1) by `sag` to the edge."""
+    R = (r_edge ** 2 + sag ** 2) / (2 * sag)
+    return [(r_edge * k / n, z_apex + sign * (R - math.sqrt(R * R - (r_edge * k / n) ** 2))) for k in range(n + 1)]
+
+
+def _quarter(cr, cz, a, b, a0, a1, n):
+    return [(cr + a * math.cos(math.radians(a0 + (a1 - a0) * k / n)), cz + b * math.sin(math.radians(a0 + (a1 - a0) * k / n)))
+            for k in range(n + 1)]
+
+
+def airtag_profile(gen: str = "gen2", fit: float = 0.0, segments: int = 24) -> list[tuple[float, float]]:
+    """An AirTag's side profile as (r, z) points, for lathe(): lying on its white face, z = 0 at
+    the face's apex and t at the steel back's apex, from the axis at the face round the edge to
+    the axis at the back. The domes are spherical caps and the edge two quarter ellipses meeting
+    at the widest point (d at widest_z). An ESTIMATE (see AIRTAG_SIDES): good for cavity heights
+    and lip checks to a few tenths. fit (TOTAL, mm) grows it all round by fit / 2, for the space
+    it needs.
+
+        tag = lathe(airtag_profile())                 # the tag, to check a case against
+    """
+    a, s = airtag(gen), AIRTAG_SIDES[gen]
+    if fit < 0:
+        raise ValueError("fit must be >= 0")
+    R, t, g = a["d"] / 2, a["t"], fit / 2
+    zw = s["widest_z"]
+    face = _cap(s["face_r"], s["face_sag"], 0.0, 1, segments)
+    lower = _quarter(s["face_r"], zw, R - s["face_r"], zw - s["face_sag"], 270, 360, segments)[1:]
+    upper = _quarter(s["back_r"], zw, R - s["back_r"], s["back_z"] - zw, 0, 90, segments)[1:]
+    back = _cap(s["back_r"], t - s["back_z"], t, -1, segments)[::-1][1:]
+    pts = face + lower + upper + back
+    if g:                                              # grown square to the axis and along it, about the middle
+        zm = t / 2
+        pts = [(r + g * (r / R if r < R else 1.0), z + g * (1 if z > zm else -1)) for r, z in pts]
+        pts = [(r, z + g) for r, z in pts]
+    return pts
+
+
+def airtag_pocket(depth: float, fit: float = 0.2, gen: str = "gen2", side: str = "face", segments: int = 24):
+    """Cutter for a pocket an AirTag drops into: the tag lies with `side` ("face": the white face,
+    or "back") on the pocket's floor, and the pocket follows the tag's lower half (grown by fit / 2,
+    fit TOTAL in mm) up to its widest point, then rises straight at that width to the entry face
+    (so nothing undercuts it). Frame: the entry face at z = 0, the floor at z = -depth (where the
+    tag's domed apex touches); it runs OVERSHOOT above z = 0. depth below the widest point leaves
+    the tag standing proud.
+
+        case = case - airtag_pocket(8.0, 0.2).translate([0, 0, 10])
+    """
+    if side not in ("face", "back"):
+        raise ValueError("side must be 'face' or 'back'")
+    if depth <= 0:
+        raise ValueError("depth must be > 0")
+    pts = airtag_profile(gen, fit, segments)
+    t = max(z for _, z in pts)
+    if side == "back":
+        pts = [(r, t - z) for r, z in pts][::-1]
+    i = max(range(len(pts)), key=lambda k: pts[k][0])      # the widest point
+    prof = [(pts[0][0], pts[0][1] - depth)]
+    for (r0, z0), (r1, z1) in zip(pts[:i], pts[1:i + 1]):
+        z0, z1 = z0 - depth, z1 - depth
+        if z1 >= 0:                                        # the tag stands proud: stop at the face
+            prof.append((r0 + (r1 - r0) * (0 - z0) / (z1 - z0) if z1 > z0 else r1, 0.0))
+            break
+        prof.append((r1, z1))
+    prof += [(prof[-1][0], OVERSHOOT), (0.0, OVERSHOOT)]
+    return rotate_extrude()(polygon([(max(0.0, r), z) for r, z in prof]))
+
+
+def airtag_widest_z(gen: str = "gen2", side: str = "face") -> float:
+    """The height of an AirTag's widest point above the apex of the side it lies on (an
+    estimate, see AIRTAG_SIDES): where a pocket's straight wall must start."""
+    zw = AIRTAG_SIDES[gen]["widest_z"]
+    return zw if side == "face" else airtag(gen)["t"] - zw
 
 
 # Flipper Zero: the body's overall size (its widest points: the case is rounded, not a box), in mm.
