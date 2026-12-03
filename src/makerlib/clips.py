@@ -33,7 +33,7 @@ into place. The back plate sits on the -X side, opposite the opening.
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from solid2 import circle, cube, cylinder, translate, hull, polygon, linear_extrude, rotate, square, offset, union
+from solid2 import circle, cube, cylinder, translate, hull, mirror, polygon, linear_extrude, rotate, square, offset, union
 
 from . import flex
 from .fit import EPS, OVERSHOOT, clearance, hole
@@ -191,13 +191,33 @@ def _wedge_2d(opening_angle: float, opening_dir: float, R: float):
     return rotate([0, 0, opening_dir])(wedge) if opening_dir else wedge
 
 
+_BAND = 0.2      # how far into a circle (a share of its radius) a fillet's band reaches: past the
+                 # facets of a circle drawn with 5 or more of them (1 - cos(36 degrees) = 0.19)
+
+
+def _band(o, rho: float, p, q):
+    """The strip of the circle (centre o, radius rho) between the chord p-q of two points on it
+    and the same chord moved _BAND * rho in toward the centre. A fillet that meets the circle at
+    a tangent point is drawn against the true circle, but OpenSCAD draws the circle with flat
+    facets, which can sag inside the chord from the tangent point to the corner: a hairline notch
+    between the two. Adding this strip with the fillet (or taking it away with a rounded corner)
+    covers the sag."""
+    def inward(v):
+        dx, dy = v[0] - o[0], v[1] - o[1]
+        k = max(0.0, 1 - _BAND * rho / max(math.hypot(dx, dy), 1e-9))
+        return (o[0] + k * dx, o[1] + k * dy)
+    return polygon([tuple(p), tuple(q), inward(q), inward(p)])
+
+
 def _corner_patch(A, D, n, o, rho: float, r: float):
     """The corner between a line and a circle, rounded by a circle of radius r tangent to both:
     the line through A along the unit vector D, the rounding circle's centre on its side n (unit,
     normal to D) and outside the circle (centre o, radius rho). Returns the region between the
     corner, the two tangent points and the rounding arc (add it: a fillet in a concave corner;
     subtract it: a convex corner rounded), as polygon - circle; None if r doesn't fit. The corner
-    taken is the one further along D."""
+    taken is the one further along D. "band" is the strip inside the circle along the chord from
+    the tangent point to the corner (_band), to add or take away with the shape (None when the
+    line misses the circle: the shape then reaches the centre)."""
     wx, wy = A[0] + r * n[0] - o[0], A[1] + r * n[1] - o[1]
     wd = wx * D[0] + wy * D[1]
     disc = wd * wd - (wx * wx + wy * wy) + (rho + r) ** 2
@@ -214,16 +234,19 @@ def _corner_patch(A, D, n, o, rho: float, r: float):
     if disc2 >= 0:                                     # the line crosses the circle: the corner's point
         mu = -vd + math.sqrt(disc2)
         pts = [(A[0] + mu * D[0], A[1] + mu * D[1]), t1, c, t2]
+        band = _band(o, rho, t2, pts[0])
     else:                                              # it misses it: bridge the gap from the centre
         pts = [(A[0] - vd * D[0], A[1] - vd * D[1]), t1, c, t2, tuple(o)]
+        band = None
     return {"shape": polygon(pts) - translate(list(c))(circle(r=r)), "lam": lam, "t1": t1, "t2": t2, "c": c,
-            "x": pts[0]}
+            "x": pts[0], "band": band}
 
 
 def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
     """A fillet of radius r between two circles (o1, r1: a plate's rounded corner; o2, r2: the
     ring), the one toward s along y; x is a point inside both the plate and the ring, where the
-    plate's face crosses the ring. None if r doesn't fit."""
+    plate's face crosses the ring. None if r doesn't fit. "band": as _corner_patch's, on the ring
+    from the tangent point to x."""
     dx, dy = o2[0] - o1[0], o2[1] - o1[1]
     d = math.hypot(dx, dy)
     a, b = r1 + r, r2 + r
@@ -236,7 +259,8 @@ def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
     c = max(cs, key=lambda q: s * q[1])
     t1 = (o1[0] + r1 * (c[0] - o1[0]) / a, o1[1] + r1 * (c[1] - o1[1]) / a)
     t2 = (o2[0] + r2 * (c[0] - o2[0]) / b, o2[1] + r2 * (c[1] - o2[1]) / b)
-    return {"shape": polygon([tuple(o1), t1, c, t2, tuple(x)]) - translate(list(c))(circle(r=r)), "t1": t1}
+    return {"shape": polygon([tuple(o1), t1, c, t2, tuple(x)]) - translate(list(c))(circle(r=r)), "t1": t1,
+            "band": _band(o2, r2, t2, x)}
 
 
 def _outside_circle(di: float, outside):
@@ -305,6 +329,8 @@ def round_clip_2d(d: float, wall: float = 2.0, fit: str | float = "free", openin
                         raise ValueError(f"the web fillet (web_r={web_r:g}) runs off the plate's end: a smaller web_r "
                                          "or a wider plate")
                     fills.append(p["shape"])
+                    if p["band"] is not None:
+                        fills.append(p["band"])
             if fills:
                 fill = union()(*fills)
                 body += fill - wedge if wedge is not None else fill
@@ -330,11 +356,13 @@ def round_clip_2d(d: float, wall: float = 2.0, fit: str | float = "free", openin
                 if p["lam"] > length + 1e-9:
                     raise ValueError(f"the neck fillet (neck_r={neck_r:g}) runs past the lip's end: a smaller neck_r")
                 body += p["shape"]
+                if p["band"] is not None:
+                    body += p["band"] - wedge if wedge is not None else p["band"]
         if jaw_r > 0:
             p = _corner_patch(p0, D, nrm, (0.0, 0.0), di / 2, jaw_r)
             if p is None or p["lam"] > length:
                 raise ValueError("jaw_r is too big for the lip")
-            body -= p["shape"]
+            body -= p["shape"] if p["band"] is None else p["shape"] + p["band"]
     body -= circle(d=di)
     if plate and plate.get("flush"):
         face = plate.get("face") or ro
@@ -777,16 +805,30 @@ class FlexStrip:
     put them over the supports), width along y. cutter() is the slots, `slot` wide, along y =
     width/2 .. width/2 + slot (and -width/2 - slot .. -width/2 unless edge=True: then the strip's
     -y side is the plate's edge), square-ended, from OVERSHOOT above to OVERSHOOT below the plate.
-    nub_solid() is a cone at the middle: nub = (d at the plate, d at its tip, height) standing up
-    from the top face (nub_up=True: a catch the part pushes down), or hanging under the plate
-    (nub_up=False: it presses a switch below), or None.
+
+    strip_t: a strip thinner than its plate, its top flush with the plate's top: cutter() also
+    takes the plate away under the strip, from z = -plate_t up to z = -strip_t, over the free
+    span (a thick floor with a springier latch). Default: the plate's thickness.
+
+    nub_solid() is the nub at the middle, or None:
+      nub = (d at the plate, d at its tip, height)  a cone standing up from the top face
+                      (nub_up=True: a catch the part pushes down), or hanging under the strip
+                      (nub_up=False: it presses a switch below)
+      ramp = (run, height[, land])  instead of the cone, a ramp and catch across the strip's
+                      width: a slope rising toward +x over `run` from x = -run to the catch at
+                      x = 0 (a part sliding in along +x pushes the strip down on it), a flat top
+                      `land` long (default 0), then a square catch face at x = land that stops
+                      the part coming back. Mirror it in x for a part going in along -x.
 
     Pushing the middle `travel` mm bends the strip; that strain, fixed at both ends, is 12 *
-    plate_t * travel / span^2 (fixed_fixed_strain), checked against max_strain (2 %, PLA). The
-    Pi rack cradle's floor latch: on ribs 60 apart (58 between their faces), 1.6 thick, 8 wide along
-    the floor's front edge, its 3 mm catch pushed down level with the floor:
+    strip_t * travel / span^2 (fixed_fixed_strain), checked against the limit for material, use
+    and layers (PLA flexed again and again: 2 %; max_strain sets it outright). The Pi rack
+    cradle's floor latch: on ribs 60 apart (58 between their faces), 8 wide along the 2.0 floor's
+    front edge, its 3 mm catch pushed down level with the floor once, as the switch goes in:
+    12 * 2.0 * 3 / 58^2 = 2.14 %, under PLA's 3 % for use="once" (a strip_t of 1.6 would make it
+    1.71 %):
 
-        latch = FlexStrip(span=58, width=8, plate_t=1.6, slot=1, edge=True, nub=None, travel=3)
+        latch = FlexStrip(span=58, width=8, plate_t=2.0, slot=1, edge=True, nub=None, travel=3, use="once")
         floor -= latch.cutter().translate([cx, y_strip, floor_top])
     """
     span: float = 40.0
@@ -801,19 +843,33 @@ class FlexStrip:
     material: str | None = None
     use: str = "repeated"
     layers: str = "along"
+    strip_t: float | None = None
+    ramp: tuple | None = None
 
     def __post_init__(self):
         if min(self.span, self.width, self.plate_t, self.slot, self.travel) <= 0:
             raise ValueError("FlexStrip needs span, width, plate_t, slot and travel > 0")
-        if self.nub is not None:
+        if self.strip_t is not None and not 0 < self.strip_t <= self.plate_t:
+            raise ValueError("strip_t is the strip's thickness, thinned from below: more than 0, at most plate_t")
+        if self.ramp is not None:
+            if len(self.ramp) not in (2, 3) or min(self.ramp[:2]) <= 0 or (len(self.ramp) == 3 and self.ramp[2] < 0):
+                raise ValueError("ramp = (run, height[, land]): run and height > 0, land >= 0")
+            if self.ramp[0] + (self.ramp[2] if len(self.ramp) == 3 else 0.0) > self.span:
+                raise ValueError("the ramp is longer than the strip's span: a shorter run or a longer span")
+        elif self.nub is not None:
             d0, d1, h = self.nub
             if not (0 <= d1 <= d0 <= self.width and h > 0):
                 raise ValueError("nub = (d at the plate, d at the tip, height): width >= d0 >= d1 >= 0, h > 0")
         flex.check_block(self, "flex-strip", "the strip", self.strain(),
-                         "make it longer (span), thinner (plate_t) or the travel smaller")
+                         "make it longer (span), thinner (plate_t, or strip_t under it) or the travel smaller")
+
+    @property
+    def t(self) -> float:
+        """The strip's thickness: strip_t, or the plate's."""
+        return self.plate_t if self.strip_t is None else self.strip_t
 
     def strain(self) -> float:
-        return fixed_fixed_strain(self.plate_t, self.travel, self.span)
+        return fixed_fixed_strain(self.t, self.travel, self.span)
 
     def slot_2d(self):
         """The slots' outline, in the plate's plane."""
@@ -824,20 +880,45 @@ class FlexStrip:
 
     def cutter(self):
         t = self.plate_t
-        return translate([0, 0, -t - OVERSHOOT])(linear_extrude(t + 2 * OVERSHOOT)(self.slot_2d()))
+        cut = translate([0, 0, -t - OVERSHOOT])(linear_extrude(t + 2 * OVERSHOOT)(self.slot_2d()))
+        if self.strip_t is None or self.strip_t >= t:
+            return cut
+        y0 = -self.width / 2 - (OVERSHOOT if self.edge else EPS)       # out of the plate's edge, or into the slot
+        under = translate([-self.span / 2, y0, -t - OVERSHOOT])(
+            cube([self.span, self.width / 2 + EPS - y0, t - self.strip_t + OVERSHOOT]))
+        return cut + under
+
+    def _ramp_solid(self):
+        run, h, *rest = self.ramp
+        land = rest[0] if rest else 0.0
+        w = self.width
+        prof = polygon([(-run, -EPS), (land, -EPS), (land, h), (0.0, h)] if land > 0 else [(-run, -EPS), (0.0, -EPS),
+                                                                                           (0.0, h)])
+        solid = translate([0, w / 2, 0])(rotate([90, 0, 0])(linear_extrude(w)(prof)))
+        if self.nub_up:
+            return solid
+        return translate([0, 0, -self.t])(mirror([0, 0, 1])(solid))
 
     def nub_solid(self):
+        if self.ramp is not None:
+            return self._ramp_solid()
         if self.nub is None:
             return None
         d0, d1, h = self.nub
         if self.nub_up:
             return translate([0, 0, -EPS])(cylinder(d1=d0, d2=d1, h=h + EPS))
-        return translate([0, 0, -self.plate_t - h])(cylinder(d1=d1, d2=d0, h=h + EPS))
+        return translate([0, 0, -self.t - h])(cylinder(d1=d1, d2=d0, h=h + EPS))
 
     def interface(self, id: str = "flex-strip") -> dict:
-        return {"id": id, "type": "flex-strip", "span_mm": self.span, "width_mm": self.width,
-                "plate_t_mm": self.plate_t, "slot_mm": self.slot, "edge": self.edge, "travel_mm": self.travel,
-                "nub_mm": list(self.nub) if self.nub else None, "held": "both ends", **flex.report(self, self.strain())}
+        rec = {"id": id, "type": "flex-strip", "span_mm": self.span, "width_mm": self.width,
+               "plate_t_mm": self.plate_t, "slot_mm": self.slot, "edge": self.edge, "travel_mm": self.travel,
+               "nub_mm": list(self.nub) if self.nub else None, "held": "both ends"}
+        if self.strip_t is not None:
+            rec["strip_t_mm"] = self.strip_t
+        if self.ramp is not None:
+            rec["nub_mm"] = None
+            rec["ramp_mm"] = list(self.ramp)
+        return {**rec, **flex.report(self, self.strain())}
 
 
 # ---------------------------------------------------------------- detent beams for a drop-in part
@@ -865,6 +946,13 @@ class DetentBeam:
         db = DetentBeam(length=22, t=1.2, height=1.5, gap=0.8, top_gap=0.5, bump=0.4, bump_l=4, fit="groove")
         tongue -= db.cutter().translate([5, 0, 0]) + mirror([1, 0, 0])(db.cutter().translate([5, 0, 0]))
         base += db.wall_bump().translate([5, 0, seat]) + mirror([1, 0, 0])(db.wall_bump().translate([5, 0, seat]))
+
+    flexes=False: for a part that only carries the bump (the base: it doesn't flex). The sizes
+    are checked as usual, but not the strain, and nothing goes in the build record's flex
+    section; interface() reports strain None. The part with the beam keeps flexes=True (the
+    default), so the strain is checked and recorded once, there:
+
+        base += DetentBeam(**sizes, flexes=False).wall_bump().translate([5, 0, seat])
     """
     length: float = 22.0
     t: float = 1.2
@@ -880,6 +968,7 @@ class DetentBeam:
     material: str | None = None
     use: str = "repeated"
     layers: str = "along"
+    flexes: bool = True
 
     def __post_init__(self):
         c = clearance(self.fit)
@@ -896,8 +985,9 @@ class DetentBeam:
             raise ValueError("the bump and its notch are taller than the beam: a smaller bump or a taller beam")
         if self.bump_l + 2 * self.notch_fit > self.length / 2:
             raise ValueError("the bump is too long for the beam: at most half its length")
-        flex.check_block(self, "detent-beam", "the detent beam", self.strain(),
-                         "make the bump smaller, the beam longer or thinner")
+        if self.flexes:
+            flex.check_block(self, "detent-beam", "the detent beam", self.strain(),
+                             "make the bump smaller, the beam longer or thinner")
 
     def strain(self) -> float:
         return fixed_fixed_strain(self.t, self.bump, self.length)
@@ -935,7 +1025,7 @@ class DetentBeam:
     def interface(self, id: str = "detent-beam") -> dict:
         return {"id": id, "type": "detent-beam", "beam_mm": [self.length, self.t, self.height], "gap_mm": self.gap,
                 "bump_mm": self.bump, "bump_len_mm": self.bump_l, "release_deg": 45, "fit": self.fit,
-                "held": "both ends", **flex.report(self, self.strain())}
+                "held": "both ends", **flex.report(self, self.strain() if self.flexes else None)}
 
 
 # ---------------------------------------------------------------- belt / strap spring clip
@@ -953,7 +1043,8 @@ class SpringClip:
 
     Opening it to take a strap `holds` thick bends the arm by holds - gap. The strain, worked out
     as a straight cantilever from the loop's bottom to the contact point (1.5 * arm_t *
-    (holds - gap) / (contact - arm_t / 2)^2, pessimistic for the curved arm), is checked against
+    (holds - gap) / (contact - arm_t / 2)^2, pessimistic for the curved arm; a thicker floor_t
+    shortens it: see strain()), is checked against
     the limit for `material`, `use` and `layers` (default PLA, "repeated": 2 %; max_strain sets
     it outright).
 
@@ -1062,7 +1153,13 @@ class SpringClip:
         return (u * u + b * b - r1 * r1) / (2 * (r1 - u))
 
     def strain(self) -> float:
-        return flex.cantilever(self.arm_t, self.holds - self.gap, self.contact - self.arm_t / 2)
+        """The arm's peak strain: a straight cantilever pushed holds - gap at the contact point,
+        from its root, the middle of an arm_t wall at the loop's bottom. A floor thicker than the
+        arm (floor_t) is stiff and doesn't bend: the root moves up to arm_t / 2 under the
+        floor's top, which shortens the lever by floor_t - arm_t and raises the strain (the
+        MOLLE clip's 3 mm floor under a 2 mm arm: 0.96 %, not 0.87 %). Without floor_t, as
+        before: 1.5 * arm_t * (holds - gap) / (contact - arm_t / 2)^2."""
+        return flex.cantilever(self.arm_t, self.holds - self.gap, self.contact - self.arm_t / 2 - (self._floor() - self.arm_t))
 
     def profile(self):
         t = self.arm_t
@@ -1166,3 +1263,143 @@ def spring_clip(**kw):
         clip = spring_clip(length=30, width=10, arm_t=2.2, gap=0.5, contact=23.5)
     """
     return SpringClip(**kw).solid()
+
+
+# ---------------------------------------------------------------- a clip across the seam of two neighbours
+@dataclass
+class SeamClip:
+    """A C clip that locks two neighbouring parts together across their seam (two stacked storage
+    modules, so one can't slide along the other): a back plate on their back faces, a flange each
+    side reaching past each one's edge lip, a barb on each flange hooking behind that lip, and a
+    wedge in the middle seated in the V that the two neighbours' 45 degree edge chamfers make at
+    the seam (the HIVE anti-slip clip).
+
+    Frame: the section in the xy plane, extruded `length` up z (it prints standing on its end, so
+    there is no overhang and its flanges bend in the layers' plane). The seam on x = 0; the
+    neighbours' back faces on y = 0, the neighbours at y > 0; each neighbour's lip is lip_t thick
+    (y = 0 to lip_t) and ends lip_edge from the seam (|x| <= lip_edge). The clip: the plate from
+    y = -plate_t to 0, as wide as the flanges' outsides; each flange's inside fit/2 outside its lip
+    (|x| = lip_edge + fit/2), flange_t thick, reaching to depth(); each barb's flat catch face fit/2
+    behind its lip (y = lip_t + fit/2), reaching `barb` in over the lip (to |x| = lip_edge -
+    barb), its tip barb_t thick along y, then a 45 degree lead-in back out to the flange (it rides
+    over the lip's edge as the clip is pushed on). The wedge fills the chamfers' V (chamfer x 45
+    degrees each side), fit/2 clear of both faces; chamfer=0 leaves it out.
+
+    Pushed on, each barb is pushed out `barb` by its lip, and the flange and the plate between the
+    wedge and the flange both bend (the wedge, seated, is stiff): a cantilever flange L long
+    (from the plate's middle to the barb's tip) on a plate arm `a` long, both under the moment F L:
+    the tip moves F L [L^2 / (3 E I_flange) + L a / (E I_plate)], and the peak strain, in the
+    thinner of the two, is
+
+        eps = barb / (2 t_min^2 L (L / (3 flange_t^3) + a / plate_t^3))
+
+    (t d / (2 L (L / 3 + a)) when both are t thick: the HIVE clip's 0.58 on a 0.93 plate, L 3.04,
+    a 4.90: 1.5 %, where its flange alone would bend 12.6 %). It is checked against the limit for
+    material, use and layers (PLA flexed again and again, 2 %; a clip put on once and left:
+    use="once"); max_strain sets it outright. The barb must be at least two lines thick (barb_t
+    >= 2 * line_w) and so must the plate and the flanges: the original's 0.34 barb is under one
+    line and doesn't print.
+
+    The HIVE modules' seam (lips 2 x 2 ending 7 from the seam, 2.5 chamfers), with a 1.2 plate and
+    a printable 0.8 barb hooking 0.5 behind each lip:
+
+        clip = SeamClip(lip_edge=7, lip_t=2, chamfer=2.5, plate_t=1.2, barb=0.5, barb_t=0.8, length=12)
+        part = clip.solid()                                   # or seam_clip(...) for the solid alone
+    """
+    lip_edge: float = 7.0
+    lip_t: float = 2.0
+    chamfer: float = 2.5
+    plate_t: float = 1.2
+    flange_t: float = 1.0
+    barb: float = 0.5
+    barb_t: float = 0.8
+    length: float = 12.0
+    fit: str | float = "free"
+    line_w: float = 0.4
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
+
+    def __post_init__(self):
+        if min(self.lip_edge, self.lip_t, self.plate_t, self.flange_t, self.barb, self.barb_t, self.length,
+               self.line_w) <= 0 or self.chamfer < 0:
+            raise ValueError("SeamClip needs lip_edge, lip_t, plate_t, flange_t, barb, barb_t, length, line_w > 0 "
+                             "and chamfer >= 0")
+        two = 2 * self.line_w
+        if self.barb_t < two - 1e-9:
+            raise ValueError(f"the barb ({self.barb_t:g} thick) is under two lines ({two:g}): it would print "
+                             "as a blob or not at all; a thicker barb_t")
+        if min(self.plate_t, self.flange_t) < two - 1e-9:
+            raise ValueError(f"the plate and the flanges need at least two lines ({two:g}): a thicker plate_t or flange_t")
+        if self.chamfer and self.wedge_w() <= 0:
+            raise ValueError("the chamfers' V is too small for the wedge at this fit: a closer fit, or chamfer=0 "
+                             "for no wedge")
+        if self.lip_edge - self.barb <= self.wedge_w():
+            raise ValueError("the barbs reach the wedge: a smaller barb or no wedge")
+        flex.check_block(self, "seam-clip", "the clip's flanges going over the lips", self.strain(),
+                         "a smaller barb, a longer flange (it reaches deeper) or a thinner plate, "
+                         "or the neighbours' lips further apart")
+
+    @property
+    def _c(self) -> float:
+        return clearance(self.fit) / 2
+
+    def wedge_w(self) -> float:
+        """The wedge's half-width at the plate (and its height): the chamfer less the fit's room
+        across its 45 degree faces; 0 without a chamfer."""
+        return self.chamfer - self._c * math.sqrt(2) if self.chamfer else 0.0
+
+    def depth(self) -> float:
+        """How far the clip reaches past the neighbours' back faces (y = 0): its flanges' ends."""
+        xf, xb = self.lip_edge + self._c, self.lip_edge - self.barb
+        return self.lip_t + self._c + self.barb_t + (xf - xb)
+
+    def width(self) -> float:
+        """Across the flanges' outsides (the plate's width)."""
+        return 2 * (self.lip_edge + self._c + self.flange_t)
+
+    def lever(self) -> tuple[float, float]:
+        """(L, a): the flange's lever, from the plate's middle to the middle of the barb's tip,
+        and the plate's arm that bends, from the wedge's edge to the flange's inside."""
+        L = self.plate_t / 2 + self.lip_t + self._c + self.barb_t / 2
+        return L, self.lip_edge + self._c - self.wedge_w()
+
+    def strain(self) -> float:
+        L, a = self.lever()
+        tf, tp = self.flange_t, self.plate_t
+        k = self.barb / (L * (L / (3 * tf ** 3) + a / tp ** 3))
+        return k / (2 * min(tf, tp) ** 2)
+
+    def section(self):
+        """The clip's section (see the class for its frame)."""
+        c, tp, tf = self._c, self.plate_t, self.flange_t
+        xf, xb = self.lip_edge + c, self.lip_edge - self.barb
+        xo, yc, ye = xf + tf, self.lip_t + c, self.depth()
+        right = [(xo, -tp), (xo, ye), (xf, ye), (xb, yc + self.barb_t), (xb, yc), (xf, yc), (xf, 0.0)]
+        w = self.wedge_w()
+        mid = [(w, 0.0), (0.0, w)] if w > 0 else [(0.0, 0.0)]
+        left = [(-x, y) for x, y in reversed(right)]
+        pts = [(0.0, -tp)] + right + mid + [(-x, y) for x, y in reversed(mid) if x > 0] + left
+        return polygon(pts)
+
+    def solid(self):
+        """The clip, its section extruded `length` up z (standing on its end, as it prints)."""
+        return linear_extrude(self.length)(self.section())
+
+    def interface(self, id: str = "seam-clip") -> dict:
+        L, a = self.lever()
+        return {"id": id, "type": "seam-clip", "lip_edge_mm": self.lip_edge, "lip_t_mm": self.lip_t,
+                "chamfer_mm": self.chamfer, "fit": self.fit, "barb_mm": self.barb, "barb_t_mm": self.barb_t,
+                "plate_t_mm": self.plate_t, "flange_t_mm": self.flange_t, "length_mm": self.length,
+                "width_mm": round(self.width(), 3), "depth_mm": round(self.depth(), 3),
+                "lever_mm": [round(L, 3), round(a, 3)], **flex.report(self, self.strain())}
+
+
+def seam_clip(**kw):
+    """SeamClip(**kw).solid(): the clip that locks two neighbours across their seam, its section
+    extruded `length` up z (see SeamClip).
+
+        clip = seam_clip(lip_edge=7, lip_t=2, chamfer=2.5, plate_t=1.2, barb=0.5, length=12)
+    """
+    return SeamClip(**kw).solid()

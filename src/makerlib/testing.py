@@ -39,11 +39,15 @@ def manifold(m):
 to_manifold = manifold
 
 
-def render(tmp_path, obj, name, fn=48):
-    """Render a solid2 object with OpenSCAD (tmp_path/name.scad -> .stl) and load it."""
+def render(tmp_path, obj, name, fn=48, allow_openscad_errors=False):
+    """Render a solid2 object with OpenSCAD (tmp_path/name.scad -> .stl) and load it. OpenSCAD's
+    "ERROR:" lines (an operand it left out: the mesh can be watertight and still wrong) fail it
+    with makerlib.recipe.OpenSCADError, unless allow_openscad_errors."""
+    from .recipe import check_openscad_output
     scad, stl = tmp_path / f"{name}.scad", tmp_path / f"{name}.stl"
     scad.write_text(f"$fn = {fn};\n" + obj.as_scad())
-    subprocess.run(["openscad", "-o", str(stl), str(scad)], check=True, capture_output=True)
+    r = subprocess.run(["openscad", "-o", str(stl), str(scad)], check=True, capture_output=True, text=True)
+    check_openscad_output(r.stderr, scad, stl, allow_openscad_errors)
     return mesh(stl)
 
 

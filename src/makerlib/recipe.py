@@ -26,8 +26,15 @@ Every recipe then gets:
 and writes <dir>/scad/<out>.scad, <dir>/stl/<out>.stl|.3mf and <dir>/stl/<out>.build.json
 (the layout of raspberry_pi_5). The build record holds: parameters (and which changed), the recipe's
 sha256, the params file, library version, fit profile, clearances and strain limits, declared
-interfaces, the flexing blocks' strains (`flex`: part, block, strain, limit, margin) and the
-rendered files' hashes/sizes.
+interfaces, the flexing blocks' strains (`flex`: part, parts, block, strain, limit, headroom; see
+Recipe._flex) and the rendered files' hashes/sizes.
+
+OpenSCAD carries on after some errors: "ERROR: The given mesh is not closed! Unable to convert to
+CGAL_Nef_Polyhedron" means it left an operand out (a cut that isn't made), and the part it writes
+can still be watertight, just wrong. So a build fails on any "ERROR:" line OpenSCAD prints: an
+OpenSCADError that lists the lines, and the file OpenSCAD wrote is removed.
+Recipe(..., allow_openscad_errors=True) or --allow-openscad-errors keeps the file instead, and
+lists the lines in its build record (outputs[].openscad_errors).
 Recipes are importable too: r.build(wall=2) returns {part: solid2 object} without touching the CLI,
 each part wrapped in let($fn = ...) with its own resolution (nothing global is set).
 """
@@ -81,15 +88,18 @@ def _sha256(path):
 class Recipe:
     def __init__(self, file: str, title: str, description: str = "", fn: int = 96,
                  version: str = "1.0.0", license: str | None = None, lineage: list | None = None,
-                 output: str | None = None, params_dir: str = "params"):
+                 output: str | None = None, params_dir: str = "params", allow_openscad_errors: bool = False):
         """output: how each part's files are named, from {base} (the variant: --out, or the params
         file's name with --all) and {part}. The default is {base} for a one-part recipe and
         {base}-{part} otherwise; "{part}" keeps plain part names (one variant only). The build
         record is always {base}.build.json. params_dir is the variant folder, relative to the
-        project (a project with two recipes gives each its own, e.g. "params/airpods")."""
+        project (a project with two recipes gives each its own, e.g. "params/airpods").
+        allow_openscad_errors: keep a part that OpenSCAD printed "ERROR:" lines for (they are
+        listed in the build record) instead of failing the build (see the module)."""
         if output is not None and "{part}" not in output and "{base}" not in output:
             raise ValueError("output must use {part} or {base}")
         self.output = output
+        self.allow_openscad_errors = allow_openscad_errors
         self._params_dir = params_dir
         self.file = pathlib.Path(file).resolve()
         self.title, self.description, self.version = title, description, version
@@ -217,25 +227,48 @@ class Recipe:
     def _flex(self, p, logs: dict) -> list[dict]:
         """The build record's flex section: one entry per flexing block, from the interfaces that
         report a strain and its limit (makerlib.flex.report), then any other block checked while
-        building each part (logs: {part: [flex.recording() entries]}). margin is the share of the
-        limit left: 1 - strain / limit (0.1: 10 % below the limit; below 0: over it)."""
+        building each part (logs: {part: [flex.recording() entries]}).
+
+        Each entry: part (the first part that uses the block), parts (every part that does: a
+        block in several parts, a tambour's film in both halves of a case or a snap peg in three
+        stacked parts, is listed once), block (its interface type), id (the interface's, or None),
+        what, strain and limit (fractions: 0.012 is 1.2 %), headroom, material, use and layers.
+        Blocks of one type with the same strain and limit count as the same block.
+
+        headroom is the share of the limit left unused: (limit - strain) / limit. 0.4 means the
+        strain is 40 % below its limit (it uses 60 % of it), 0 is at the limit, below 0 over it.
+        It is not limit / strain. "margin" is the same number under its old name: deprecated in
+        0.22 and to be removed in 0.23; read headroom."""
         out = []
 
         def add(part, block, id, what, strain, limit, material, use, layers):
-            out.append({"part": part, "block": block, "id": id, "what": what, "strain": strain,
-                        "limit": limit, "margin": round(1 - strain / limit, 3) if limit else None,
+            headroom = round(1 - strain / limit, 3) if limit else None
+            out.append({"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
+                        "what": what, "strain": strain, "limit": limit, "headroom": headroom, "margin": headroom,
                         "material": material, "use": use, "layers": layers})
+
+        def used_by(o, part):
+            if o["part"] is None:
+                o["part"] = part
+            if part is not None and part not in o["parts"]:
+                o["parts"].append(part)
         for part, rec in self._interface_records(p):
             if isinstance(rec, dict) and rec.get("strain_limit") is not None and isinstance(rec.get("strain"), (int, float)):
-                add(rec.get("part", part), rec.get("type"), rec.get("id"), None, rec["strain"], rec["strain_limit"],
+                part = rec.get("part", part)
+                key = (rec.get("id"), rec.get("type"), rec["strain"], rec["strain_limit"])
+                same = [o for o in out if o["id"] is not None and (o["id"], o["block"], o["strain"], o["limit"]) == key]
+                if same:                                   # one interface declared for several parts
+                    for o in same:
+                        used_by(o, part)
+                    continue
+                add(part, rec.get("type"), rec.get("id"), None, rec["strain"], rec["strain_limit"],
                     rec.get("material"), rec.get("use"), rec.get("layers"))
         for part, log in logs.items():
             for e in log:
-                same = [o for o in out if (o["block"], o["strain"], o["limit"]) == (e["block"], e["strain"], e["limit"])
-                        and o["part"] in (None, part)]
-                if same:
+                same = [o for o in out if (o["block"], o["strain"], o["limit"]) == (e["block"], e["strain"], e["limit"])]
+                if same:                                   # the same block, in this part or an earlier one
                     for o in same:
-                        o["part"] = o["part"] or part
+                        used_by(o, part)
                         o["what"] = o["what"] or e["what"]
                     continue
                 add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"])
@@ -300,6 +333,8 @@ class Recipe:
         o.add_argument("--stl", action="store_true", help="also render an STL with OpenSCAD")
         o.add_argument("--3mf", dest="tmf", action="store_true", help="also render a 3MF with OpenSCAD")
         o.add_argument("--check", action="store_true", help="validate the rendered mesh (implies --stl)")
+        o.add_argument("--allow-openscad-errors", action="store_true",
+                       help="keep a part OpenSCAD printed ERROR lines for (listed in the build record) instead of failing")
         o.add_argument("--schema", action="store_true", help="print the parameter schema as JSON and exit")
         return ap
 
@@ -380,18 +415,21 @@ class Recipe:
             out = {"part": n, "scad": str(scad.relative_to(outdir)), "fn": fn}
             print(scad)
             fmts = (["stl"] if a.stl or a.check else []) + (["3mf"] if a.tmf else [])
+            allow = self.allow_openscad_errors or getattr(a, "allow_openscad_errors", False)
             for ext in fmts:
                 f = stl_dir / f"{stem}.{ext}"
                 if ext == "stl" and f.exists():
                     # OpenSCAD writes the triangles in a different order on every run: keep the
                     # existing file when the shape is the same, so version control sees no change
                     new = f.with_name(f".{f.stem}.new.stl")
-                    render(scad, new)
+                    errors = _render(scad, new, allow)
                     same = stl_fingerprint(new) is not None and stl_fingerprint(new) == stl_fingerprint(f)
                     new.unlink() if same else new.replace(f)
                     out["stl_unchanged"] = same
                 else:
-                    render(scad, f)
+                    errors = _render(scad, f, allow)
+                if errors:
+                    out["openscad_errors"] = list(dict.fromkeys(out.get("openscad_errors", []) + errors))
                 out[ext] = str(f.relative_to(outdir))
                 out[f"{ext}_sha256"] = _sha256(f)
                 if ext == "stl":
@@ -434,17 +472,58 @@ def openscad_exe():
     return exe
 
 
-def render(scad, out):
-    """Render a .scad file to STL/3MF with OpenSCAD."""
+class OpenSCADError(RuntimeError):
+    """OpenSCAD printed "ERROR:" lines: it carried on, and what it wrote is likely wrong (an operand
+    left out: a cut that isn't made). .errors holds the lines."""
+    def __init__(self, message, errors=()):
+        super().__init__(message)
+        self.errors = list(errors)
+
+
+def openscad_errors(stderr: str) -> list[str]:
+    """The "ERROR:" lines in OpenSCAD's output, e.g. "ERROR: The given mesh is not closed! Unable
+    to convert to CGAL_Nef_Polyhedron.", after which OpenSCAD leaves that operand out."""
+    return [line.strip() for line in stderr.splitlines() if line.lstrip().startswith("ERROR:")]
+
+
+def check_openscad_output(stderr: str, what, out=None, allow_errors: bool = False) -> list[str]:
+    """Fail on OpenSCAD's "ERROR:" lines: an OpenSCADError that lists them, after removing `out`
+    (the file OpenSCAD wrote, so a wrong part isn't left looking like a good one); with
+    allow_errors they are printed instead. Returns the lines. render() and testing.render use it."""
+    errors = openscad_errors(stderr)
+    if errors and not allow_errors:
+        if out is not None:
+            pathlib.Path(out).unlink(missing_ok=True)
+        raise OpenSCADError(
+            f"openscad reported {len(errors)} error(s) on {what}. It carries on after these and leaves the "
+            "operand out, so the part would be wrong (it can still be watertight: a cut not made, a body "
+            "missing). Fix the geometry (a cutter or polyhedron that isn't closed, solids that only touch), or "
+            "pass allow_openscad_errors=True (--allow-openscad-errors) to keep the file:\n" + "\n".join(errors),
+            errors)
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
+    return errors
+
+
+def _render(scad, out, allow_errors: bool = False) -> list[str]:
+    """render(), returning OpenSCAD's ERROR lines (none unless allow_errors)."""
     cmd = [openscad_exe(), "-o", str(out), str(scad)]
     if str(out).endswith(".stl"):
         cmd[1:1] = ["--export-format", "binstl"]      # binary STL: about a third of the size of ASCII
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0 or not pathlib.Path(out).exists():
         raise RuntimeError(f"openscad failed on {scad}:\n{r.stderr[-2000:]}")
+    errors = check_openscad_output(r.stderr, scad, out, allow_errors)
     warnings = [line for line in r.stderr.splitlines() if line.startswith("WARNING")]
     if warnings:
         print("\n".join(warnings), file=sys.stderr)
+    return errors
+
+
+def render(scad, out, allow_errors: bool = False):
+    """Render a .scad file to STL/3MF with OpenSCAD. Raises OpenSCADError (and removes the output)
+    when OpenSCAD prints "ERROR:" lines, unless allow_errors (they are printed instead)."""
+    _render(scad, out, allow_errors)
     return out
 
 
