@@ -76,13 +76,17 @@ def test_fixed_beam():
 
 
 def test_c_ring():
-    assert flex.c_ring(1, 1, 5) == pytest.approx(1 / (3 * math.pi * 25))           # a ring cut at one point
-    # against Castigliano done numerically, a 40 degree mouth held at 150 degrees
-    t, gap, r, a0, a1 = 1.2, 0.8, 6.0, math.radians(40), math.radians(150)
+    # 0.22.1: c_ring is a thick curved bar (with the hoop force and shear); thin, it is the thin-ring
+    # formula it replaced (tests/test_0221_s_cring.py checks it thick, against a finite-element model)
+    t = 0.01
+    assert flex.c_ring(t, 1, 5) == pytest.approx(t / (3 * math.pi * 25), rel=1e-3)   # a ring cut at one point
+    # against Castigliano done numerically, a 40 degree mouth held at 150 degrees, a thin ring
+    t, gap, r, a0, a1 = 0.012, 0.8, 6.0, math.radians(40), math.radians(150)
     c0 = math.cos(a0)
     q = integrate(lambda a: (c0 - math.cos(a)) ** 2, a0, a1)
     f_over_ei = gap / 2 / (r ** 3 * q)                  # each tip moves half the opening
-    assert flex.c_ring(t, gap, r, 40, 150) == pytest.approx(f_over_ei * r * (c0 - math.cos(a1)) * t / 2, rel=1e-6)
+    assert flex.c_ring(t, gap, r, 40, 150) == pytest.approx(f_over_ei * r * (c0 - math.cos(a1)) * t / 2, rel=2e-3)
+    t = 1.2
     assert flex.c_ring(t, gap, r, 40, 120) > flex.c_ring(t, gap, r, 40, 180)         # held closer: stiffer, more strain
     with pytest.raises(ValueError, match="mouth"):
         flex.c_ring(1, 1, 5, 90, 60)
@@ -199,8 +203,8 @@ def test_geometry_is_unchanged_from_v0200(tmp_path_factory):
 
 def test_default_strains_are_unchanged_from_v0200(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.20.0")
-    for name, kw in [("FlexTab", {}), ("SpringClip", {}), ("ClipLatch", {}), ("SnapPeg", {}), ("SnapHook", {}),
-                     ("ClipLatch", dict(ring_fit=0.3, clip_fit=0.3, mouth=2.6, max_strain=0.04))]:
+    # ClipLatch (flex.c_ring) and SnapPeg (its travel and section) changed in 0.22.1: test_0221_s_strain.py
+    for name, kw in [("FlexTab", {}), ("SpringClip", {}), ("SnapHook", {})]:
         assert getattr(ml, name)(**kw).strain() == pytest.approx(getattr(old, name)(**kw).strain(), rel=1e-12)
     assert Tambour(20).min_radius() == pytest.approx(old.Tambour(20).min_radius(), rel=1e-12)
 
@@ -245,8 +249,8 @@ def test_build_record_has_a_flex_section(tmp_path):
     written = json.loads((tmp_path / "out" / "stl" / "hooky.build.json").read_text())
     assert written["flex"] == rec["flex"]
     assert r.flex_report() == rec["flex"]
-    lid_only = r.flex_report(parts="lid")                 # the declared interface, with no build to say "what"
-    assert [(e["id"], e["part"], e["what"]) for e in lid_only] == [("catch", "body", None)]
+    lid_only = r.flex_report(parts="lid")                 # the declared interface: its record says "what" (0.22.1)
+    assert [(e["id"], e["part"], e["what"]) for e in lid_only] == [("catch", "body", "the tab")]
     assert "materials" in r.schema()
 
 

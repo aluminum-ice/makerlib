@@ -31,14 +31,15 @@ def test_flipper_latch_numbers():
     la = ClipLatch()
     assert la.ring_hole == pytest.approx(3.5) and la.clip_hole == pytest.approx(3.25) and la.mouth == pytest.approx(2.85)
     t, rm = (8 - 3.25) / 2, (8 + 3.25) / 4
-    assert la.strain() == pytest.approx(1.5 * t * 0.075 / (math.pi * rm / 2) ** 2)
+    assert la._strain_0220() == pytest.approx(1.5 * t * 0.075 / (math.pi * rm / 2) ** 2)   # 0.22.0's model
+    assert la.strain() == pytest.approx(0.0167, abs=1e-4)                                # 0.22.1: c_ring
     assert la.interface()["pitch_mm"] == 20
 
 
 def test_rugged_latch_is_a_stiff_click():
-    with pytest.raises(ValueError, match=r"4\.7 %"):
+    with pytest.raises(ValueError, match=r"4\.1 %"):                  # 0.22.1's c_ring (0.22.0: 4.7 %)
         ClipLatch(**RUGGED)
-    assert ClipLatch(**RUGGED, max_strain=0.05).strain() == pytest.approx(0.0466, abs=1e-4)
+    assert ClipLatch(**RUGGED, max_strain=0.05).strain() == pytest.approx(0.0412, abs=1e-4)
 
 
 @pytest.mark.parametrize("kw, msg", [

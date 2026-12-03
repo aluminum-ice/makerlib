@@ -181,4 +181,5 @@ def test_touched_modules_unchanged_from_v0210(tmp_path_factory):
     f = DrawerFit(sq, 80, 1.0, lead_in=1, stop=(5, 2.5), recess=1, stop_chamfer=0.4)
     assert f.interface() == old.DrawerFit(osq, 80, 1.0, lead_in=1, stop=(5, 2.5), recess=1, stop_chamfer=0.4).interface()
     lj, olj = LipJoint(outline, ring_t=1.2, bead=0.5, bead_flat=1, flex=20), old.LipJoint(oout, ring_t=1.2, bead=0.5, bead_flat=1, flex=20)
-    assert lj.interface() == olj.interface() and lj.strain() == olj.strain()
+    geo = {k: v for k, v in lj.interface().items() if k not in ("what", "warning")}     # 0.22.1 adds what bends
+    assert geo == olj.interface() and lj.strain() == olj.strain()

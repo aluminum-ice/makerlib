@@ -26,8 +26,10 @@ Every recipe then gets:
 and writes <dir>/scad/<out>.scad, <dir>/stl/<out>.stl|.3mf and <dir>/stl/<out>.build.json
 (the layout of raspberry_pi_5). The build record holds: parameters (and which changed), the recipe's
 sha256, the params file, library version, fit profile, clearances and strain limits, declared
-interfaces, the flexing blocks' strains (`flex`: part, parts, block, strain, limit, headroom; see
-Recipe._flex) and the rendered files' hashes/sizes.
+interfaces, the flexing blocks' strains (`flex`: part, parts, block, what, strain, limit, headroom,
+and a warning for a strain over its limit that is only reported; see Recipe._flex) and the rendered
+files' hashes/sizes. A parameter can't be named like a built-in option (part, out, check, ...:
+Recipe.param refuses it).
 
 OpenSCAD carries on after some errors: "ERROR: The given mesh is not closed! Unable to convert to
 CGAL_Nef_Polyhedron" means it left an operand out (a cut that isn't made), and the part it writes
@@ -62,6 +64,15 @@ def with_fn(obj, fn):
     living in solid2's global header, where it leaked into every later as_scad() in the process and
     gave every part of a build the last part's $fn."""
     return OpenSCADObject("let", {"_fn": fn})(obj)
+
+
+# the built-in command-line options' names and dests: a parameter can't take them (its flag or its
+# dest would clash with the option's, which argparse only finds when the command line is parsed)
+RESERVED = frozenset({"params", "all", "all_variants", "fit_profile", "part", "out", "outdir", "stl", "tmf",
+                      "check", "allow_openscad_errors", "schema", "help"})
+
+
+_ADOPT = object()           # Recipe._flex: an interface's entry, not yet matched to a block built
 
 
 class Params(dict):
@@ -137,6 +148,9 @@ class Recipe:
     def param(self, name, default, unit="mm", group="main", help="", min=None, max=None, choices=None):
         if name in self.spec and name != "fn":
             raise ValueError(f"parameter {name!r} declared twice")
+        if name in RESERVED:
+            raise ValueError(f"parameter {name!r} clashes with the built-in --{name.replace('_', '-')} option "
+                             f"(reserved: {', '.join(sorted(RESERVED))}): give it another name")
         if choices is not None and default not in choices:
             raise ValueError(f"{name}: default {default!r} not in choices")
         self.spec[name] = dict(default=default, unit=unit, group=group, help=help, min=min, max=max,
@@ -232,20 +246,28 @@ class Recipe:
         Each entry: part (the first part that uses the block), parts (every part that does: a
         block in several parts, a tambour's film in both halves of a case or a snap peg in three
         stacked parts, is listed once), block (its interface type), id (the interface's, or None),
-        what, strain and limit (fractions: 0.012 is 1.2 %), headroom, material, use and layers.
-        Blocks of one type with the same strain and limit count as the same block.
+        what (what bends), strain and limit (fractions: 0.012 is 1.2 %), headroom, material, use
+        and layers; and warning, for a strain over its limit that is reported, not refused
+        (flex.StrainWarning). A block checked while building is the same block as another when
+        its type and numbers are (the recording's key: the same block made in several parts, or
+        twice in one); one declared as an interface takes the first block built with its type,
+        strain and limit. Two different blocks with the same strain stay two entries.
 
         headroom is the share of the limit left unused: (limit - strain) / limit. 0.4 means the
         strain is 40 % below its limit (it uses 60 % of it), 0 is at the limit, below 0 over it.
         It is not limit / strain. "margin" is the same number under its old name: deprecated in
         0.22 and to be removed in 0.23; read headroom."""
-        out = []
+        out, keys = [], []
 
-        def add(part, block, id, what, strain, limit, material, use, layers):
+        def add(part, block, id, what, strain, limit, material, use, layers, warning, key):
             headroom = round(1 - strain / limit, 3) if limit else None
-            out.append({"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
-                        "what": what, "strain": strain, "limit": limit, "headroom": headroom, "margin": headroom,
-                        "material": material, "use": use, "layers": layers})
+            o = {"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
+                 "what": what, "strain": strain, "limit": limit, "headroom": headroom, "margin": headroom,
+                 "material": material, "use": use, "layers": layers}
+            if warning:
+                o["warning"] = warning
+            out.append(o)
+            keys.append(key)
 
         def used_by(o, part):
             if o["part"] is None:
@@ -261,17 +283,24 @@ class Recipe:
                     for o in same:
                         used_by(o, part)
                     continue
-                add(part, rec.get("type"), rec.get("id"), None, rec["strain"], rec["strain_limit"],
-                    rec.get("material"), rec.get("use"), rec.get("layers"))
+                add(part, rec.get("type"), rec.get("id"), rec.get("what"), rec["strain"], rec["strain_limit"],
+                    rec.get("material"), rec.get("use"), rec.get("layers"), rec.get("warning"), _ADOPT)
         for part, log in logs.items():
             for e in log:
-                same = [o for o in out if (o["block"], o["strain"], o["limit"]) == (e["block"], e["strain"], e["limit"])]
+                k = e.get("key")
+                num = (e["block"], e["strain"], e["limit"])
+                same = [i for i, o in enumerate(out) if (o["block"], o["strain"], o["limit"]) == num
+                        and (keys[i] is _ADOPT or keys[i] == k)]
                 if same:                                   # the same block, in this part or an earlier one
-                    for o in same:
+                    for i in same:
+                        o = out[i]
+                        if keys[i] is _ADOPT:
+                            keys[i] = k                    # an interface's block: this one, from now on
                         used_by(o, part)
                         o["what"] = o["what"] or e["what"]
                     continue
-                add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"])
+                add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"],
+                    e.get("warning"), k)
         return out
 
     def flex_report(self, parts=None, **overrides) -> list[dict]:

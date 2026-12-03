@@ -139,7 +139,7 @@ def test_flex_tab_nub_volume(render):
     m = render(FlexTab(nub=(2.5, 0.4, 1.5)).nub_solid(), "nub", fn=96)
     r0, r1 = 1.25, 0.2
     assert m.volume == pytest.approx(math.pi * 1.5 / 3 * (r0 ** 2 + r0 * r1 + r1 ** 2), rel=0.01)
-    assert FlexTab(nub=None).nub_solid() is None
+    assert FlexTab(nub=None).nub_solid().as_scad().strip() == "union();"     # 0.22.1: empty, not None
 
 
 def test_inset_slot_area(render):

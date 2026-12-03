@@ -32,10 +32,6 @@ from .screws import shank_d
 from .shapes import arc_points, prism, round_corners
 
 
-def _bend_strain(t: float, deflection: float, length: float) -> float:
-    return flex.cantilever(t, deflection, length)
-
-
 # ---------------------------------------------------------------- clip latch
 @dataclass
 class ClipLatch:
@@ -53,11 +49,12 @@ class ClipLatch:
     hook="open" leaves out the clip's upper jaw (the one toward the ring): an open hook whose lower
     jaw, mouth / 2 below the pin's centre, snaps over the pin, the channel running up to the arm.
 
-    The clip's jaws spread by (pin_d - mouth) / 2 each as it goes over the pin: that bending
-    strain, worked out as a straight cantilever a quarter of the clip's ring long (1.5 * t * spread
-    / (pi * r_mean / 2)^2), is checked against the limit for `material`, `use` and `layers`
-    (default PLA, "repeated": 2 %; max_strain sets it outright). With hook="open" there is one
-    jaw and it takes all of the hook's opening: see strain().
+    The clip's jaws spread by (pin_d - mouth) / 2 each as it goes over the pin. The clip is a
+    thick split ring whose jaws are stiffened by the arm and the tail they join, so it opens by
+    bending its back between them: that strain (flex.c_ring on the arcs that bend, see strain())
+    is checked against the limit for `material`, `use` and `layers` (default PLA, "repeated": 2 %;
+    max_strain sets it outright). With hook="open" there is one jaw, which opens the ring half as
+    far.
 
     On the box, each pin goes through a pair of lugs either side of the latch (gap each side):
     lugs(u, v) and pin_holes(u, v) in a half's station frame (see the module), the pin at u out
@@ -74,7 +71,7 @@ class ClipLatch:
     rugged_box's, on printed 3.85 pins:
 
         ClipLatch(pitch=15, pin_d=3.85, ring_fit=0.65, clip_fit=0.35, mouth=3.1, arm_t=2.4, arm_at=2.8,
-                  bow=0, tail=(11.6, 19), tail_d=2.4, width=15.6, max_strain=0.05)   # 4.7 %: a stiff click
+                  bow=0, tail=(11.6, 19), tail_d=2.4, width=15.6, max_strain=0.05)   # 4.1 %: a stiff click
     """
     pitch: float = 20.0
     pin_d: float = 3.0
@@ -112,7 +109,7 @@ class ClipLatch:
         if self.tail[0] <= 0:
             raise ValueError("the tail needs a length")
         flex.check_block(self, "clip-latch", "the clip's jaws going over the pin", self.strain(),
-                         "a wider mouth (closer to the pin), a bigger ring")
+                         "a wider mouth (closer to the pin), a bigger ring", was=self._strain_0220())
 
     @property
     def ring_hole(self) -> float:
@@ -127,25 +124,112 @@ class ClipLatch:
 
         hook="closed": the pin, pin_d across, opens the mouth (mouth wide) by pin_d - mouth; the
         C centres itself on the pin, so its two jaws share that, (pin_d - mouth) / 2 each.
-        hook="open": the one jaw takes the hook's whole opening. The ring on the other pin holds
-        the pin's centre on the pitch line (the latch swings round that pin, and the clip's pin
-        arrives along the line through the hole's centre), and the jaw's face is mouth / 2 from
-        it, so the jaw is pushed out pin_d / 2 - mouth / 2: the same (pin_d - mouth) / 2 as
-        each jaw of a closed clip with that mouth. (mouth means the jaw's distance either side
+        hook="open": the one jaw is pushed out as far. The ring on the other pin holds the pin's
+        centre on the pitch line (the latch swings round that pin, and the clip's pin arrives
+        along the line through the hole's centre), and the jaw's face is mouth / 2 from it, so
+        the jaw is pushed out pin_d / 2 - mouth / 2. (mouth means the jaw's distance either side
         of the pin's centre in both: an open hook's opening to the pin's centre is mouth / 2.)
-        So one jaw doing all the work doesn't double the strain; it is the open hook with the
-        mouth of the closed clip, a jaw mouth / 2 below the pin's centre."""
+        The ring opens by both jaws' spread when closed, by the one jaw's when open (strain())."""
         return (self.pin_d - self.mouth) / 2
 
+    def _solid_at(self, x: float, y: float) -> bool:
+        """Whether (x, y), in the profile's frame, is in the arm or the tail."""
+        p, t, a, b = self.pitch, self.arm_t, self.arm_at, self.bow
+        if b == 0:
+            arm = abs(x - a) <= t / 2 and 0 <= y <= p
+        else:
+            R = (b * b + p * p / 4) / (2 * b)
+            cx = a + b - R
+            half = math.asin(min(1.0, p / 2 / R))
+            arm = abs(math.hypot(x - cx, y - p / 2) - R) <= t / 2 and abs(math.atan2(y - p / 2, x - cx)) <= half
+        if arm:
+            return True
+        tl, ta = self.tail[0], math.radians(self.tail[1])
+        ex, ey = tl * math.sin(ta), -tl * math.cos(ta)
+        s = max(0.0, min(1.0, (x * ex + y * ey) / (ex * ex + ey * ey)))
+        return math.hypot(x - s * ex, y - s * ey) <= self.tail_d / 2
+
+    def _stiff(self, a: float, side: int) -> bool:
+        """Whether the clip's ring is stiffened at `a` degrees round from the middle of the mouth
+        (side +1: toward the arm, -1: toward the tail): the arm or the tail runs on outward from
+        the ring's outside, along its radius, at least as far as the ring's wall is thick (the
+        section at least twice as deep)."""
+        ro = self.ring_d / 2
+        t = ro - self.clip_hole / 2
+        phi = math.radians(180 - a) * side
+        c, s = math.cos(phi), math.sin(phi)
+        return all(self._solid_at((ro + k * t / 8) * c, (ro + k * t / 8) * s) for k in range(9))
+
+    def mouth_deg(self) -> float:
+        """Where the jaws' inner corners are (the pin touches them), degrees round from the middle
+        of the mouth: asin(mouth / clip_hole)."""
+        return math.degrees(math.asin(self.mouth / self.clip_hole))
+
+    def bend_arcs(self) -> list:
+        """The arcs of the clip's ring that bend as it opens, [(a0, a1), ...] in degrees round
+        from the middle of the mouth, the arm's side and then the tail's (flex.c_ring's arcs): from
+        the jaw's corner (mouth_deg) to 180 on each side, less where the arm or the tail stiffens
+        it (_stiff). With hook="open" the arm's side has no jaw: only its arcs past the arm bend."""
+        m = self.mouth_deg()
+        out = []
+        for side in (1, -1):
+            n = max(2, math.ceil((180 - m) / 0.5))
+            at = [m + (180 - m) * i / n for i in range(n + 1)]
+            stiff = [self._stiff(a, side) for a in at]
+            arcs, start = [], None
+            for i, (a, st) in enumerate(zip(at, stiff)):
+                if not st and start is None:
+                    start = a if i == 0 else self._edge(at[i - 1], a, side)
+                if st and start is not None:
+                    arcs.append((start, self._edge(at[i - 1], a, side)))
+                    start = None
+            if start is not None:
+                arcs.append((start, 180.0))
+            if side == 1 and self.hook == "open":
+                arcs = [(a0, a1) for a0, a1 in arcs if a0 > m]          # no upper jaw: only past the arm
+            out += [(a0, a1) for a0, a1 in arcs if a1 > a0]
+        return out
+
+    def _edge(self, a0: float, a1: float, side: int) -> float:
+        """Where between a0 and a1 the ring goes from stiffened to bending or back (bisection)."""
+        s0 = self._stiff(a0, side)
+        for _ in range(14):
+            mid = (a0 + a1) / 2
+            if self._stiff(mid, side) == s0:
+                a0 = mid
+            else:
+                a1 = mid
+        return (a0 + a1) / 2
+
     def strain(self) -> float:
-        """The jaw's peak strain going over the pin: a straight cantilever a quarter of the
-        clip's ring long (pi r_mean / 2, its root where the ring meets the arm or the tail),
-        t = (ring_d - clip_hole) / 2 thick, pushed jaw_spread() at its tip: 1.5 t spread /
-        (pi r_mean / 2)^2. The same for one jaw (hook="open") as for each of two (see
-        jaw_spread)."""
+        """The clip's peak strain going over the pin: flex.c_ring for the clip's ring, t =
+        (ring_d - clip_hole) / 2 thick on its mean radius, bending only on bend_arcs() (the arm
+        and the tail stiffen the rest), touched at the jaws' inner corners (load_r = clip_hole /
+        2, mouth_deg()) and opened by 2 x jaw_spread() (hook="closed") or jaw_spread() (one jaw,
+        hook="open"). The peak is on the inside of the ring's back, between the arm and the tail.
+        Checked against a plane-stress finite-element model of the whole latch profile (arm,
+        tail and ring elastic; the open hook held by its ring): the closed default reads 1.5 %
+        there (1.67 % here) and rugged_box's 4.1 % (4.12 %). The open hook's arm is taken as
+        rigid here; its own give takes about half the opening in that model, so the strain errs
+        high for it (the Flipper Zero case's: 2.1 % here, 1.0 % there).
+
+        makerlib 0.22.0 took the jaw as a straight cantilever a quarter of the ring long (1.37 %,
+        3.58 % and 4.66 % for those three): _strain_0220(), kept so that a latch it passed and this
+        puts over its limit is reported, not refused (flex.check_block's `was`)."""
+        t = (self.ring_d - self.clip_hole) / 2
+        r = (self.ring_d + self.clip_hole) / 4
+        arcs = self.bend_arcs()
+        if not arcs:
+            return math.inf
+        opening = self.jaw_spread() * (2 if self.hook == "closed" else 1)
+        return flex.c_ring(t, opening, r, self.mouth_deg(), arcs=arcs, load_r=self.clip_hole / 2)
+
+    def _strain_0220(self) -> float:
+        """makerlib 0.22.0's strain: a straight cantilever a quarter of the ring long, pushed
+        jaw_spread(): 1.5 t spread / (pi r_mean / 2)^2."""
         t = (self.ring_d - self.clip_hole) / 2
         r_mean = (self.ring_d + self.clip_hole) / 4
-        return _bend_strain(t, self.jaw_spread(), math.pi * r_mean / 2)
+        return flex.cantilever(t, self.jaw_spread(), math.pi * r_mean / 2)
 
     def _arm(self):
         t, p, a, b = self.arm_t, self.pitch, self.arm_at, self.bow
@@ -345,6 +429,10 @@ class KnuckleHinge:
         return self._rod(self.free_d, -L, L)
 
     def interface(self, id: str = "knuckle-hinge") -> dict:
+        """The hinge's record: the pin, the stack, the holes, each knuckle's span and the knuckles'
+        profile (r round the axis; tangent, or the outer face drop_mm below the axis)."""
         return {"id": id, "type": "knuckle-hinge", "pin": self.pin, "length_mm": self.length,
                 "axis_mm": list(self.axis), "grip_d_mm": self.grip_d, "free_d_mm": self.free_d,
-                "knuckles": [[a, b, h] for a, b, h in self.spans()], "gap_mm": self.gap}
+                "knuckles": [[a, b, h] for a, b, h in self.spans()], "gap_mm": self.gap, "grip": self.grip,
+                "r_mm": self.r, "tangent": self.tangent,
+                "drop_mm": None if self.tangent else (self.r if self.drop is None else self.drop)}

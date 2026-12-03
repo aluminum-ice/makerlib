@@ -44,6 +44,15 @@ def same(a, b):
     assert a.as_scad() == b.as_scad()
 
 
+# 0.22.1 adds what bends ("what") and a "warning" (a strain over its limit, only reported) to the
+# flexing blocks' interfaces: compare the rest
+NEW_KEYS = {"what", "warning"}
+
+
+def geometry_keys(record, *also):
+    return {k: v for k, v in record.items() if k not in NEW_KEYS | set(also)}
+
+
 ROUND = [
     dict(d=10),
     dict(d=8, opening=6, plate=dict(w=20, t=2, length=4)),
@@ -74,7 +83,7 @@ def test_flex_strip(old, kw):
     same(new.slot_2d(), was.slot_2d())
     if kw.get("nub", 1) is not None:
         same(new.nub_solid(), was.nub_solid())
-    assert new.interface() == was.interface() and new.strain() == was.strain()
+    assert geometry_keys(new.interface()) == geometry_keys(was.interface()) and new.strain() == was.strain()
 
 
 @pytest.mark.parametrize("kw", [{}, dict(length=22, t=1.2, height=1.5, gap=0.8, top_gap=0.5, bump=0.4, bump_l=4,
@@ -83,7 +92,7 @@ def test_detent_beam(old, kw):
     new, was = ml.DetentBeam(**kw), old.DetentBeam(**kw)
     same(new.cutter(), was.cutter())
     same(new.wall_bump(), was.wall_bump())
-    assert new.interface() == was.interface()
+    assert geometry_keys(new.interface()) == geometry_keys(was.interface())
     same(ml.DetentBeam(**kw, flexes=False).wall_bump(), was.wall_bump())
 
 
@@ -97,7 +106,7 @@ def test_spring_clip(old, kw):
     new, was = ml.SpringClip(**kw), old.SpringClip(**kw)
     same(new.solid(), was.solid())
     if kw.get("floor_t") is None:
-        assert new.strain() == was.strain() and new.interface() == was.interface()
+        assert new.strain() == was.strain() and geometry_keys(new.interface()) == geometry_keys(was.interface())
     else:                                     # the changed number: 0.87 % -> 0.96 % (MOLLE)
         assert (round(was.strain(), 4), round(new.strain(), 4)) == (0.0087, 0.0096)
 
@@ -107,9 +116,9 @@ def test_spring_clip(old, kw):
                                      arm_at=2.8, bow=0, tail=(11.6, 19), tail_d=2.4, width=15.6, max_strain=0.05)])
 def test_clip_latch(old, kw):
     new, was = ml.ClipLatch(**kw), old.ClipLatch(**kw)
-    same(new.latch(), was.latch())
-    assert new.strain() == was.strain()
-    assert new.interface() == was.interface()
+    same(new.latch(), was.latch())                  # 0.22.1: its strain is flex.c_ring's (test_0221_s_strain.py)
+    flex_keys = ("strain", "strain_limit", "material", "use", "layers")
+    assert geometry_keys(new.interface(), *flex_keys) == geometry_keys(was.interface(), *flex_keys)
 
 
 def test_knuckle_hinge(old):
@@ -120,7 +129,8 @@ def test_knuckle_hinge(old):
 
 def test_flex_formulas(old):
     assert flex.cantilever(1.5, 1.45, 13.15) == old.flex.cantilever(1.5, 1.45, 13.15)
-    assert flex.c_ring(1, 1, 5, 20, 160) == old.flex.c_ring(1, 1, 5, 20, 160)
+    # c_ring is a thick curved bar since 0.22.1: the old thin-ring number for a thin ring
+    assert flex.c_ring(0.01, 1, 5, 20, 160) == pytest.approx(old.flex.c_ring(0.01, 1, 5, 20, 160), rel=2e-3)
     assert flex.fixed_beam(1.2, 0.4, 22) == old.flex.fixed_beam(1.2, 0.4, 22)
     assert flex.cantilever_sections([(0, 2), (5, 1.5)], 1, 13) == old.flex.cantilever_sections([(0, 2), (5, 1.5)], 1, 13)
 
@@ -139,7 +149,8 @@ def test_recipe_build_and_flex_keys(old, tmp_path):
     new, was = make(ml), make(old)
     for k, v in new.build().items():
         same(v, was.build()[k])
-    added = {"parts", "headroom"}
+    added = {"parts", "headroom", "what"}            # 0.22.1: an interface's entry says what bends
     for n, o in zip(new.flex_report(), was.flex_report()):
-        assert {k: v for k, v in n.items() if k not in added} == o
+        assert {k: v for k, v in n.items() if k not in added} == {k: v for k, v in o.items() if k != "what"}
+        assert n["what"]
         assert n["headroom"] == n["margin"] and n["parts"] == [n["part"]]

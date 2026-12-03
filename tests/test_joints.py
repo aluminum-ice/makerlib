@@ -137,7 +137,8 @@ def test_snap_peg(render):
     import makerlib as ml
     from makerlib.testing import manifold
     sp = ml.SnapPeg(d=5, h=9)
-    assert sp.strain() == pytest.approx(1.5 * (2.5 - 0.6) * 0.3 / 6.75 ** 2) and sp.strain() < 0.02
+    assert sp._strain_0220() == pytest.approx(1.5 * (2.5 - 0.6) * 0.3 / 6.75 ** 2)     # 0.22.0's model
+    assert sp.strain() == pytest.approx(3 * 1.1081 * 0.2 / 6.75 ** 2, rel=1e-4) and sp.strain() < 0.02
     peg = render(sp.peg(), "peg", fn=96)
     block = render(cube([12, 12, 12], center=True).translate([0, 0, 6]) - sp.socket(), "block", fn=96)
     assert peg.is_watertight and block.is_watertight

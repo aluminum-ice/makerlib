@@ -15,10 +15,13 @@ import makerlib as ml
 # 0.21's strain capability adds where each flexing block's limit comes from to its interface; the
 # rest of the record must stay as it was.
 FLEX_KEYS = {"material", "strain_limit", "use", "layers"}
+# 0.22.1 adds what bends ("what") and, over a limit only reported, a "warning"; ClipLatch's strain
+# is flex.c_ring's (tests/test_0221_s_strain.py)
+FLEX_KEYS |= {"what", "warning"}
 
 
-def _geometry_keys(record):
-    return {k: v for k, v in record.items() if k not in FLEX_KEYS}
+def _geometry_keys(record, *also):
+    return {k: v for k, v in record.items() if k not in FLEX_KEYS | set(also)}
 
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -117,7 +120,7 @@ def test_clip_latch(old, kw):
     a, b = ml.ClipLatch(**kw), old.ClipLatch(**kw)
     same(a.latch(), b.latch())
     same(a.lugs(4.76), b.lugs(4.76))
-    assert _geometry_keys(a.interface()) == _geometry_keys(b.interface())
+    assert _geometry_keys(a.interface(), "strain") == _geometry_keys(b.interface(), "strain")
 
 
 @pytest.mark.parametrize("kw", [{}, dict(length=30, pin="M3", a_w=6.2, gap=0.1, axis=(5.86, 0.0), r=3.4,

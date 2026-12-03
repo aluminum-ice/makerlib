@@ -348,7 +348,11 @@ class PipJoint:
     cone_gap   the gap square to its sloped faces, mm (0.3): the cones that hold it up and down
     relief     a 45 degree bed relief, mm: if the shaft starts on the bed (z = 0), its bottom edge
                and the bore's are chamfered apart this much each, so first-layer squish can't
-               bridge the gap (the keeper fuses there: 0.25 radial, square edges). 0: none
+               bridge the gap (the keeper fuses there: 0.25 radial, square edges). 0: none. A
+               first segment that is itself a 45 degree cone already slopes away on one side (a
+               shaft widening upward can't be chamfered further in without an overhang, a bore
+               narrowing upward can't be chamfered out): the other side's chamfer is 2 x relief,
+               so the gap on the bed still opens by 2 x relief
     min_gap    the smallest radial gap on upright faces allowed (0.3), refused below
 
     Frame: the shaft round the z axis as given, the bed on z = 0. shaft() is the shaft; bore() the
@@ -383,11 +387,9 @@ class PipJoint:
                              f"({self.min_gap:g}): fit 'pip' (0.4 radial), or lower min_gap after a coupon")
         if self.cone_gap < 0.2 or self.relief < 0:
             raise ValueError("cone_gap must be at least 0.2 and relief >= 0")
-        if self.relief:
-            (r0, z0), (r1, z1) = pts[0], pts[1]
-            if z0 == 0 and (abs(r1 - r0) > 1e-9 or z1 - z0 <= self.relief or r0 - self.relief <= 0):
-                raise ValueError("a bed relief needs the shaft's first segment upright and longer than the relief")
         self._pts = pts
+        if self._bed():
+            self._relief_pts()                               # refuses a relief the first segment can't take
 
     @classmethod
     def pin(cls, d: float, length: float, **kw) -> "PipJoint":
@@ -454,13 +456,46 @@ class PipJoint:
                 raise ValueError("the gaps overlap where the profile turns: longer segments or smaller gaps")
         return out
 
+    def _bed_gap(self) -> float:
+        """The radial gap on the bed (z = 0) before any relief: the bore's first line there, less
+        the shaft's foot (the upright gap, or a cone's gap over the cosine of its slope)."""
+        (r0, z0), (r1, z1) = self._pts[0], self._pts[1]
+        g = self._segments()[0][2]
+        L = math.hypot(r1 - r0, z1 - z0)
+        nr, nz = (z1 - z0) / L, -(r1 - r0) / L
+        k = (r1 - r0) / (z1 - z0)
+        return g * nr + (z0 - (z0 + g * nz)) * k
+
+    def _relief_pts(self):
+        """The bed relief's chamfers: (shaft's, bore's) first points, replacing the profile's
+        first point (shaft) and the bore outline's first point (overshooting below the bed). Each
+        side's chamfer is a 45 degree line from `e` past its foot on the bed (in for the shaft, out
+        for the bore) to the first segment; e is the relief, or 2 x relief on the side that can
+        take it where the other can't (a 45 degree first cone). Refuses a relief that doesn't
+        fit on the first segment."""
+        (r0, z0), (r1, z1) = self._pts[0], self._pts[1]
+        k = (r1 - r0) / (z1 - z0)                            # the first segment's dr/dz, -1 to 1
+        e = self.relief
+        shaft_ok, bore_ok = k < 1 - 1e-9, k > -1 + 1e-9
+        es, eb = (e if bore_ok else 2 * e) if shaft_ok else 0.0, (e if shaft_ok else 2 * e) if bore_ok else 0.0
+        top = z1 - z0
+        rb = r0 + self._bed_gap()                            # the bore's first line on the bed
+        o = OVERSHOOT
+        zs = es / (1 - k) if es else 0.0                     # the shaft's chamfer, r = r0 - es + z, meets r0 + k z
+        zb = eb / (1 + k) if eb else 0.0                     # the bore's, r = rb + eb - z, meets rb + k z
+        if max(zs, zb) >= top or r0 - es <= 0 or (k and zb >= self._offset_pts()[1][1]):
+            raise ValueError("a bed relief needs the shaft's first segment longer than the relief's chamfers "
+                             f"({max(zs, zb):.2f} up) and the shaft wider than it: a smaller relief, or 0")
+        shaft = [(r0 - es, 0.0), (r0 + k * zs, zs)] if es else [(r0, 0.0)]
+        bore = [(rb + eb + o, -o), (rb + k * zb, zb)] if eb else [self._offset_pts()[0]]
+        return shaft, bore
+
     def shaft(self):
         """The shaft, round the z axis, with its bed relief."""
         from .shapes import lathe
         pts = list(self._pts)
         if self._bed():
-            r0 = pts[0][0]
-            pts = [(r0 - self.relief, 0.0), (r0, self.relief)] + pts[1:]
+            pts = self._relief_pts()[0] + pts[1:]
         return lathe([(0, pts[0][1]), *pts, (0, pts[-1][1])])
 
     def bore(self):
@@ -469,9 +504,15 @@ class PipJoint:
         from .shapes import lathe
         pts = self._offset_pts()
         if self._bed():
-            R, o, e = self._pts[0][0] + self.gap, OVERSHOOT, self.relief
-            pts = [(R + e + o, -o), (R, e)] + pts[1:]        # the bore's bottom edge chamfered out
+            pts = self._relief_pts()[1] + pts[1:]            # the bore's bottom edge chamfered out
         return lathe([(0, pts[0][1]), *pts, (0, pts[-1][1])])
+
+    def _first_layer_gap(self) -> float:
+        """The radial gap on the bed: the first segment's gap there (an upright's, or a cone's over
+        the cosine of its slope), plus 2 x relief with a bed relief."""
+        if self._pts[0][1] != 0:                              # not on the bed
+            return self.gap
+        return self._bed_gap() + (2 * self.relief if self._bed() else 0.0)
 
     def gaps(self) -> list:
         """[{z_mm: [z0, z1], kind, gap_mm}] for each segment of the profile."""
@@ -492,5 +533,5 @@ class PipJoint:
     def interface(self, id: str = "pip-joint") -> dict:
         return {"id": id, "type": "pip-joint", "fit": self.fit, "radial_gap_mm": round(self.gap, 3),
                 "cone_gap_mm": self.cone_gap, "bed_relief_mm": self.relief if self._bed() else 0.0,
-                "first_layer_gap_mm": round(self.gap + 2 * self.relief, 3) if self._bed() else round(self.gap, 3),
+                "first_layer_gap_mm": round(self._first_layer_gap(), 3),
                 "axial_play_mm": self.axial_play(), "segments": self.gaps()}

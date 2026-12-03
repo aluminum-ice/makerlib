@@ -19,8 +19,10 @@ Clips that hold round or flat objects.
                tongue (bookmark)
   SpringClip   a belt clip: spine, loop and a spring arm with a bead or a curled tip
                (spring_clip)   (MOLLE clip)
-  bend_strain  1.5 * t * deflection / L^2 (flex.cantilever): every cantilever here checks it
-  fixed_fixed_strain  12 * t * deflection / L^2 (flex.fixed_beam): a beam held at both ends, pushed at its middle
+  bend_strain  1.5 * t * deflection / L^2 (flex.cantilever): a cantilever's strain (SnapHook's,
+               without a gusset)
+  fixed_fixed_strain  12 * t * deflection / L^2 (flex.fixed_beam): a beam held at both ends, pushed
+               at its middle (DetentBeam's, FlexStrip's)
 
 Every block that flexes works out its bending strain with makerlib.flex and refuses sizes over
 its limit: by default PLA flexed again and again, along the layers (2 %); material=, use="once"
@@ -82,7 +84,8 @@ def opening_for(d_inner: float, opening: float) -> float:
 def round_clip(d: float, wall: float = 2.0, length: float = 10.0, fit: str | float = "free",
                opening: float | None = None, opening_angle: float | None = None,
                plate=None, opening_dir: float = 0.0, lip=None, outside=None, web_r: float = 0.0,
-               neck_r: float = 0.0, jaw_r: float = 0.0):
+               neck_r: float = 0.0, jaw_r: float = 0.0, root: float | None = None, max_strain: float | None = None,
+               material: str | None = None, use: str = "repeated", layers: str = "along"):
     """C-ring for a round object of diameter d (inner diameter = d + fit clearance), its axis along
     +z (z = 0..length), the opening facing +x by default, the back plate on -x.
 
@@ -114,6 +117,21 @@ def round_clip(d: float, wall: float = 2.0, length: float = 10.0, fit: str | flo
     jaw_r          rounds the jaw's inside corner, where the lip leaves the inner circle, to this
                    radius (the object slides over it)
 
+    root           where the ring is held, degrees round from the middle of the gap (either way):
+                   the ring past it is taken as rigid. Default: where the plate meets the ring, or
+                   180 without a plate (a free ring, held only at its back). Give it when the ring
+                   is joined to something else: a ring on a base that covers its back to 40 degrees
+                   either side is held from 140.
+    max_strain, material, use, layers   the strain limit, as every flexing block (default PLA,
+                   "repeated": 2 %; see makerlib.flex)
+
+    The strain: the object (d) opens the gap's chord at the inner circle by d - chord as it
+    snaps in, which bends the ring (flex.c_ring, a thick split ring touched at its inner corners,
+    bending from the gap round to root on each side; `wall` thick all round: an eccentric outside
+    is left out). It is recorded for the build record and reported by clip_interface(); over its
+    limit it is reported, not refused (a flex.StrainWarning) in makerlib 0.22.1, where the check
+    is new; 0.23 refuses it.
+
     With outside, web_r, neck_r, jaw_r or plate's ends/flush it is round_clip_2d(...) extruded
     (and the plate, if its length differs, extruded to its own length).
 
@@ -129,10 +147,11 @@ def round_clip(d: float, wall: float = 2.0, length: float = 10.0, fit: str | flo
                       lip=dict(length=5.4, angle=60, t=2), outside=dict(out=2.6, walls=((270, 3), (0, 2))),
                       plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7, neck_r=3.5, jaw_r=0.65)
     """
+    _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers)
     plate_extra = bool(plate) and (plate.get("ends", "square") != "square" or plate.get("flush"))
     if outside is not None or web_r or neck_r or jaw_r or plate_extra:
-        shape = round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r,
-                              neck_r, jaw_r)
+        shape = _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r,
+                               neck_r, jaw_r)
         pl = (plate.get("length") or length) if plate else length
         if pl == length:
             return linear_extrude(length)(shape)
@@ -286,14 +305,22 @@ def _outside_circle(di: float, outside):
 
 def round_clip_2d(d: float, wall: float = 2.0, fit: str | float = "free", opening: float | None = None,
                   opening_angle: float | None = None, plate=None, opening_dir: float = 0.0, lip=None,
-                  outside=None, web_r: float = 0.0, neck_r: float = 0.0, jaw_r: float = 0.0):
+                  outside=None, web_r: float = 0.0, neck_r: float = 0.0, jaw_r: float = 0.0, root: float | None = None,
+                  max_strain: float | None = None, material: str | None = None, use: str = "repeated",
+                  layers: str = "along"):
     """round_clip's outline, seen along its axis (the axis at the origin, the plate on -x): a 2D
     shape to extrude, profile or combine with other outlines. The parameters are round_clip's
-    (no length; plate's length is ignored).
+    (no length; plate's length is ignored), its strain checked and recorded as round_clip's.
 
         c = round_clip_2d(10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=(5.4, 60, 2), web_r=7,
                           plate=dict(w=30, t=1, face=6))
     """
+    _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers)
+    return _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r)
+
+
+def _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r):
+    """round_clip_2d's outline, without the strain check (round_clip checks once)."""
     di = hole(d, fit)
     ro = di / 2 + wall
     if opening is not None:
@@ -418,15 +445,113 @@ def _lip_2d(di: float, ro: float, wall: float, opening_angle: float, opening_dir
     return hull()(bar, jaw) + hull()(bar, end) - circle(d=di)
 
 
-def clip_interface(d: float, wall: float, fit="free", opening=None, opening_angle=None, id="round-clip") -> dict:
+def clip_interface(d: float, wall: float, fit="free", opening=None, opening_angle=None, id="round-clip", *,
+                   plate=None, opening_dir: float = 0.0, root: float | None = None, max_strain: float | None = None,
+                   material: str | None = None, use: str = "repeated", layers: str = "along") -> dict:
+    """round_clip's record: the object it holds, its inside, the gap (angle and chord), how far
+    the object opens it, and the ring's strain as it does (round_clip's check: give the clip's
+    plate, opening_dir, root and limit the same as round_clip's, so the strain is the one its
+    build checks), with its limit (flex.report)."""
     di = hole(d, fit)
     if opening is not None:
         opening_angle = opening_for(di, opening)
     opening_angle = 60.0 if opening_angle is None else opening_angle
     chord = di * math.sin(math.radians(min(opening_angle, 180) / 2))
+    blk = _ClipFlex(max_strain, material, use, layers, (d, wall, fit, opening, opening_angle, plate, opening_dir, root))
+    strain = _clip_strain(d, wall, fit, opening, opening_angle, plate, opening_dir, root)
+    flex._note(blk, what=_CLIP_WHAT, warning=flex.graced(blk, _CLIP_WHAT, strain, _CLIP_FIX, 0.0))
     return {"id": id, "type": "round-clip", "gender": "female", "holds_d_mm": d, "inner_d_mm": round(di, 3),
             "opening_angle_deg": round(opening_angle, 3), "opening_chord_mm": round(chord, 3),
-            "snap_interference_mm": round(d - chord, 3), "wall_mm": wall}
+            "snap_interference_mm": round(d - chord, 3), "wall_mm": wall, **flex.report(blk, strain)}
+
+
+@dataclass
+class _ClipFlex:
+    """round_clip's strain limit fields (a flexing block's), and its numbers (for the record's key)."""
+    max_strain: float | None = None
+    material: str | None = None
+    use: str = "repeated"
+    layers: str = "along"
+    numbers: tuple = ()
+
+
+_CLIP_WHAT = "the ring opening over the object"
+_CLIP_FIX = "a wider gap (opening), a thinner wall, a bigger ring or a looser fit"
+
+
+def _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers):
+    """round_clip's strain check (flex.check_block, reported, not refused, over its limit in 0.22.1)."""
+    blk = _ClipFlex(max_strain, material, use, layers, (d, wall, fit, opening, opening_angle, plate, opening_dir, root))
+    flex.check_block(blk, "round-clip", _CLIP_WHAT, _clip_strain(d, wall, fit, opening, opening_angle, plate,
+                                                                  opening_dir, root), _CLIP_FIX, was=0.0)
+
+
+def _plate_holds(plate, d, wall, fit, phi: float) -> bool:
+    """Whether the plate reaches the ring's wall at phi (degrees from +x): any point of the wall's
+    radius there in the plate's rectangle."""
+    ri = hole(d, fit) / 2
+    face = plate.get("face") or ri + wall
+    t, w = plate["t"], plate["w"]
+    c, s = math.cos(math.radians(phi)), math.sin(math.radians(phi))
+    for k in range(9):
+        rho = ri + wall * k / 8
+        x, y = rho * c, rho * s
+        if -face - 1e-9 <= x <= -face + t + 1e-9 and abs(y) <= w / 2 + 1e-9:
+            return True
+    return False
+
+
+def _first(pred, a0: float, a1: float, step: float = 0.5):
+    """The first angle from a0 toward a1 where pred holds (to 0.001 degrees), or None."""
+    n = max(1, math.ceil((a1 - a0) / step))
+    prev = a0
+    if pred(a0):
+        return a0
+    for i in range(1, n + 1):
+        a = a0 + (a1 - a0) * i / n
+        if pred(a):
+            lo, hi = prev, a
+            for _ in range(10):
+                mid = (lo + hi) / 2
+                lo, hi = (lo, mid) if pred(mid) else (mid, hi)
+            return hi
+        prev = a
+    return None
+
+
+def _clip_strain(d, wall, fit, opening, opening_angle, plate, opening_dir, root) -> float:
+    """round_clip's ring strain as the object snaps in (see round_clip): 0 when nothing opens it
+    (no gap, or a gap as wide as the object)."""
+    di = hole(d, fit)
+    if opening is not None:
+        opening_angle = opening_for(di, opening)
+    opening_angle = 60.0 if opening_angle is None else opening_angle
+    if opening_angle <= 0 or wall <= 0:
+        return 0.0
+    m = min(opening_angle, 180) / 2
+    spread = d - di * math.sin(math.radians(m))
+    if spread <= 0:
+        return 0.0
+    if root is not None:
+        if not m < root <= 180:
+            raise ValueError(f"root (where the ring is held, either side) must be past the gap's jaws and at most "
+                             f"180: {m:g} to 180 degrees")
+        arcs = [(m, float(root))] * 2
+    elif plate:
+        arcs = []
+        for side in (1, -1):
+            a = _first(lambda a: _plate_holds(plate, d, wall, fit, opening_dir + side * a), m, 360 - m)
+            if a is None:                                  # the plate doesn't reach the ring: free
+                arcs = [(m, 180.0)] * 2
+                break
+            if a > m:
+                arcs.append((m, a))
+        if not arcs:
+            return math.inf
+    else:
+        arcs = [(m, 180.0)] * 2
+    ri = di / 2
+    return flex.c_ring(wall, spread, ri + wall / 2, m, arcs=arcs, load_r=ri)
 
 
 POLE_ENDS = ("open", "flat", "cone")
@@ -503,7 +628,8 @@ class SnapHook:
         without support);
       - a vertical land `land` tall, hook mm out from the tab;
       - a lead-in ramp from the top of the land back to the tip, which is `tip` thick;
-      - the top corners rounded by corner_r (default width / 4), seen from the face;
+      - the top corners rounded by corner_r (default width / 4, or less where the tab's top
+        above the land is shorter: length - catch_at - land), seen from the face;
       - optionally a gusset (depth, height) sloping down the inner face to the root.
 
     It prints standing, root on the bed. The flat catch face is a short overhang of `hook` mm: it
@@ -546,7 +672,7 @@ class SnapHook:
 
     def __post_init__(self):
         if self.corner_r is None:
-            self.corner_r = self.width / 4
+            self.corner_r = max(0.0, min(self.width / 4, self.length - self.catch_at - self.land))
         if min(self.width, self.thickness, self.length, self.catch_at, self.hook) <= 0 or self.land < 0:
             raise ValueError("SnapHook needs width, thickness, length, catch_at and hook > 0 and land >= 0")
         if not 0 < self.tip <= self.thickness:
@@ -649,7 +775,8 @@ class FlexTab:
     centre at the origin, the neck running +y to its root at y = length. cutter() is the slot,
     `slot` wide all round the tongue, from OVERSHOOT above to OVERSHOOT below the plate, with
     an optional 45 degree chamfer `chamfer` deep on both of its edges at the pressed face.
-    nub() is a cone under the pad: nub = (d at the plate, d at its tip, height), or None.
+    nub() is a cone under the pad: nub = (d at the plate, d at its tip, height), or None (no nub:
+    nub_solid() is then an empty solid).
 
     Pressing the pad `travel` mm bends the neck; that strain, 1.5 * plate_t * travel / length^2,
     is checked against the limit for `material`, `use` and `layers` (default PLA, "repeated":
@@ -723,8 +850,9 @@ class FlexTab:
         return cut
 
     def nub_solid(self):
+        """The press nub under the pad (add it to the part), or an empty solid without one."""
         if self.nub is None:
-            return None
+            return union()
         d0, d1, h = self.nub
         return translate([0, 0, -self.plate_t - h])(cylinder(d1=d1, d2=d0, h=h + EPS))
 
@@ -737,7 +865,7 @@ class FlexTab:
 
 def flex_tab(**kw):
     """(cutter, nub) of FlexTab(**kw): the U slot to subtract from the plate and the press nub
-    to add under the pad (None with nub=None). See FlexTab for the parameters and the frame.
+    to add under the pad (an empty solid with nub=None). See FlexTab for the parameters and the frame.
 
         slot, nub = flex_tab(pad_d=5, neck_w=3.76, length=7.65, plate_t=2)
     """
@@ -810,7 +938,7 @@ class FlexStrip:
     takes the plate away under the strip, from z = -plate_t up to z = -strip_t, over the free
     span (a thick floor with a springier latch). Default: the plate's thickness.
 
-    nub_solid() is the nub at the middle, or None:
+    nub_solid() is the nub at the middle (an empty solid with neither):
       nub = (d at the plate, d at its tip, height)  a cone standing up from the top face
                       (nub_up=True: a catch the part pushes down), or hanging under the strip
                       (nub_up=False: it presses a switch below)
@@ -900,10 +1028,12 @@ class FlexStrip:
         return translate([0, 0, -self.t])(mirror([0, 0, 1])(solid))
 
     def nub_solid(self):
+        """The nub (or the ramp-and-catch) on the strip (add it to the part), or an empty solid
+        without one."""
         if self.ramp is not None:
             return self._ramp_solid()
         if self.nub is None:
-            return None
+            return union()
         d0, d1, h = self.nub
         if self.nub_up:
             return translate([0, 0, -EPS])(cylinder(d1=d0, d2=d1, h=h + EPS))
@@ -941,7 +1071,8 @@ class DetentBeam:
 
     The beam is pushed in by the bump as the part goes in; the worst case, the part against that
     wall, bends it the whole bump: 12 * t * bump / length^2 (fixed_fixed_strain), checked against
-    max_strain (2 %, PLA). The MOLLE clips' tongue (10 x 26 x 2, a 0.4 bump, beams 1.2 x 22):
+    the limit for material, use and layers (default PLA, "repeated": 2 %; max_strain sets it
+    outright). The MOLLE clips' tongue (10 x 26 x 2, a 0.4 bump, beams 1.2 x 22):
 
         db = DetentBeam(length=22, t=1.2, height=1.5, gap=0.8, top_gap=0.5, bump=0.4, bump_l=4, fit="groove")
         tongue -= db.cutter().translate([5, 0, 0]) + mirror([1, 0, 0])(db.cutter().translate([5, 0, 0]))
