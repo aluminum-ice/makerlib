@@ -19,6 +19,9 @@ from __future__ import annotations
 
 import math
 
+__all__ = ["NOTE_NAMES", "END_CORRECTION", "speed_of_sound", "pipe_frequency", "pipe_length",
+           "note_frequency", "cents", "nearest_note"]
+
 NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 END_CORRECTION = {"open": 0.61, "flanged": 0.85}       # × the bore's radius
 

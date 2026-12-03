@@ -9,6 +9,8 @@ from __future__ import annotations
 import json
 import pathlib
 
+__all__ = ["find", "check_mate"]
+
 
 def _load(x):
     if isinstance(x, (str, pathlib.Path)):

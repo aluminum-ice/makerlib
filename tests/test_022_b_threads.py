@@ -7,6 +7,7 @@ from solid2 import cylinder
 from makerlib import Thread, arc_points
 from makerlib.testing import manifold
 from test_snaps import old_makerlib
+from test_023_h_threads import same_cut
 
 HEX = arc_points(0, 0, 10, 0, 300, 5)          # a hexagon round the axis (corners at r 10)
 
@@ -35,7 +36,7 @@ def test_unchanged_from_v0210(tmp_path_factory, name, kw, sides):
         for end in (("top", "both", "none") if side == "rod" else ("top", "bottom", "both")):
             a = new.rod(lead=end) if side == "rod" else new.bore(mouth=end)
             b = was.rod(lead=end) if side == "rod" else was.bore(mouth=end)
-            assert a.as_scad() == b.as_scad(), (side, end)
+            assert same_cut(a, b), (side, end)              # 0.23: the band is trimmed, the solid the same
     assert new.interface() == was.interface()
     assert new.rest_angles(3) == was.rest_angles(3)
 
@@ -47,9 +48,9 @@ def test_only_a_chamfer_on_the_root_changes(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.21.0")
     kw = dict(starts=6, lead_per_turn=36, profile="round", depth=1.3)
     new, was = Thread(20, None, 12, **kw), old.Thread(20, None, 12, **kw)
-    assert new.rod().as_scad() != was.rod().as_scad()
-    assert new.rod(lead="none").as_scad() == was.rod(lead="none").as_scad()
-    assert new.bore().as_scad() == was.bore().as_scad()
+    assert not same_cut(new.rod(), was.rod())
+    assert same_cut(new.rod(lead="none"), was.rod(lead="none"))
+    assert same_cut(new.bore(), was.bore())
 
 
 @pytest.mark.parametrize("kw, fn", [(dict(profile="round", depth=1.3), 48), (dict(profile="round", depth=1.3), 64),

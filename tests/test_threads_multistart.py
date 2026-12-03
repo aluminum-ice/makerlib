@@ -28,9 +28,15 @@ def _sha(obj):
 
 
 @pytest.mark.parametrize("side, end, args, kw, sha", GOLDEN)
-def test_single_start_unchanged(side, end, args, kw, sha):
-    t = Thread(*args, **kw)
-    assert _sha(t.rod(lead=end) if side == "rod" else t.bore(mouth=end)) == sha
+def test_single_start_unchanged(tmp_path_factory, side, end, args, kw, sha):
+    """0.23: the band is trimmed (as_scad changes): 0.22.1 still gives the golden text, and this
+    version the same solid (test_023_h_threads.same_cut)."""
+    from test_023_h_threads import same_cut
+    from test_snaps import old_makerlib
+    t, was = Thread(*args, **kw), old_makerlib(tmp_path_factory, "v0.22.1").Thread(*args, **kw)
+    assert _sha(was.rod(lead=end) if side == "rod" else was.bore(mouth=end)) == sha
+    assert same_cut(t.rod(lead=end) if side == "rod" else t.bore(mouth=end),
+                    was.rod(lead=end) if side == "rod" else was.bore(mouth=end))
 
 
 def test_interface_unchanged_for_single_start():
