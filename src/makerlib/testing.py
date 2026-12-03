@@ -20,6 +20,9 @@ import xml.etree.ElementTree as ET
 import pytest
 import yaml
 
+__all__ = ["needs_openscad", "NS", "UNITS", "load_3mf", "mesh", "manifold", "to_manifold", "render",
+           "build", "variant", "sym_diff", "overlaps"]
+
 needs_openscad = pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
 
 
@@ -137,13 +140,14 @@ to_manifold = manifold
 
 
 def render(tmp_path, obj, name, fn=48, allow_openscad_errors=False):
-    """Render a solid2 object with OpenSCAD (tmp_path/name.scad -> .stl, with `$fn = fn;` at the
-    top of the file) and load it. It goes through makerlib.recipe.render, as a build does: a binary
-    STL, and OpenSCAD's "ERROR:" lines (an operand it left out: the mesh can be watertight and still
-    wrong) fail it with makerlib.recipe.OpenSCADError, unless allow_openscad_errors."""
-    from .recipe import render as _render
+    """Render a solid2 object with OpenSCAD (tmp_path/name.scad -> .stl, the object wrapped in
+    let($fn = fn), as a recipe's build wraps each part: recipe.with_fn) and load it. It goes
+    through makerlib.recipe.render, as a build does: a binary STL, and OpenSCAD's "ERROR:" lines
+    (an operand it left out: the mesh can be watertight and still wrong) fail it with
+    makerlib.recipe.OpenSCADError, unless allow_openscad_errors."""
+    from .recipe import render as _render, with_fn
     scad, stl = tmp_path / f"{name}.scad", tmp_path / f"{name}.stl"
-    scad.write_text(f"$fn = {fn};\n" + obj.as_scad())
+    scad.write_text(with_fn(obj, fn).as_scad())
     _render(scad, stl, allow_openscad_errors)
     return mesh(stl)
 

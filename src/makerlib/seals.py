@@ -60,6 +60,10 @@ from solid2 import rotate_extrude, translate, circle
 from .fit import OVERSHOOT, clearance
 from .shapes import lathe
 
+__all__ = ["INCH", "AS568", "ISO3601_G", "SQUEEZE_RANGE", "FILL_MAX", "FILL_TARGET", "STRETCH_MAX",
+           "MIN_SQUEEZE_MM", "GLAND_KINDS", "PRESSURES", "ORing", "oring", "pick_ring",
+           "stretch_thinning", "ORingGland", "FlatGasket"]
+
 INCH = 25.4
 
 # SAE AS568 inside diameter and cross-section (inches), as eFunda tabulates the standard.
@@ -420,7 +424,7 @@ class FlatGasket:
     t: float
     squeeze: float = 0.25
     gap: float = 0.0
-    fit: str | float = 0.2
+    fit: str | float = "snug"                 # 0.2 (0.23: the named fit, so a fit profile reaches it)
     pressure: str = "external"
     width: float | None = None
     fill_target: float = FILL_MAX

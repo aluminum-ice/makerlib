@@ -11,19 +11,26 @@ from makerlib import Thread
 from makerlib.hose import LocLine, twisted_vanes
 from makerlib.testing import manifold
 from makerlib.threads import _edge_near, _helix
+from test_023_h_threads import same_cut
+from test_snaps import old_makerlib
 
 GOLDEN = [
-    (lambda: Thread(37, 2, 8, fit=0.8).rod(), "e74e1fc86c0a9897b3fd88ccd11fcfcfbbb01531a4db232b0f47dd6aefe09eb6"),
-    (lambda: Thread(39.62, None, 20, starts=6, lead_per_turn=50, profile="round", depth=2, fit=0.8).bore(),
+    (lambda m: m.Thread(37, 2, 8, fit=0.8).rod(), "e74e1fc86c0a9897b3fd88ccd11fcfcfbbb01531a4db232b0f47dd6aefe09eb6"),
+    (lambda m: m.Thread(39.62, None, 20, starts=6, lead_per_turn=50, profile="round", depth=2, fit=0.8).bore(),
      "e465b86994649e089075de3fb6730cd2d0dda0183e34246a3a9aefc0d7431021"),
-    (lambda: LocLine("1/2").socket_body(), "58a740a1519f8e7d3b69cfd01e6a81c3b1ac002e1be98bd4c549baee21847140"),
-    (lambda: LocLine("1/2").socket(through=5), "339831f6055cb8af5778ff9bf1da456ab476331a6964ddb969505b3da05a76fc"),
+    (lambda m: m.LocLine("1/2").socket_body(), "58a740a1519f8e7d3b69cfd01e6a81c3b1ac002e1be98bd4c549baee21847140"),
+    (lambda m: m.LocLine("1/2").socket(through=5), "339831f6055cb8af5778ff9bf1da456ab476331a6964ddb969505b3da05a76fc"),
 ]
 
 
 @pytest.mark.parametrize("make, sha", GOLDEN)
-def test_unchanged_where_nothing_new_is_asked(make, sha):
-    assert hashlib.sha256(make().as_scad().encode()).hexdigest() == sha
+def test_unchanged_where_nothing_new_is_asked(tmp_path_factory, make, sha):
+    """0.23: the thread's band is trimmed (as_scad changes): 0.22.1 still gives the golden text,
+    and this version the same solid as 0.22.1 (test_023_h_threads.same_cut)."""
+    import makerlib
+    old = old_makerlib(tmp_path_factory, "v0.22.1")
+    assert hashlib.sha256(make(old).as_scad().encode()).hexdigest() == sha
+    assert same_cut(make(makerlib), make(old))
 
 
 # ---- the twist container's thread, as its recipe makes it (a subclass calling _helix) ----
