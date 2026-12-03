@@ -14,9 +14,9 @@ from makerlib.testing import manifold
 
 GOLDEN = [
     (lambda: perforation(square([89.4, 46.4], center=True), size=8, web=1.8, border=1.0, depth=1.8).cutter,
-     "5f70e89aea29f312bc9527f4a1bbf06931b1e8e5dc3f64b7849e4280a03cfa27"),
+     "8ad685edd9b3601d5ab4905e3daf377181f855ee26bf05ecfe5060a45ffb72ac"),  # 0.24: hexes from regular_polygon_points
     (lambda: perforation(square([60, 40]), size=6, web=1.5, keepouts=[square([10, 10])]).cutter,
-     "97adf1af1401fdad4f7d1585a566a104fe81fd1c91f2cc4dcee9bf4897c8f30a"),
+     "6d8ca9c6c4f4a29a06184a22c9f8d27c156a01ff00ec61d2606235195a05a9f2"),  # 0.24: as above
     (lambda: knurl(46, 20, count=32, depth=1.5, angle=45, v_angle=47, bottom=1.5),
      "8ee2ce5a4a600b11f6a829676e89a7f3bc1c08d2bec5878e92ef6d1cc4eea798"),
     (lambda: knurl(30, 12, count=24, depth=1.0, kind="right", top=0.8, phase=-7),

@@ -7,7 +7,7 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
   LipJoint        stepped lip between the two halves of a box   (battery_box); optionally a snap
                   bead, a vertical gap, and stretches where the lip changes side   (Shutter Box)
   TongueGroove    a tongue on one half's rim in a groove round the other's, with an optional
-                  printed gasket: a dust and splash proof seal   (rugged_box)
+                  printed gasket: a dust and splash proof seal, round any outline   (rugged_box)
   SplitLip        a LipJoint with stretches, whose halves are cut from one body by masks(z)
                   (LipJoint(..., stretches=...) makes one)
   edge_band       the band along a convex outline's inside whose width changes with z: a bead or
@@ -15,6 +15,7 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
   SnapPeg         a split peg that snaps into its socket and holds (stacked trays; in
                   makerlib.flexures since 0.23, still importable from here)
   mate            a part and the hole it goes into, from one 2D outline   (phomemo rod and walls)
+  Dovetail        a sliding dovetail: a tail on one part, its socket in the other
   SlideKey        a sliding T-joint (in makerlib.slidekey since 0.23; still importable from here)
 
     groove = PanelGroove(outer=(68.85, 33.85), panel_t=1.35, depth=6)        # width = 1.35 + groove fit
@@ -24,13 +25,14 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field, fields
-from solid2 import cube, translate, rotate, offset, linear_extrude, union, polygon, hull, mirror
+from solid2 import cube, translate, rotate, offset, linear_extrude, union, polygon, polyhedron, hull, mirror, square
 
 from . import flex as _flex
 from .features import bore
 from .fit import EPS, OVERSHOOT, clearance, slot
 from .screws import screw_hole, shank_d
-from .shapes import sweep_outline
+from .shapes import prism, sweep_outline
+from ._points import _area, _inset, ring_sides
 from .flexures import SnapPeg  # noqa: F401  (moved to flexures in 0.23)
 from .slidekey import GENDERS, KEY_ENDS, SlideKey, _convex_polyhedron, _wedge  # noqa: F401  (moved to slidekey in 0.23)
 
@@ -44,10 +46,19 @@ def panel_thickness(groove_w: float, fit: str | float = "groove") -> float:
     return groove_w - clearance(fit)
 
 
-def groove_ring(outer, width: float, depth: float):
-    """Rectangular ring cutter (corner-anchored at the outer corner) from z = 0 up to depth + OVERSHOOT."""
+def groove_ring(outer, width: float, depth: float, merge2d: bool = True):
+    """Rectangular ring cutter (corner-anchored at the outer corner) from z = 0 up to depth + OVERSHOOT.
+
+    Made as one 2D ring extruded once (since 0.24): the same solid as 0.23's four overlapping
+    bars, but OpenSCAD triangulates it its own way, so a part's STL bytes change. merge2d=False
+    unions the four bars as 0.23 did, for one release."""
     x, y = outer
     h = depth + OVERSHOOT
+    if merge2d:
+        ring = square([x, y])
+        if x > 2 * width and y > 2 * width:
+            ring -= translate([width, width])(square([x - 2 * width, y - 2 * width]))
+        return linear_extrude(h)(ring)
     a, b = cube([x, width, h]), cube([width, y, h])
     return a + b + translate([0, y - width, 0])(a) + translate([x - width, 0, 0])(b)
 
@@ -601,8 +612,10 @@ def mate(profile2d, fit: str | float = "slide", clear: str = "hole"):
 class TongueGroove:
     """A seal between the rims of a box's two halves: a groove round one rim, a tongue round the
     other that drops into it, and, optionally, a gasket printed in TPU that lies in the groove's
-    bottom for the tongue to press into (dust and splash proof). All three follow a centred
-    rounded-rectangle outline, the groove's centre line: `size` and corner radius `r`.
+    bottom for the tongue to press into (dust and splash proof). All three follow one closed
+    outline, the groove's centre line: a centred rounded rectangle (`size` and corner radius `r`,
+    given to each method, or outline=(size, r) once), or since 0.24 any outline, given once as
+    outline=: a list of (x, y) points or polygon() / square() / circle() (concave too).
 
     Each piece is made at the rim, z = 0: the groove cuts down from it, the tongue stands up
     from it, and the gasket lies flat on z = 0 as it prints. The tongue tapers (tongue_w at its
@@ -611,10 +624,16 @@ class TongueGroove:
     0.24). The gasket fills the groove's width less the fit and stands `squeeze` above where the
     tongue reaches.
 
+    Round a point outline each piece is one polyhedron: the profile swept round it, every edge
+    moved square to itself and the corners mitred (as offset(delta=)), so a sharp corner stays
+    sharp and a rounded outline (arc_points, rounded corners as points) stays round. An inside
+    corner rounder than half the groove (or the tongue, the gasket) is refused: round it more.
+
         seal = TongueGroove()                       # 2.33 x 3 groove, 1.6 high tongue (a rugged case's)
         base -= seal.groove(size, r).translate([0, 0, rim_z])
         lid += seal.tongue(size, r).translate([0, 0, lid_rim_z])
         gasket = seal.gasket(size, r)
+        d_seal = TongueGroove(outline=d_points)     # a D-shaped box: .groove(), .tongue(), .gasket()
     """
     groove_w: float = 2.33
     groove_d: float = 3.0
@@ -624,6 +643,7 @@ class TongueGroove:
     squeeze: float = 0.4
     fit: str | float = "slide"
     tip_h: float = 0.0
+    outline: object = None
 
     def __post_init__(self):
         if not 0 <= self.tip_h < self.tongue_h:
@@ -634,6 +654,20 @@ class TongueGroove:
             raise ValueError("the tongue must be shorter than the groove is deep")
         if self.gasket_w <= 0 or self.gasket_h <= 0:
             raise ValueError("no room for a gasket: a wider or deeper groove, or a shorter tongue")
+        self._pts = None
+        if self.outline is not None and not self._rounded_rect(self.outline):
+            from .patterns import _outline_points
+            pts = _outline_points(self.outline)
+            if pts is None:
+                raise ValueError("TongueGroove's outline is (size, r), a list of (x, y) points, or polygon() / "
+                                 "square() / circle()")
+            self._pts = pts
+            _sweep_check(pts, max(self.groove_w, self.gasket_w) / 2 + OVERSHOOT, "TongueGroove's outline")
+
+    @staticmethod
+    def _rounded_rect(o) -> bool:
+        return isinstance(o, (tuple, list)) and len(o) == 2 and isinstance(o[1], (int, float)) \
+            and isinstance(o[0], (tuple, list)) and len(o[0]) == 2
 
     @property
     def gasket_w(self) -> float:
@@ -643,23 +677,34 @@ class TongueGroove:
     def gasket_h(self) -> float:
         return self.groove_d - self.tongue_h + self.squeeze
 
-    def groove(self, size, r: float):
-        a = self.groove_w / 2
-        prof = polygon([(-a, -self.groove_d), (a, -self.groove_d), (a, OVERSHOOT), (-a, OVERSHOOT)])
-        return sweep_outline(size, r, prof)
+    def _sweep(self, size, r, prof):
+        """prof [(u, z), ...] round the outline: (size, r) given here or in outline, or the points."""
+        if size is None and self.outline is not None and self._rounded_rect(self.outline):
+            size, r = self.outline
+        if size is not None:
+            if r is None:
+                raise ValueError("give the rounded rectangle's corner radius r with its size")
+            return sweep_outline(size, r, polygon(prof))
+        if self._pts is None:
+            raise ValueError("TongueGroove needs an outline: (size, r) here, or outline= when it is made")
+        return _sweep_closed(self._pts, prof)
 
-    def tongue(self, size, r: float):
+    def groove(self, size=None, r: float | None = None):
+        a = self.groove_w / 2
+        return self._sweep(size, r, [(-a, -self.groove_d), (a, -self.groove_d), (a, OVERSHOOT), (-a, OVERSHOOT)])
+
+    def tongue(self, size=None, r: float | None = None):
         a, b = self.tongue_w / 2, self.tongue_top / 2
         if self.tip_h:
             h0 = self.tongue_h - self.tip_h
-            prof = polygon([(-a, -EPS), (a, -EPS), (b, h0), (b, self.tongue_h), (-b, self.tongue_h), (-b, h0)])
+            prof = [(-a, -EPS), (a, -EPS), (b, h0), (b, self.tongue_h), (-b, self.tongue_h), (-b, h0)]
         else:
-            prof = polygon([(-a, -EPS), (a, -EPS), (b, self.tongue_h), (-b, self.tongue_h)])
-        return sweep_outline(size, r, prof)
+            prof = [(-a, -EPS), (a, -EPS), (b, self.tongue_h), (-b, self.tongue_h)]
+        return self._sweep(size, r, prof)
 
-    def gasket(self, size, r: float):
+    def gasket(self, size=None, r: float | None = None):
         a = self.gasket_w / 2
-        return sweep_outline(size, r, polygon([(-a, 0), (a, 0), (a, self.gasket_h), (-a, self.gasket_h)]))
+        return self._sweep(size, r, [(-a, 0), (a, 0), (a, self.gasket_h), (-a, self.gasket_h)])
 
     def interface(self, id="tongue-groove") -> dict:
         return {"id": id, "type": "tongue-groove", "groove_mm": [self.groove_w, self.groove_d],
@@ -667,3 +712,126 @@ class TongueGroove:
                 "gasket_mm": [round(self.gasket_w, 3), round(self.gasket_h, 3)],
                 "room_each_side_mm": round((self.groove_w - self.tongue_w) / 2, 3)} | (
                     {"tongue_tip_h_mm": self.tip_h} if self.tip_h else {})
+
+
+def _offset_ring(pts, u: float, what: str = "the outline"):
+    """pts (counter-clockwise) with every edge moved out by u (in for u < 0), point i still
+    corner i: or ValueError when an edge would vanish or turn over."""
+    try:
+        out = _inset(pts, -u) if u else list(pts)
+    except ValueError:                        # a concave outline losing an edge
+        out = []
+    n = len(pts)
+    ok = len(out) == n and all((pts[(i + 1) % n][0] - pts[i][0]) * (out[(i + 1) % n][0] - out[i][0])
+                               + (pts[(i + 1) % n][1] - pts[i][1]) * (out[(i + 1) % n][1] - out[i][1]) > 0
+                               for i in range(n))
+    if not ok:
+        raise ValueError(f"{what} turns too tightly for a band {abs(u):g} mm {'out' if u > 0 else 'in'} from it: "
+                         "an inside corner (or a convex one, inward) needs a bigger radius, or fewer, longer edges")
+    return out
+
+
+def _sweep_check(pts, reach: float, what: str):
+    for u in (-reach, reach):
+        _offset_ring(pts, u, what)
+
+
+def _sweep_closed(pts, prof):
+    """The profile prof [(u, z), ...] (u out from the outline, z up) swept round the closed
+    outline pts (counter-clockwise), every edge moved square to itself and the corners mitred:
+    one polyhedron."""
+    pts = list(pts)
+    prof = [(float(u), float(z)) for u, z in prof]
+    if _area(prof) < 0:                       # rings in counter-clockwise (u, z) order
+        prof = prof[::-1]
+    points = []
+    for u, z in prof:
+        points += [(x, y, z) for x, y in _offset_ring(pts, u)]
+    return polyhedron(points=points, faces=ring_sides(len(prof), len(pts), loop=True))
+
+
+# ---------------------------------------------------------------- a sliding dovetail
+@dataclass
+class Dovetail:
+    """A sliding dovetail: a tail standing on one part that slides into a socket cut in the
+    other, and holds them together across (they come apart only along it). Both from one set
+    of numbers.
+
+    width   the tail's width at its root (its narrowest), mm
+    depth   how far it stands out of its face, mm
+    length  along the slide, mm
+    angle   the flanks' lean from square to the face, degrees: 14 is the woodworker's 1:4, 9.5
+            1:6. Up to 45, so the tail (printed standing up) and the socket (cut into a face
+            printed face up) print without support
+    fit     the total clearance, a name or mm: each flank and the floor get half of it
+    clear   which side takes it: "hole" (the socket grows; the default), "part" (the tail
+            shrinks) or "both" (half each), as mate()
+
+    Frames: tail() stands on its part's face at z = 0 (reaching EPS into it), centred on x = 0,
+    running along +y from 0 to length, its wide face at z = depth. socket() is the cutter for the
+    other part, whose face is z = 0 with the part below: the mouth at z = 0, the floor depth (plus
+    the clearance) down, overshooting above the face, and through both ends (y from -OVERSHOOT to
+    length + OVERSHOOT), or with stop, open at y = 0 and closed at y = stop. Turn the tail's part
+    over onto the socket's (mirror z) and they mate.
+
+        dt = Dovetail(width=6, depth=3, length=40)
+        rail = base + dt.tail().translate([20, 0, 5])
+        cart = block - dt.socket().translate([20, 0, 0])
+    """
+    width: float
+    depth: float
+    length: float
+    angle: float = 14.0
+    fit: str | float = "slide"
+    clear: str = "hole"
+
+    def __post_init__(self):
+        if min(self.width, self.depth, self.length) <= 0:
+            raise ValueError("Dovetail needs width, depth and length > 0")
+        if not 0 < self.angle <= 45:
+            raise ValueError("the flanks' angle must be over 0 (else nothing holds: a plain slot, mate()) and at most "
+                             "45 degrees (so both sides print without support)")
+        self._shrink, self._grow = _split_clearance(self.fit, self.clear)
+        if self.width - 2 * self._shrink / math.cos(math.radians(self.angle)) <= 0.4:
+            raise ValueError("the tail's root is under 0.4 mm wide after the clearance: a wider tail")
+
+    @property
+    def _k(self) -> float:
+        return math.tan(math.radians(self.angle))
+
+    @property
+    def wide(self) -> float:
+        """The tail's width across its wide face (nominal), mm."""
+        return self.width + 2 * self.depth * self._k
+
+    def tail(self):
+        """The tail as it stands on its face (see the class)."""
+        s = self._shrink
+        a = self.width / 2 - s / math.cos(math.radians(self.angle))
+        top = self.depth - s
+        b = a + top * self._k
+        sec = [(-a + EPS * self._k, -EPS), (a - EPS * self._k, -EPS), (b, top), (-b, top)]
+        return prism(polygon(sec), self.length, "y")
+
+    def socket(self, stop: float | None = None):
+        """Cutter for the socket (see the class): through both ends, or with stop, from
+        y = -OVERSHOOT to stop (the tail goes in from y = 0 and stops there)."""
+        g = self._grow
+        a = self.width / 2 + g / math.cos(math.radians(self.angle))
+        bottom = self.depth + g
+        b = a + bottom * self._k
+        sec = [(-b, -bottom), (b, -bottom), (a, 0.0), (a, OVERSHOOT), (-a, OVERSHOOT), (-a, 0.0)]
+        if stop is None:
+            y0, L = -OVERSHOOT, self.length + 2 * OVERSHOOT
+        else:
+            if stop <= 0:
+                raise ValueError("the socket's stop must be > 0")
+            y0, L = -OVERSHOOT, float(stop) + OVERSHOOT
+        return translate([0, y0, 0])(prism(polygon(sec), L, "y"))
+
+    def interface(self, id: str = "dovetail") -> dict:
+        c = clearance(self.fit)
+        return {"id": id, "type": "dovetail", "width_mm": self.width, "wide_mm": round(self.wide, 3),
+                "depth_mm": self.depth, "length_mm": self.length, "angle_deg": self.angle, "fit": self.fit,
+                "clearance_total_mm": c, "clear": self.clear,
+                "socket_mouth_mm": round(self.width + 2 * self._grow / math.cos(math.radians(self.angle)), 3)}
