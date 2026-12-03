@@ -31,8 +31,8 @@ import os
 import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
-           "materials", "strain_limit", "clearance", "hole", "slot", "pocket", "fits",
-           "load_profile", "profile_info"]
+           "materials", "strain_limit", "modulus", "clearance", "hole", "slot", "pocket", "fits",
+           "fit_value", "load_profile", "profile_info"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
 OVERSHOOT = 1.0     # how far a cutting tool runs past the surface it cuts through
@@ -86,6 +86,20 @@ _MATERIALS = {
             "starting point: TPU (95A) stretches several hundred % before it breaks, so these are "
             "where the small-deflection beam formulas stop being accurate rather than where it fails"),
 }
+# name: (Young's modulus E in MPa, where it comes from): what turns a load into a strain (flex's
+# load-taking formulas: torsion(torque=), cantilever_load, pulled_ring). Printed along the
+# layers, about 100 % infill; STARTING POINTS like the strain limits (a fit profile's strain
+# section can set them: modulus: 3300). Printed parts come out a little under the filament's
+# moulded-bar figure: the numbers are the filament datasheets' printed (XY) values where they
+# give one.
+_MODULUS = {
+    "PLA": (3500.0, "filament datasheets give 3-3.6 GPa (NatureWorks 4043D: 3.6); the paracord tensioner's 3500"),
+    "PETG": (2000.0, "filament datasheets give 1.9-2.1 GPa (Eastman Eastar 6763: 2.1)"),
+    "ABS/ASA": (2100.0, "filament datasheets give 1.8-2.4 GPa"),
+    "nylon": (1500.0, "conditioned (printed nylon takes up water): PA12 1.5-1.8 GPa, PA6 about 1 GPa wet, 2.5 dry"),
+    "PC": (2300.0, "filament datasheets give 2.2-2.4 GPa"),
+    "TPU": (26.0, "95A TPU: datasheets give 20-30 MPa (Ultimaker TPU 95A: 26); the beam formulas are rough this soft"),
+}
 _ALIASES = {"PLA+": "PLA", "ABS": "ABS/ASA", "ASA": "ABS/ASA", "PA": "nylon", "PA6": "nylon",
             "PA12": "nylon", "NYLON": "nylon", "PCTG": "PETG", "TPE": "TPU"}
 
@@ -116,31 +130,34 @@ def _strain_profile() -> dict:
     out: dict = {"material": None}
     if s.get("material") is not None:
         out["material"] = material_name(s["material"])
-    top = {k: s[k] for k in ("once", "repeated", "across") if k in s}
+    top = {k: s[k] for k in ("once", "repeated", "across", "modulus") if k in s}
     if top:
         out[out["material"]] = dict(top)
     for k, v in s.items():
-        if k not in ("material", "once", "repeated", "across"):
+        if k not in ("material", "once", "repeated", "across", "modulus"):
             out.setdefault(material_name(k), {}).update(v)
     return out
 
 
+_STRAIN_KEYS = ("once", "repeated", "across", "modulus")
+
+
 def _check_strain_section(s, where) -> None:
     if not isinstance(s, dict):
-        raise ValueError(f"{where}: strain must be a mapping (material, once, repeated, across)")
-    if any(k in s for k in ("once", "repeated", "across")) and s.get("material") is None:
-        raise ValueError(f"{where}: strain: once/repeated/across need the material they were measured for "
+        raise ValueError(f"{where}: strain must be a mapping (material, once, repeated, across, modulus)")
+    if any(k in s for k in _STRAIN_KEYS) and s.get("material") is None:
+        raise ValueError(f"{where}: strain: once/repeated/across/modulus need the material they were measured for "
                          "(strain: {material: PLA, once: 0.03, ...})")
-    groups = [("material " + str(s.get("material")), {k: s[k] for k in ("once", "repeated", "across") if k in s})]
+    groups = [("material " + str(s.get("material")), {k: s[k] for k in _STRAIN_KEYS if k in s})]
     for k, v in s.items():
-        if k in ("material", "once", "repeated", "across"):
+        if k == "material" or k in _STRAIN_KEYS:
             continue
         try:
             material_name(k)
         except ValueError as e:
             raise ValueError(f"{where}: strain: {e}") from None
-        if not isinstance(v, dict) or set(v) - {"once", "repeated", "across"}:
-            raise ValueError(f"{where}: strain: {k} takes once, repeated and across, e.g. {k}: {{once: 0.05}}")
+        if not isinstance(v, dict) or set(v) - set(_STRAIN_KEYS):
+            raise ValueError(f"{where}: strain: {k} takes once, repeated and across (and modulus, MPa), e.g. {k}: {{once: 0.05}}")
         groups.append((k, v))
     if s.get("material") is not None:
         try:
@@ -149,6 +166,11 @@ def _check_strain_section(s, where) -> None:
             raise ValueError(f"{where}: strain: {e}") from None
     for name, g in groups:
         for k, v in g.items():
+            if k == "modulus":
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 1e6:
+                    raise ValueError(f"{where}: strain: {name} modulus = {v!r}: Young's modulus in MPa (3500 for "
+                                     "PLA), more than 0")
+                continue
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
                 raise ValueError(f"{where}: strain: {name} {k} = {v!r}: a fraction (0.02 = 2 %), more than 0 and "
                                  "at most 1")
@@ -162,8 +184,22 @@ def materials() -> dict:
         o = over.get(k, {})
         out[k] = {"once": float(o.get("once", once)), "repeated": float(o.get("repeated", rep)),
                   "across": float(o.get("across", across)),
-                  "source": "fit profile" if o else src}
+                  "source": "fit profile" if set(o) - {"modulus"} else src,
+                  "modulus_mpa": float(o.get("modulus", _MODULUS[k][0])),
+                  "modulus_source": "fit profile" if "modulus" in o else _MODULUS[k][1]}
     return out
+
+
+def modulus(material: str | None = None) -> float:
+    """Young's modulus (MPa) of `material` (None: the fit profile's, else PLA), printed along the
+    layers: what makerlib.flex's load-taking formulas divide a stress by to give a strain. A
+    STARTING POINT from filament datasheets (see the table in this module), set by a fit profile's
+    strain section (strain: {material: PLA, modulus: 3300}).
+
+        modulus()            # 3500.0: PLA
+        modulus("PETG")      # 2000.0
+    """
+    return materials()[material_name(material)]["modulus_mpa"]
 
 
 def strain_limit(material: str | None = None, use: str = "repeated", layers: str = "along") -> float:
@@ -193,6 +229,33 @@ def clearance(kind: str | float) -> float:
     if kind not in _CLEARANCE:
         raise ValueError(f"unknown fit {kind!r}; known: {', '.join(_CLEARANCE)}")
     return float(_profile.get("clearance", {}).get(kind, _CLEARANCE[kind][0]))
+
+
+def fit_value(value) -> str | float:
+    """A fit as a recipe parameter or a block takes it: a fit name ("slide") stays a name, a number
+    (0.3, or "0.3" from a command line or a params file) becomes a float, the total clearance in mm
+    (0 or more). Anything else is refused. clearance() takes either.
+
+        fit_value("free"), fit_value("0.35")       # "free", 0.35
+    """
+    if isinstance(value, bool):
+        raise ValueError(f"a fit is a name ({', '.join(_CLEARANCE)}) or a clearance in mm, not {value!r}")
+    if isinstance(value, (int, float)):
+        v = float(value)
+    elif isinstance(value, str):
+        name = value.strip()
+        if name in _CLEARANCE:
+            return name
+        try:
+            v = float(name)
+        except ValueError:
+            raise ValueError(f"unknown fit {value!r}: a name ({', '.join(_CLEARANCE)}) or a clearance in mm "
+                             "(0.3)") from None
+    else:
+        raise ValueError(f"a fit is a name ({', '.join(_CLEARANCE)}) or a clearance in mm, not {value!r}")
+    if not (v >= 0 and v != float("inf")):
+        raise ValueError(f"a fit's clearance must be a number of mm, 0 or more (got {value!r})")
+    return v
 
 
 def hole(part_d: float, kind: str | float = "slide") -> float:
@@ -228,6 +291,7 @@ def load_profile(path: str | os.PathLike | None) -> dict:
           once: 0.032                       # that material's limits, from the strain coupon
           repeated: 0.021
           across: 0.45                      # the across-the-layers factor
+          modulus: 3300                     # its Young's modulus, MPa (makerlib.fit.modulus)
           PETG: {once: 0.05, across: 0.6}   # other materials by name
     """
     global _profile, _profile_path
@@ -250,7 +314,7 @@ def load_profile(path: str | os.PathLike | None) -> dict:
     if data.get("strain") is not None:
         _check_strain_section(data["strain"], p)
     # all or nothing: a profile that fails a check leaves the previous one (and its screws) in effect
-    old, old_path, old_screws = _profile, _profile_path, screws.SCREWS
+    old, old_path, old_screws = _profile, _profile_path, copy.deepcopy(screws.SCREWS)
     try:
         _profile = copy.deepcopy(data)
         bad = [k for k, m in materials().items() if m["repeated"] > m["once"]]
@@ -259,7 +323,8 @@ def load_profile(path: str | os.PathLike | None) -> dict:
                              "than once: repeated must be at most once")
         screws._apply_profile(data.get("screws", {}))
     except Exception:
-        _profile, _profile_path, screws.SCREWS = old, old_path, old_screws
+        _profile, _profile_path = old, old_path
+        screws._set_table(old_screws)              # in place: makerlib.SCREWS is the same dict
         raise
     _profile_path = str(p)
     return _profile

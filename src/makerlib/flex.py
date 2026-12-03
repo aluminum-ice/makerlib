@@ -14,18 +14,27 @@ calibrate the limit (examples/strain_coupon), which takes the rest in.
   cantilever_sections any thickness along the beam (piecewise linear): a gusset or a fillet at
                       the root, a step; gives the strain and where along the beam it peaks
   gusset_cantilever   a constant beam with a gusset at its root (SnapHook)
+  cantilever_on_arm   a cantilever on an arm that bends too (SeamClip's flange on its plate)
+  cantilever_load     a cantilever's strain from the force at its end (needs a modulus)
   fixed_beam          12 t d / L^2: a strip held at both ends, pushed d at its middle (6 t d / L^2
                       with pinned ends)
   c_ring              a split ring (C clip) opened by `opening` at its mouth, thin or thick (a
                       curved bar: Winkler-Bach, Castigliano), bending on the arcs you say
   ring_ovalize        1.07 t dd / r^2: a closed ring pushed out of round (a bumper ring);
                       ring_stretch: whether it must stretch instead
+  pulled_ring         a hole's rim or a lug pulled across by a load (a cord in an eye, a pin in
+                      a lug: the paracord tensioner), thin or thick
   clamped_plate       4 / (1 - nu^2) t w / r^2: a round skin or lid, its edge held, bulged w
                       at its middle (a lid on a tag)
-  torsion             a rod or a blade twisted (a spindle); torsion_torque: the torque at a
-                      shear stress
+  torsion             a rod or a blade twisted (a spindle), by an angle or a torque;
+                      torsion_torque: the torque at a shear stress
   film_bend           t / (2 R): a film or strip bent to a radius R (tambour films)
   deflection_for      a cantilever's deflection for a given strain (to design to a strain)
+
+A strain from a LOAD (a force, a torque) needs the material's stiffness: cantilever_load,
+pulled_ring and torsion(torque=) take modulus= (MPa) or material= (makerlib.fit.modulus: the
+material table's Young's modulus, a starting point a fit profile can set). The others take a
+deflection, which needs none.
 
 The limits come from makerlib.fit: strain_limit(material, use, layers), the material table, and a
 fit profile's strain section (calibration). check() refuses a strain over its limit with a
@@ -47,8 +56,10 @@ import weakref
 from typing import ClassVar
 
 from .fit import LAYERS, USES, material_name, strain_limit
+from .fit import modulus as _modulus
 
 __all__ = ["cantilever", "tapered_cantilever", "taper_factor", "cantilever_sections", "gusset_cantilever",
+           "cantilever_on_arm", "cantilever_load", "pulled_ring",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
            "film_bend", "deflection_for", "check", "check_block", "check_strain", "block_limit", "Flexing",
            "report", "record", "recording", "StrainWarning", "strain_limit", "USES", "LAYERS"]
@@ -183,6 +194,56 @@ def gusset_cantilever(t: float, deflection: float, length: float, gusset=None) -
     if gh >= length:
         raise ValueError("the gusset must stop below the point the beam is pushed at")
     return cantilever_sections([(0.0, t + gd), (gh, t)], deflection, length)
+
+
+def cantilever_on_arm(t_beam: float, t_arm: float, deflection: float, length: float, arm: float) -> float:
+    """Peak strain of a cantilever `length` long, t_beam thick, standing on an arm `arm` long, t_arm
+    thick, that bends with it (an L: the beam's root is the arm's end, the arm held at its other
+    end), pushed `deflection` at the beam's end square to the beam (all mm). The moment F L is the
+    same in the beam's root and all along the arm, so both bend: the end moves
+
+        d = F L [L^2 / (3 E I_beam) + L a / (E I_arm)]      (I = t^3 / 12 per unit width)
+
+    and the strain, 6 F L / (E t^2), peaks in the thinner of the two:
+
+        eps = deflection / (2 t_min^2 L (L / (3 t_beam^3) + a / t_arm^3))
+
+    (t d / (2 L (L / 3 + a)) when both are t thick: an arm as long as the beam takes three quarters
+    of the bending). SeamClip's flange on its plate: the HIVE clip's 0.58 barb on a 0.93 plate and
+    flange, L 3.04, a 4.90: 1.5 %, where the flange alone would bend 12.6 %. (makerlib 0.24: this was
+    SeamClip.strain's.)
+
+        cantilever_on_arm(t_beam=0.93, t_arm=0.93, deflection=0.58, length=3.04, arm=4.90)   # 0.0150
+    """
+    _positive(t_beam=t_beam, t_arm=t_arm, length=length)
+    if arm < 0:
+        raise ValueError("the arm's length must be >= 0 (0: a plain cantilever)")
+    k = deflection / (length * (length / (3 * t_beam ** 3) + arm / t_arm ** 3))
+    return k / (2 * min(t_beam, t_arm) ** 2)
+
+
+def _stiffness(modulus, material) -> float:
+    """The modulus (MPa) a load-taking formula uses: modulus= if given, else the material's."""
+    if modulus is not None:
+        if not modulus > 0:
+            raise ValueError(f"modulus must be > 0 (MPa; got {modulus})")
+        if material is not None:
+            raise ValueError("give modulus= (MPa) or material= (its modulus from makerlib.fit), not both")
+        return float(modulus)
+    return _modulus(material)
+
+
+def cantilever_load(force: float, length: float, t: float, w: float, modulus: float | None = None,
+                    material: str | None = None) -> float:
+    """Peak strain of a cantilever t thick (in the direction it bends) and w wide, fixed at one
+    end and pushed by `force` (N) at `length` from the root (mm): the root's stress 6 F L / (w t^2)
+    over the modulus (MPa: modulus=, or material='PLA' ... from makerlib.fit.modulus; default the
+    default material's). What a tab carries, where cantilever() gives what a deflection does.
+
+        cantilever_load(force=5, length=10, t=1.5, w=6)       # 0.0063: 5 N on a PLA tab
+    """
+    _positive(length=length, t=t, w=w)
+    return 6 * force * length / (w * t * t) / _stiffness(modulus, material)
 
 
 # ---------------------------------------------------------------- strips held at both ends
@@ -341,6 +402,57 @@ def ring_stretch(perimeter: float, d: float) -> float:
     return max(0.0, math.pi * d / perimeter - 1)
 
 
+def pulled_ring(load: float, t: float, b: float, r: float, modulus: float | None = None,
+                material: str | None = None) -> float:
+    """Peak strain of a closed ring pulled across a diameter by `load` (N): a hole's rim with a cord
+    or a pin pulling on it and the part holding it on the other side (an eye, a lug, the paracord
+    tensioner's ring and eyes). t: the rim's width round the hole (radially, the web), b: its
+    thickness along the hole (the plate's: less any chamfers), r: its mean radius (the hole's
+    radius plus t / 2), all mm; the modulus in MPa (modulus=, or material= from
+    makerlib.fit.modulus; default the default material's).
+
+    The model: a ring loaded by two equal and opposite forces along a diameter (Roark, "Formulas
+    for Stress and Strain", 7th ed., table 9.2 case 1), as a curved bar, thick or thin, the same
+    Winkler-Bach bar as c_ring (Boresi and Schmidt, "Advanced Mechanics of Materials", 6th ed.,
+    chapter 9). At an angle th round from the load, per newton, the hoop force is n = sin(th) / 2
+    and the moment about the section's centroid m = M0 - (r / 2) sin(th) (positive closing the
+    ring: tension on its outside). The section under the load can't turn (symmetry), so by
+    Castigliano the derivative of the strain energy (m^2 / (A e) + r n^2 / A + 2 n m / A, the same
+    terms as c_ring's; shear doesn't involve M0) by M0 is 0 over a quarter of the ring:
+
+        (M0 pi / 2 - r / 2) / e + 1 / 2 = 0,    M0 = load (r - e) / pi
+
+    (e = r - r_n, the neutral axis's shift inside the centroid: Roark's thick-ring K2 = 1 - e / r;
+    a thin ring's M0 = load r / pi). The stress across the rim is n / A + m (rho - r_n) / (A e rho)
+    (A = t b); it is linear in sin(th), so it peaks under the load (the outside, pulled) or at the
+    sides (the inside, pulled), on a face. The strain is that peak over the modulus.
+
+    A thin rim (t well under r) gives the textbook 6 M0 / (b t^2): the paracord tensioner's own
+    check. A thick rim strains more on its inside at the sides (the hoop force adds there, and the
+    curved bar's inside takes more of the bending) and less under the load; the tensioner's rims
+    (r / t 1.3 to 2.9) read 12-28 % over the thin formula (its small eye at 100 N: 0.91 %, not 0.71 %). The load is taken as a
+    point (a cord or a pin bearing on part of the hole spreads it: a little less strain) and the
+    rim as a free ring (a rim joined to the plate round part of its outside is stiffer there).
+
+        pulled_ring(load=100, t=3.0, b=3.3, r=3.86)        # 0.0091: a 4.75 eye in a 3 mm web, 100 N, PLA
+    """
+    _positive(t=t, b=b, r=r)
+    if t >= 2 * r:
+        raise ValueError("pulled_ring's rim t must be narrower than the ring's diameter (t < 2 r): a ring with a hole")
+    E = _stiffness(modulus, material)
+    ri, ro = r - t / 2, r + t / 2
+    e = _ring_shift(t, r)
+    rn = r - e
+    A = t * b
+    m0 = (r - e) / math.pi
+    peak = 0.0
+    for s_th in (0.0, 1.0):                            # under the load, at the sides
+        n, m = s_th / 2, m0 - r / 2 * s_th
+        for rho in (ri, ro):
+            peak = max(peak, abs(n / A + m * (rho - rn) / (A * e * rho)))
+    return abs(load) * peak / E
+
+
 # ---------------------------------------------------------------- plates
 def clamped_plate(t: float, deflection: float, r: float, load: str = "uniform", contact_r: float | None = None,
                   nu: float = 0.35) -> float:
@@ -409,10 +521,12 @@ def _torsion_section(d, d_in, b, t):
     return "rect", _rect_torsion(b, t) + (b, t)
 
 
-def torsion(twist: float, length: float, d: float | None = None, d_in: float = 0.0, b: float | None = None,
-            t: float | None = None, nu: float = 0.35) -> float:
+def torsion(twist: float | None = None, length: float | None = None, d: float | None = None, d_in: float = 0.0,
+            b: float | None = None, t: float | None = None, nu: float = 0.35, *, torque: float | None = None,
+            modulus: float | None = None, material: str | None = None) -> float:
     """Peak strain of a rod or a blade twisted `twist` degrees over `length` mm (one end turned
-    against the other), as an equivalent bending strain to compare with a strain limit:
+    against the other), or carrying `torque` (N mm; makerlib 0.24), as an equivalent bending strain
+    to compare with a strain limit:
 
       round   d (a tube: d_in, its bore): the shear strain at the outside is gamma = (d/2) theta / L
       rect    b x t (a blade; b and t either way round): gamma = k t theta / L, k from 0.675 (a
@@ -428,8 +542,23 @@ def torsion(twist: float, length: float, d: float | None = None, d_in: float = 0
     blade is taken as its bounding rectangle (it strains no less than that). Stress
     concentrations at a sharp change of section are left out: round the roots.
 
+    torque instead of twist and length: the peak shear stress tau = torque / (the section's
+    torsion modulus: torsion_torque(1, ...)), and the strain sqrt(3) tau / E, E the modulus (MPa:
+    modulus=, or material= from makerlib.fit.modulus, default the default material's): the same
+    equivalent strain (sqrt(3) gamma / (2 (1 + nu)) is sqrt(3) tau / E).
+
         torsion(twist=5, length=100, b=8.66, t=2.5)        # a toilet roll spindle's blade, 5 degrees over 100 mm
+        torsion(torque=300, b=8.66, t=2.5)                 # 0.3 N m through one blade, PLA: 0.0100
     """
+    if torque is not None:
+        if twist is not None or length is not None:
+            raise ValueError("torsion takes a twist and its length, or a torque, not both")
+        _torsion_section(d, d_in, b, t)
+        return math.sqrt(3) * abs(torque) / torsion_torque(1.0, d, d_in, b, t) / _stiffness(modulus, material)
+    if twist is None or length is None:
+        raise ValueError("torsion needs twist (degrees) and length (mm), or torque= (N mm)")
+    if modulus is not None or material is not None:
+        raise ValueError("modulus and material are for torque=: a twist's strain needs no stiffness")
     _positive(length=length)
     kind, rect = _torsion_section(d, d_in, b, t)
     theta = math.radians(abs(twist)) / length
@@ -472,9 +601,10 @@ _records: list = []                                # open recording() lists
 
 
 class StrainWarning(UserWarning):
-    """makerlib 0.22.1 reported, instead of refusing, a strain that a corrected strain model or a
-    new check put over a limit it passed before. 0.23 refuses every strain over its limit, so
-    nothing raises it any more: it is kept so that code that filters it still imports."""
+    """A strain that a corrected strain model puts over a limit it passed before, kept at its old
+    number for one release instead of refused (makerlib 0.22.1 did this; 0.23 raised it nowhere).
+    0.24 raises it for one model: SnapPeg's lever measured to the barb (arm=None keeps 0.23's
+    number where only that is within the limit)."""
 
 
 class recording:

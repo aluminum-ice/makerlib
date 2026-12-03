@@ -298,9 +298,29 @@ class FlexTab(flex.Flexing):
         tongue = union()(*self._parts())
         return (offset(r=self.slot)(tongue) - tongue) * self._keep()
 
-    def cutter(self):
+    def cutter(self, fast: bool = True):
+        """The slot through the plate, with its chamfer (see the class). fast (default True, makerlib
+        0.24) makes the pad's 45 degree chamfers as cones and runs the outer ones on past the face,
+        so no slab is needed over them: about 1.8x faster to render (the Flipper Wi-Fi cap's button
+        in a plate: 2.83 -> 1.55 s), the same surfaces to a facet. fast=False is 0.23's (hulls of
+        EPS slabs of offset outlines, and a slab over the face), kept for one release."""
         c = self.chamfer
         cut = _through_plate(self.slot_2d(), self.plate_t)
+        if c > 0 and fast:
+            s, pad, nw = self.slot, self.pad_d, self.neck_w
+            neck = translate([-nw / 2, 0])(square([nw, self.length + s + OVERSHOOT]))
+
+            def neck_hull(g0, g1, z0, z1):
+                def slab(g, z):
+                    return translate([0, 0, z])(linear_extrude(EPS)(offset(r=g)(neck) if g > 0 else offset(delta=g)(neck)))
+                return hull()(slab(g0, z0), slab(g1, z1))
+            up = c + OVERSHOOT                                  # the outer chamfer runs on past the face
+            outer = (translate([0, 0, -c])(cylinder(d1=pad + 2 * s, d2=pad + 2 * s + 2 * up, h=up))
+                     + neck_hull(s, s + up, -c, OVERSHOOT))
+            inner = (translate([0, 0, -c - EPS])(cylinder(d1=pad + 2 * EPS, d2=pad - 2 * (c + EPS), h=c + 2 * EPS))
+                     + neck_hull(0, -(c + EPS), -c - EPS, EPS))
+            keep = translate([0, 0, -c])(linear_extrude(c + OVERSHOOT)(self._keep()))
+            return cut + (outer - inner) * keep
         if c > 0:
             def slab(shape, z):
                 return translate([0, 0, z])(linear_extrude(EPS)(shape))
@@ -964,10 +984,9 @@ class SeamClip(flex.Flexing):
         return L, self.lip_edge + self._c - self.wedge_w()
 
     def strain(self) -> float:
+        """flex.cantilever_on_arm: the flange on the plate's arm (see the class)."""
         L, a = self.lever()
-        tf, tp = self.flange_t, self.plate_t
-        k = self.barb / (L * (L / (3 * tf ** 3) + a / tp ** 3))
-        return k / (2 * min(tf, tp) ** 2)
+        return flex.cantilever_on_arm(self.flange_t, self.plate_t, self.barb, L, a)
 
     def section(self):
         """The clip's section (see the class for its frame)."""
@@ -1022,7 +1041,15 @@ class SnapPeg(flex.Flexing):
     (with a lead-in, running OVERSHOOT below). Both print upright without support: the barb's and
     the groove's faces are 45 degrees or steeper. The prongs' bending strain as the barb passes
     the neck is checked against the limit for material / use / layers (PLA, "repeated": 2 %;
-    max_strain sets it outright): a short, fat peg with a big barb would crack, so it's refused."""
+    max_strain sets it outright): a short, fat peg with a big barb would crack, so it's refused.
+
+    arm: the prongs' lever, from the slit's root to where the neck pushes them (see strain()):
+    "barb" (makerlib 0.24: to the barb's land, where the neck touches it) or "tip" (0.23: the
+    prong's whole length, slit_h, which put the strain 1.3-1.8x low). None (the default) is "barb",
+    except where only "tip" is within the limit: that peg keeps 0.23's number for this release, with
+    a flex.StrainWarning (the Pi 5 rack's and the default peg, d 5, h 9, barb 0.3, snug: 2.3 %
+    measured to the barb, 1.46 % to the tip). Give arm="barb" to refuse it, or arm="tip" to keep
+    0.23's model without the warning."""
     d: float = 5.0
     h: float = 9.0
     barb: float = 0.3
@@ -1031,6 +1058,7 @@ class SnapPeg(flex.Flexing):
     release: float = 45.0
     fit: str | float = "snug"
     tip: float = 0.5
+    arm: str | None = None
     KIND = "snap-peg"
     WHAT = "the prongs passing the neck"
     FIX = "make the peg longer or the barb smaller"
@@ -1046,6 +1074,10 @@ class SnapPeg(flex.Flexing):
             raise ValueError("release is the barb's back face from the axis: 30 to 90 degrees")
         if self.barb_z() < 1.0 or self.slit_h > self.h - 1.0:
             raise ValueError("the peg is too short for its barb and slit")
+        if self.arm not in (None, "barb", "tip"):
+            raise ValueError('arm must be None, "barb" (the lever to the barb\'s land) or "tip" (0.23\'s: the slit\'s length)')
+        if self.lever() <= 0:
+            raise ValueError("the slit must reach down past the barb (slit_h): the prongs don't flex")
         self.check_strain()
 
     def travel(self) -> float:
@@ -1064,13 +1096,48 @@ class SnapPeg(flex.Flexing):
         x = 2 * (r * r - a * a) ** 1.5 / (3 * area)
         return max(r - x, x - a)
 
+    def lever(self, arm: str | None = "barb") -> float:
+        """The prong's lever (mm) from the slit's root (z = h - slit_h): to the barb's land's lower
+        edge (arm="barb"), or the slit's whole length (arm="tip", 0.23's)."""
+        if arm == "tip":
+            return self.slit_h
+        return self.barb_z() + self._rise() - (self.h - self.slit_h)
+
+    def _arm(self) -> str:
+        """The arm the strain is measured with: arm, or for None "barb" unless only "tip" is within
+        the limit (0.23's number kept for this release, with a StrainWarning)."""
+        if self.arm is not None:
+            return self.arm
+        limit = flex.block_limit(self)
+        if self._strain("barb") > limit and self._strain("tip") <= limit:
+            import warnings
+            warnings.warn(f"SnapPeg(d={self.d:g}, h={self.h:g}, barb={self.barb:g}): its prongs bend "
+                          f"{100 * self._strain('barb'):.2f} % measured to the barb (makerlib 0.24), over "
+                          f"{100 * limit:.1f} %; it keeps 0.23's {100 * self._strain('tip'):.2f} % (measured to the "
+                          "prong's tip) for this release: make the peg longer (h, slit_h) or the barb smaller, or "
+                          "pass arm='tip' to keep the old model", flex.StrainWarning, stacklevel=4)
+            return "tip"
+        return "barb"
+
+    def _strain(self, arm: str) -> float:
+        return flex.cantilever(2 * self.prong_c(), self.travel(), self.lever(arm))
+
     def strain(self) -> float:
-        """The prongs' peak bending strain as the barb passes the neck: each prong a cantilever
-        slit_h long, pushed travel() at its tip, its outer fibre prong_c() from the neutral axis:
-        3 c travel / slit_h^2 (flex.cantilever of a section 2 c thick; 1.5 t d / L^2 for a
-        rectangle). makerlib 0.22.0 pushed it the whole barb and took the prong as a rectangle
-        (d - slit) / 2 thick: 1.5x too far and 17 % too thin at the defaults."""
-        return flex.cantilever(2 * self.prong_c(), self.travel(), self.slit_h)
+        """The prongs' peak bending strain as the barb passes the neck: each prong a cantilever from
+        the slit's root, pushed travel() where the neck touches it, its outer fibre prong_c() from
+        the neutral axis: 3 c travel / L^2 (flex.cantilever of a section 2 c thick; 1.5 t d / L^2
+        for a rectangle), L = lever().
+
+        Where the neck touches (makerlib 0.24): a cantilever pushed at one point bends further
+        everywhere beyond it, so a prong whose barb's land (the barb's widest part, 0.6 long) lies
+        in the neck touches it only at the land's lower edge, where the back face meets it: L runs
+        from the slit's root to there (barb_z() + the back face's rise). The prong bends past that
+        point without load. 0.23 took L as the slit's length (the prong pushed at its tip), which
+        at the defaults (L 5.35, not 6.75) is 1.59x low; the land's middle (5.65) would give 1.43x.
+        makerlib 0.22.0 also pushed it the whole barb and took the prong as a rectangle (d - slit)
+        / 2 thick: 1.5x too far and 17 % too thin at the defaults. See arm for the pegs that keep
+        0.23's number."""
+        return self._strain(self._arm())
 
     def _rise(self) -> float:
         return 0.0 if self.release >= 90 else self.barb / math.tan(math.radians(self.release))
