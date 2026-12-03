@@ -67,10 +67,11 @@ ROUND = [
 
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip(old, kw):
-    same(ml.round_clip(**kw, max_strain=1), old.round_clip(**kw))             # 0.23 refuses some: geometry only
+    same(ml.round_clip(**kw, max_strain=1, fast=False), old.round_clip(**kw))  # 0.23 refuses some: geometry only
     k2 = {k: v for k, v in kw.items() if k != "length"}
     same(ml.round_clip_2d(**k2, max_strain=1), old.round_clip_2d(**k2))
-    geo = {k: v for k, v in ml.clip_interface(kw["d"], kw.get("wall", 2.0)).items()
+    # 0.24: a gap not given is 60 degrees only within the limit (else the narrowest that is): give 0.22's 60
+    geo = {k: v for k, v in ml.clip_interface(kw["d"], kw.get("wall", 2.0), opening_angle=60).items()
            if k in old.clip_interface(kw["d"], kw.get("wall", 2.0))}
     assert geo == old.clip_interface(kw["d"], kw.get("wall", 2.0))
 
@@ -126,7 +127,7 @@ def test_flex_tab_and_strip_with_a_nub(old):
     for new, was in ((ml.FlexTab(), old.FlexTab()), (ml.FlexTab(chamfer=1), old.FlexTab(chamfer=1)),
                      (ml.FlexStrip(), old.FlexStrip()), (ml.FlexStrip(nub_up=False, nub=(4, 2, 1)),
                                                          old.FlexStrip(nub_up=False, nub=(4, 2, 1)))):
-        same(new.cutter(), was.cutter())
+        same(new.cutter(fast=False) if isinstance(new, ml.FlexTab) else new.cutter(), was.cutter())
         same(new.nub_solid(), was.nub_solid())
         assert new.strain() == was.strain()
 

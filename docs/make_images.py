@@ -217,6 +217,22 @@ GALLERIES = {
         ('airtag_pocket', 'an AirTag in its pocket, halved', '[(half(cube([40, 40, 9]).translate([-20, -20, 0]) - airtag_pocket(9.0, 0.2).translate([0, 0, 9])), BLUE, 1), (half(lathe(airtag_profile()).translate([0, 0, 0.1])), GREY, 1)]'),
         ('profiled_extrude(square_end=)', 'square along a strip, run out at 45°', 'profiled_extrude(square([40, 12]), 6, top=("round", 1.5), bottom=("round", 1.5), square=square([20, 5]).translate([10, -5]), square_end="45")'),
     ]),
+    "release024": ("0.24: faster by default, and new joints and cups", [
+        ('Dovetail', 'a sliding dovetail: socket and tail', '[(translate([-10, 0, -6])(cube([20, 30, 6])) - Dovetail(6, 3, 30).socket(), GREY, 1.0), (translate([0, 14, 9])(mirror([0, 0, 1])(Dovetail(6, 3, 30).tail() + translate([-10, 0, -3])(cube([20, 30, 3])))), ORANGE, 1.0)]'),
+        ('TongueGroove(outline=)', 'a tongue and groove round a D outline', '[(half(linear_extrude(6)(offset(delta=3)(polygon(arc_points(0, 0, 20, -90, 90, 32) + [(-10, 20), (-10, -20)]))).translate([0, 0, -6]) - TongueGroove(outline=arc_points(0, 0, 20, -90, 90, 32) + [(-10, 20), (-10, -20)]).groove()), GREY, 1.0), (half(TongueGroove(outline=arc_points(0, 0, 20, -90, 90, 32) + [(-10, 20), (-10, -20)]).gasket().translate([0, 0, -3.0])), BLUE, 1.0), (half(mirror([0, 0, 1])(TongueGroove(outline=arc_points(0, 0, 20, -90, 90, 32) + [(-10, 20), (-10, -20)]).tongue()).translate([0, 0, 4]) + linear_extrude(2)(offset(delta=3)(polygon(arc_points(0, 0, 20, -90, 90, 32) + [(-10, 20), (-10, -20)]))).translate([0, 0, 4])), ORANGE, 1.0)]'),
+        ('cell_tray(corner_r=)', "the Altoids insert's rounded cells", 'cell_tray(rounded_rect([89.67, 55.08], 12.25), 18.55, cells=(3, 2), floor_r=1.5, corner_r=1.5)'),
+        ('recess(draft=)', 'a pocket whose walls lean out 15°', 'half(translate([-22, -16, -6])(cube([44, 32, 6])) - recess(square([30, 20], center=True), 4, draft=15))'),
+        ('Nesting', 'cups stacked at their pitch, not wedged', '[(half(vase_body(lambda z, ph: 15 + 0.1763 * z, [0, 30], vase=False)).translate([0, 0, i * Nesting(10, 1.0, lift=2).pitch]), c, 1.0) for i, c in enumerate([GREY, BLUE, ORANGE])]'),
+        ('radial_solid', 'a cup with a pour spout', 'radial_solid(lambda z, ph: 15 + 0.18 * z + max(0, z - 18) * 0.7 * max(0, 1 - abs(ph - 3.14159) / 0.45), [0, 18, 22, 26, 30, 34], 96)'),
+        ('vase_body', 'a cup shelled, or solid for vase mode', '[(half(vase_body(lambda z, ph: 15 + 0.1763 * z, [0, 30], vase=False)), BLUE, 1.0), (vase_body(lambda z, ph: 15 + 0.1763 * z, [0, 30]).translate([45, 0, 0]), ORANGE, 1.0)]'),
+        ('PegKnob(back=, tip_style=)', 'a chamfered back, domed peg tips', "PegKnob(hex_profile(15, center=True), 9, groove=1.5, back=0.8, tip=1.5, tip_style='dome').knob()"),
+        ('round_clip(6)', 'no wall or gap given: a 105° gap, by strain', 'round_clip(6)'),
+        ('profiled_extrude', 'one hull: the default since 0.24', "profiled_extrude(rounded_rect([40, 30], 6), 12, top=('round', 3), bottom=1.5, convex=True)"),
+        ('edge_ring', 'a rounded top, a chamfered pocket', "linear_extrude(12)(rounded_rect([40, 30], 5, center=True)) - edge_ring([40, 30], 5, ('round', 2)).translate([0, 0, 12]) - linear_extrude(10)(rounded_rect([28, 18], 3, center=True)).translate([0, 0, 4]) - edge_ring([28, 18], 3, 1.5, side='inside').translate([0, 0, 12])"),
+        ('cord_tunnel', 'a lanyard tunnel: tori and cones, halved', "half(cylinder(d=26, h=10) - cord_tunnel('550', spacing=12, depth=7).translate([0, 0, 10]))"),
+        ('FlexTab.cutter()', "the button's slot, chamfered with cones", 'translate([-8, -8, -2])(cube([16, 20, 2])) - FlexTab(chamfer=0.8).cutter() + FlexTab(chamfer=0.8).nub_solid()'),
+        ('LocLine.socket_profile()', "the socket's profile, lathed, halved", "half(cylinder(d=24, h=16).translate([0, 0, -16]) - lathe(LocLine('1/2').socket_profile(through=2)))"),
+    ]),
 }
 
 

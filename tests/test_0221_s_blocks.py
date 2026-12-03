@@ -89,7 +89,10 @@ def test_snap_peg_strain():
     assert sp.strain() == pytest.approx(3 * sp.prong_c() * sp.travel() / 6.75 ** 2)
     old = flex.cantilever(2.5 - 0.6, 0.3, 6.75)                           # 0.22.0's model (a rectangle, the whole barb)
     assert (round(sp.strain(), 4), round(old, 4)) == (0.0146, 0.0188)
-    assert ml.SnapPeg(fit="free").strain() == pytest.approx(ml.SnapPeg().strain() * (0.3 - 0.25) / 0.2)
+    assert ml.SnapPeg(fit="free", arm="tip").strain() == pytest.approx(ml.SnapPeg(arm="tip").strain() * (0.3 - 0.25) / 0.2)
+    # 0.24: the lever runs to the barb's land; the default peg keeps 0.23's (tip) number this release
+    assert ml.SnapPeg(fit="free").strain() == pytest.approx(ml.SnapPeg(fit="free", arm="barb").strain())
+    assert ml.SnapPeg(fit="free").strain() > ml.SnapPeg(fit="free", arm="tip").strain()
     assert sp.interface()["strain"] == 0.0146
 
 

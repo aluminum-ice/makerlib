@@ -65,8 +65,8 @@ def test_u_clip(old, kw):
     dict(d=6, lip=(3, 40)),
 ])
 def test_round_clip(old, kw):
-    same(ml.round_clip(**kw, max_strain=1), old.round_clip(**kw))             # 0.23 refuses some: geometry only
-    same(ml.round_clip(**kw, outside=None, web_r=0, neck_r=0, jaw_r=0, max_strain=1), old.round_clip(**kw))
+    same(ml.round_clip(**kw, max_strain=1, fast=False), old.round_clip(**kw))  # 0.23 refuses some: geometry only
+    same(ml.round_clip(**kw, outside=None, web_r=0, neck_r=0, jaw_r=0, max_strain=1, fast=False), old.round_clip(**kw))
 
 
 def test_inset_slot(old):
@@ -86,7 +86,7 @@ def test_spring_clip(old, kw):
 @pytest.mark.parametrize("kw", [{}, dict(pad_d=5, neck_w=3.76, length=7.65, plate_t=2, slot=0.5, chamfer=1, nub=(2.5, 0.4, 1.5))])
 def test_flex_tab(old, kw):
     a, b = ml.FlexTab(**kw), old.FlexTab(**kw)
-    same(a.cutter(), b.cutter())
+    same(a.cutter(fast=False), b.cutter())
     same(a.nub_solid(), b.nub_solid())
 
 
@@ -98,7 +98,7 @@ LIPS = [dict(), dict(lip_h=4, ring_t=1.2, bead=0.5, bead_flat=1, flex=20), dict(
 @pytest.mark.parametrize("kw", LIPS)
 def test_lip_joint(old, kw):
     o = ml.rounded_rect([60, 40], 6)
-    a, b = ml.LipJoint(o, **kw), old.LipJoint(o, **kw)
+    a, b = ml.LipJoint(o, **kw, fast=False), old.LipJoint(o, **kw)   # 0.24: fast=False is 0.23's bead
     same(a.recess(20), b.recess(20))
     same(a.ring(12), b.ring(12))
     same(a.ring(12, hanging=True), b.ring(12, hanging=True))
