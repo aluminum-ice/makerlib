@@ -90,7 +90,7 @@ def _positions(spec, lo: float, hi: float, t: float, what: str):
 
 def profile_tray(profile2d, length: float, wall: float, floor: float | None = None, end_t=None,
                  side_h: float | None = None, dividers=(1, 1), divider_t: float | None = None,
-                 axis: str = "y"):
+                 axis: str = "y", straight: bool = False):
     """An open-top bin or drawer whose end view is `profile2d`: the end plates (and any cross
     dividers) keep the whole profile, the side walls stop at side_h so the top is open, and the
     pocket is the profile moved in by `wall` (by `floor` along the bottom edge).
@@ -115,9 +115,13 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
                for across, and from the front for along. Cross dividers keep the whole profile,
                like the end plates; lengthwise ones run front to back, the profile's full height
     divider_t  divider thickness, mm (default: wall)
+    straight   True: the pocket's sides go straight up from its widest point to side_h, so a
+               side_h above that point leaves a flat-topped wall instead of one leaning in over
+               the pocket (the Modular drawer's: side walls 1.5 below its top, pocket straight)
 
         sci_fi = profile_tray(chamfer_corners_2d([83.5, 40], 5), 80, 2, dividers=(2, 2))
         hive = profile_tray(hex_profile(65), 75, 2)
+        modular = profile_tray(fit.drawer_profile(), 90, 1.2, side_h=73.1, straight=True)
     """
     pts = _profile_points(profile2d, "profile_tray")
     if axis not in ("x", "y"):
@@ -148,6 +152,8 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
     cut2d = polygon(pocket)
     if max(top) - min(top) > 1e-6:
         cut2d = union()(cut2d, translate([min(top), pv1 - EPS])(square([max(top) - min(top), v1 - pv1 + EPS + OVERSHOOT])))
+    if straight and side_h > v_w + 1e-9:
+        cut2d = union()(cut2d, translate([pu0, v_w - EPS])(square([pu1 - pu0, v1 - v_w + EPS + OVERSHOOT])))
     full = polygon(pts)
     low = full if side_h >= v1 - 1e-9 else intersection()(
         full, translate([u0 - 1, v0 - 1])(square([u1 - u0 + 2, side_h - v0 + 1])))
@@ -203,11 +209,17 @@ class DrawerFit:
                outline moved in by `lip`, which the drawer stops against (Modular Drawers: 5 x
                2.5). None: the cavity is blind and the carcass's own back stops the drawer
     recess     how far the drawer's front sits inside the carcass's face, mm
+    clear      "hole", "part" or "both": which side the fit comes off (above)
+    stop_chamfer  a 45 degree chamfer round the stop's opening on both its faces, mm
+               (Modular Drawers: its edge, 0.4)
 
     cavity() is the carcass's cutting tool, made the way carcasses print, on their back with the
     slots opening up: the mouth is z = 0 and the cavity goes down (-z), the profile's u along x
-    and v along y; it overshoots above the mouth (and through the stop). seat(drawer) moves a
-    drawer made by profile_tray (front at y = 0, up z) to where it sits in that cavity.
+    and v along y; it overshoots above the mouth (and through the stop). drawer_points() and
+    drawer_profile() are the drawer's end view moved to stand where the profile does (its
+    bounding box's corner on the profile's: a corner-anchored profile gives a drawer on v = 0, as
+    profile_tray wants it), and seat(drawer) moves a drawer made by profile_tray from them (front
+    at y = 0, up z) to where it sits in that cavity: drawer_offset across, recess in.
 
         fit = DrawerFit(chamfer_corners_2d([40, 40], 5), 80, fit=1.0, lead_in=1, recess=1)
         base -= fit.cavity().translate([2.75, 2.75, 84])
@@ -220,6 +232,7 @@ class DrawerFit:
     stop: tuple | None = None
     recess: float = 0.0
     clear: str = "hole"
+    stop_chamfer: float = 0.0
 
     def __post_init__(self):
         pts = _profile_points(self.profile2d, "DrawerFit")
@@ -229,10 +242,13 @@ class DrawerFit:
             raise ValueError("DrawerFit needs depth > 0 and lead_in, recess and fit >= 0")
         c = clearance(self.fit)
         shrink, grow = {"hole": (0.0, c / 2), "part": (c / 2, 0.0), "both": (c / 4, c / 4)}[self.clear]
-        self._drawer = _inset(pts, shrink) if shrink else pts
+        drawer = _inset(pts, shrink) if shrink else pts
         self._cavity = _inset(pts, -grow) if grow else pts
-        if not self._drawer:
+        if not drawer:
             raise ValueError("the fit leaves no drawer: a smaller fit or a bigger profile")
+        (a, b, _, _), (c0, d0, _, _) = _bbox(pts), _bbox(drawer)
+        self._shift = (c0 - a, d0 - b) if shrink else (0, 0)    # where the drawer stands in the profile's frame
+        self._drawer = [(x - self._shift[0], y - self._shift[1]) for x, y in drawer] if shrink else pts
         if self.lead_in > self.cavity_depth:
             raise ValueError("the lead-in is deeper than the cavity")
         if self.stop is not None:
@@ -242,6 +258,8 @@ class DrawerFit:
             self._opening = _inset(self._cavity, lip)
             if not self._opening:
                 raise ValueError(f"a lip of {lip} closes the stop's opening: a smaller lip")
+        if self.stop_chamfer < 0 or (self.stop_chamfer > 0 and (self.stop is None or 2 * self.stop_chamfer > float(self.stop[0]))):
+            raise ValueError("stop_chamfer needs a stop at least twice as thick, and must be >= 0")
 
     @property
     def clearance(self) -> float:
@@ -257,7 +275,14 @@ class DrawerFit:
         """From the mouth to the outside of the back, when the stop is the back."""
         return self.cavity_depth + (float(self.stop[0]) if self.stop is not None else 0.0)
 
+    @property
+    def drawer_offset(self) -> tuple[float, float]:
+        """(u, v): where the drawer's outline (drawer_points) stands in the profile's frame, the
+        cavity's: fit / 2 each way with clear="part", fit / 4 with "both", 0 with "hole"."""
+        return self._shift
+
     def drawer_points(self):
+        """The drawer's end view, its bounding box's corner on the profile's (see drawer_offset)."""
         return list(self._drawer)
 
     def cavity_points(self):
@@ -284,12 +309,18 @@ class DrawerFit:
         if self.stop is not None:
             t = float(self.stop[0])
             out.append(translate([0, 0, -d - t - OVERSHOOT])(linear_extrude(t + OVERSHOOT + EPS)(polygon(self._opening))))
+            c = self.stop_chamfer
+            if c > 0:
+                wide = _inset(self._opening, -(c + OVERSHOOT))
+                out.append(_loft(self._opening, -d - c, wide, -d + OVERSHOOT))
+                out.append(_loft(wide, -d - t - OVERSHOOT, self._opening, -d - t + c))
         return union()(*out)
 
     def seat(self, drawer):
         """Move a drawer modelled as profile_tray makes it (front at y = 0, running +y, floor on
         z = 0, in the profile's u) to where it sits in cavity(): front `recess` below the mouth."""
-        return translate([0, 0, -self.recess])(rotate([-90, 0, 0])(drawer))
+        u, v = self._shift
+        return translate([u, v, -self.recess])(rotate([-90, 0, 0])(drawer))
 
     def interface(self, id: str = "drawer-fit") -> dict:
         def size(p):
@@ -299,4 +330,5 @@ class DrawerFit:
                 "clear": self.clear, "drawer_mm": size(self._drawer), "cavity_mm": size(self._cavity),
                 "convex": _is_convex(self._cavity), "depth_mm": self.depth, "recess_mm": self.recess,
                 "cavity_depth_mm": self.cavity_depth, "lead_in_mm": self.lead_in,
-                "stop_mm": list(self.stop) if self.stop is not None else None}
+                "stop_mm": list(self.stop) if self.stop is not None else None} | (
+                    {"stop_chamfer_mm": self.stop_chamfer} if self.stop_chamfer else {})

@@ -18,11 +18,11 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from solid2 import cube, linear_extrude, polygon, square, translate, union
+from solid2 import cube, cylinder, hull, linear_extrude, offset, polygon, rotate, square, translate, union
 
 from .fit import EPS, OVERSHOOT, clearance
 from .paths import TrackPath, sweep_path
-from .shapes import _dedupe, prism
+from .shapes import _dedupe, prism, stadium_2d
 
 RIBS = ("square", "trapezoid")
 FILM_SIDES = ("inside", "outside")
@@ -175,15 +175,38 @@ class Tambour:
                 f"radius, a thinner film, or wider gaps")
 
     # ---- the shutter ----
-    def slats(self, length: float) -> list[tuple[float, float]]:
+    def slats(self, length: float, lead: float | None = None, lead_gap: float | None = None) -> list[tuple[float, float]]:
         """(x, width) of each slat along a shutter `length` long: one every pitch from x = 0; the
-        last (leading) slat takes up what is left, so it is slat to slat + pitch wide."""
-        n = math.floor((length + self.gap) / self.pitch + 1e-9)
-        if n < 2:
-            raise ValueError(f"a shutter needs at least 2 slats: length >= {self.pitch + self.slat:g}")
-        out = [(i * self.pitch, self.slat) for i in range(n - 1)]
-        x = (n - 1) * self.pitch
-        return out + [(x, length - x)]
+        last (leading) slat takes up what is left, so it is slat to slat + pitch wide.
+
+        lead      the leading slat's width (mm), at x = length - lead: a wider bar to push, pull or
+                  carry a handle. The plain slats are then laid back from it, every pitch, the
+                  first lead_gap behind it, and the trailing end keeps what is left as bare film
+                  (0 to one pitch): 3d-printy's tea box shutter, 240 long, is lead=3 after a
+                  lead_gap=1, 59 plain slats and 2 of bare film at the tail.
+        lead_gap  the film-only gap before the leading slat (mm; default gap)
+        """
+        if lead is None:
+            if lead_gap is not None:
+                raise ValueError("lead_gap needs lead (the leading slat's width)")
+            n = math.floor((length + self.gap) / self.pitch + 1e-9)
+            if n < 2:
+                raise ValueError(f"a shutter needs at least 2 slats: length >= {self.pitch + self.slat:g}")
+            out = [(i * self.pitch, self.slat) for i in range(n - 1)]
+            x = (n - 1) * self.pitch
+            return out + [(x, length - x)]
+        g = self.gap if lead_gap is None else float(lead_gap)
+        lead = float(lead)
+        if lead <= 0 or g <= 0:
+            raise ValueError("lead and lead_gap must be > 0")
+        if self._top(lead) <= 0:
+            raise ValueError(f"a trapezoid rib's leading slat must be wider than {self.slat - self.rib_top:g}")
+        end = length - lead - g                         # where the last plain slat ends
+        n = math.floor((end - self.slat) / self.pitch + 1e-9) + 1
+        if n < 1:
+            raise ValueError(f"a shutter needs a plain slat before its lead: length >= {lead + g + self.slat:g}")
+        out = [(round(end - self.slat - k * self.pitch, 9), self.slat) for k in range(n)][::-1]
+        return out + [(length - lead, lead)]
 
     def _top(self, w: float) -> float:
         return w - (self.slat - self.rib_top)
@@ -195,77 +218,166 @@ class Tambour:
         pts = [(-w / 2, -t), (w / 2, -t), (w / 2, -t + f), (top / 2, t), (-top / 2, t), (-w / 2, -t + f)]
         return pts if self.film_side == "inside" else [(a, -n) for a, n in pts]
 
-    def profile(self, length: float):
-        """2D side view of the flat shutter in (x, z): the film along z = 0 to film, the slats on it."""
+    def profile(self, length: float, lead: float | None = None, lead_gap: float | None = None):
+        """2D side view of the flat shutter in (x, z): the film along z = 0 to film, the slats on it
+        (lead, lead_gap: as slats())."""
         f, t = self.film, self.slat_t
         top = []
-        for x, w in reversed(self.slats(length)):
+        for x, w in reversed(self.slats(length, lead, lead_gap)):
             s = (w - self._top(w)) / 2
             top += [(x + w, f), (x + w - s, t), (x + s, t), (x, f)]
         return polygon(_dedupe([(0.0, 0.0), (float(length), 0.0)] + top))
 
-    def shutter(self, length: float, handle=None):
+    def shutter(self, length: float, handle=None, lead: float | None = None, lead_gap: float | None = None,
+                pad: float = 0.0):
         """The shutter, printed flat: film on the bed (z = 0), slats up, x from 0 to length (the
-        leading slat at x = length), y from 0 to width. handle=("tab", across, height) stands a tab
-        `across` wide (centred) and `height` tall on the leading slat's top, as thick as that top
-        (("tab", across, height, thickness) to choose). Prints without support."""
-        body = prism(self.profile(length), self.width, "y")
+        leading slat at x = length), y from 0 to width. Prints without support.
+
+          lead, lead_gap  a wider leading slat after its own gap (see slats())
+          pad      fills the last `pad` mm before the leading edge solid to slat_t, across the
+                   whole width: a stiff base for a knob or grip (the pencil box's 12.5)
+          handle   on the leading end, centred across the width, standing on the slats' top:
+            ("tab", across, height[, thickness])  a wall `across` wide and `height` tall on the
+                   leading slat's top, as thick as that top (or `thickness`): the tea box's
+            ("grip", across, along, height, top[, r])  a block `along` long at the leading edge
+                   and `across` wide with round ends, `height` above the slats, its two flanks
+                   hollowed by cylinders of radius r (default 1.25 x its height from the bed)
+                   that touch the bed, so it thins to `top` at the top: the roll top's
+                   (20, 10, 6, 2.5, 8.95)
+            ("knob", across, along, height[, chamfer[, inset]])  a stadium `along` x `across`
+                   (round ends across the width), `inset` back from the leading edge (default
+                   0), `height` above the slats, its top edge chamfered at 45 degrees by
+                   `chamfer`: the pencil box's (24, 9, 6.8, 2, 1.5), on a pad
+            a solid2 object: placed as it is with x = 0 at the leading edge (it should lie at
+                   x <= 0), y = 0 on the shutter's centre line, z = 0 on the bed
+          The grip and the knob stand from the film up (they fill the gaps under them).
+
+            tb.shutter(240, handle=("tab", 40, 5, 3), lead=3, lead_gap=1)        # the tea box's
+            tb.shutter(250.5, handle=("knob", 24, 9, 6.8, 2, 1.5), pad=12.5)     # the pencil box's
+        """
+        body = prism(self.profile(length, lead, lead_gap), self.width, "y")
+        if pad:
+            if not 0 < pad <= length:
+                raise ValueError(f"pad must be > 0 and at most the length ({length:g})")
+            body += translate([length - pad, 0, 0])(cube([pad, self.width, self.slat_t]))
         if handle is None:
             return body
-        if handle[0] != "tab" or len(handle) not in (3, 4):
-            raise ValueError("handle is None or ('tab', across, height[, thickness])")
-        x, w = self.slats(length)[-1]
-        top = self._top(w)
-        across, hgt = float(handle[1]), float(handle[2])
-        th = float(handle[3]) if len(handle) == 4 else top
-        if not 0 < across <= self.width or hgt <= 0 or not 0 < th <= top + 1e-9:
-            raise ValueError(f"the tab must fit on the leading slat: across <= {self.width:g}, thickness <= {top:g}")
-        tab = translate([x + w / 2 - th / 2, (self.width - across) / 2, self.slat_t - EPS])(cube([th, across, hgt + EPS]))
-        return body + tab
+        if not isinstance(handle, (tuple, list)):
+            return body + translate([length, self.width / 2, 0])(handle)
+        kind, *a = handle
+        if kind == "tab":
+            if len(a) not in (2, 3):
+                raise ValueError("handle is None or ('tab', across, height[, thickness])")
+            x, w = self.slats(length, lead, lead_gap)[-1]
+            top = self._top(w)
+            across, hgt = float(a[0]), float(a[1])
+            th = float(a[2]) if len(a) == 3 else top
+            if not 0 < across <= self.width or hgt <= 0 or not 0 < th <= top + 1e-9:
+                raise ValueError(f"the tab must fit on the leading slat: across <= {self.width:g}, thickness <= {top:g}")
+            tab = translate([x + w / 2 - th / 2, (self.width - across) / 2, self.slat_t - EPS])(cube([th, across, hgt + EPS]))
+            return body + tab
+        if kind == "grip" and len(a) in (4, 5):
+            return body + translate([length, self.width / 2, 0])(self._grip(length, *map(float, a)))
+        if kind == "knob" and len(a) in (3, 4, 5):
+            return body + translate([length, self.width / 2, 0])(self._knob(length, *map(float, a)))
+        raise ValueError("handle is None, a solid, ('tab', across, height[, thickness]), "
+                         "('grip', across, along, height, top[, r]) or ('knob', across, along, height[, chamfer[, inset]])")
 
-    def length_for(self, path: TrackPath, s0, s1, overlap: float | None = None) -> float:
+    def _fits(self, length, across, along):
+        if not 0 < across <= self.width or not 0 < along <= length:
+            raise ValueError(f"the handle must fit on the shutter: across <= {self.width:g}, along <= {length:g}")
+
+    def _grip(self, length, across, along, height, top, r=None):
+        """The grip: its leading edge at x = 0 (it lies at x < 0), centred on y = 0, z = 0 the bed."""
+        self._fits(length, across, along)
+        h = self.slat_t + height                         # its top, from the bed
+        r = 1.25 * h if r is None else r
+        if height <= 0 or not 0 < top < along:
+            raise ValueError(f"a grip needs height > 0 and 0 < top < along ({along:g})")
+        if 2 * r <= h:
+            raise ValueError(f"the grip's flank radius r must be more than half its height from the bed ({h / 2:g})")
+        cx = top / 2 + math.sqrt(r * r - (r - h) ** 2)   # the flank cylinders touch the bed; the top is `top` thick
+        block = translate([-along, -across / 2, self.film - EPS])(linear_extrude(h - self.film + EPS)(
+            stadium_2d(along, across)))
+        cyl = rotate([90, 0, 0])(cylinder(r=r, h=across + 2 * OVERSHOOT, center=True))
+        return block - translate([-along / 2 - cx, 0, r])(cyl) - translate([-along / 2 + cx, 0, r])(cyl)
+
+    def _knob(self, length, across, along, height, chamfer=0.0, inset=0.0):
+        """The knob: its leading edge at x = -inset (it lies at x < 0), centred on y = 0, z = 0 the bed."""
+        self._fits(length, across, along + inset)
+        if height <= 0 or inset < 0 or not 0 <= chamfer < min(along / 2, height):
+            raise ValueError(f"a knob needs height > 0, inset >= 0 and 0 <= chamfer < {min(along / 2, height):g}")
+        foot = translate([-inset - along, -across / 2])(stadium_2d(along, across))
+        h = self.slat_t + height
+        body = translate([0, 0, self.film - EPS])(linear_extrude(h - chamfer - self.film + EPS)(foot))
+        if chamfer:
+            c = chamfer
+            body += hull()(translate([0, 0, h - c - EPS])(linear_extrude(EPS)(foot)),
+                           translate([0, 0, h - EPS])(linear_extrude(EPS)(offset(delta=-c)(foot))))
+        return body
+
+    def length_for(self, path: TrackPath, s0, s1, overlap: float | None = None, stop: str | None = None) -> float:
         """The shutter length that closes the opening from s0 to s1 along the path, running
         `overlap` past each end (default one pitch), measured along the film, and rounded up to a
-        whole number of slats (so the leading slat is a plain one)."""
+        whole number of slats (so the leading slat is a plain one).
+
+          stop   "s1" (or "s0", "both"): the shutter stops on a face at that end of the opening
+                 (a block, the channel's end), so it needs no overlap there: the tea box's leading
+                 edge stops on its front block (stop="s1"), its 231.5 opening giving 238, not 242
+        """
+        if stop not in (None, "s0", "s1", "both"):
+            raise ValueError("stop is None, 's0', 's1' or 'both'")
         o = self.pitch if overlap is None else float(overlap)
-        need = path.span_length(s0, s1, u=self._film_u()) + 2 * o
+        ends = 2 - (stop in ("s0", "both")) - (stop in ("s1", "both"))
+        need = path.span_length(s0, s1, u=self._film_u()) + ends * o
         n = math.ceil((need + self.gap) / self.pitch - 1e-9)
         return round(n * self.pitch - self.gap, 6)
 
     # ---- the channel ----
-    def channel(self, path: TrackPath, s0=None, s1=None, depth: float | None = None):
+    def channel(self, path: TrackPath, s0=None, s1=None, depth: float | None = None, segments: int | None = None):
         """Cutter: the channel along the path from s0 to s1 (default the whole path), channel_width
         wide and centred on it, from z = 0 down to -depth (default channel_height), running
         OVERSHOOT above z = 0 so it opens through the face it is cut from. Its ends are square to
         the path: an end is a stop. Translate it to the top of the wall (or of each half's wall,
-        with depth the half's share) and subtract it."""
+        with depth the half's share) and subtract it.
+        segments: None sweeps it with prisms and rotate_extrude, faceted by $fn (seamless on an
+        outline_path); a number makes it one polyhedron, its arcs in steps of at most 360 / segments
+        degrees, seamless on any path (a walk with joints at odd angles): see paths.sweep_path."""
         self.check(path, s0, s1)
         d = self.channel_height if depth is None else float(depth)
         if d <= 0:
             raise ValueError("depth must be > 0")
         c = self.channel_width
-        return sweep_path(translate([-c / 2, -d])(square([c, d + OVERSHOOT])), path, s0, s1)
+        return self._sweep(-c / 2, c / 2, -d, OVERSHOOT, path, s0, s1, segments)
 
-    def walls(self, path: TrackPath, h: float, skin: float = 1.6, inner: float = 1.6, s0=None, s1=None):
+    def walls(self, path: TrackPath, h: float, skin: float = 1.6, inner: float = 1.6, s0=None, s1=None,
+              segments: int | None = None):
         """The solid double wall the channel runs in, from z = 0 to h along the path (s0 to s1):
         `inner` thick inside the channel (toward the bends' centres), `skin` outside it, the
         channel's width between. Subtract channel() from it, translated to z = h, for an open-top
-        track whose floor is h - channel_height above z = 0."""
+        track whose floor is h - channel_height above z = 0. segments: as channel()."""
         if min(h, skin, inner) <= 0:
             raise ValueError("h, skin and inner must be > 0")
         c = self.channel_width
-        return sweep_path(translate([-c / 2 - inner, 0])(square([c + inner + skin, h])), path, s0, s1)
+        return self._sweep(-c / 2 - inner, c / 2 + skin, 0.0, h, path, s0, s1, segments)
 
-    def in_channel(self, path: TrackPath, s0: float, length: float, segments: int = 128):
+    @staticmethod
+    def _sweep(u0, u1, z0, z1, path, s0, s1, segments):
+        if segments is None:
+            return sweep_path(translate([u0, z0])(square([u1 - u0, z1 - z0])), path, s0, s1)
+        return sweep_path([(u0, z0), (u1, z0), (u1, z1), (u0, z1)], path, s0, s1, segments)
+
+    def in_channel(self, path: TrackPath, s0: float, length: float, segments: int = 128,
+                   lead: float | None = None, lead_gap: float | None = None):
         """The shutter bent into the channel, for an assembly view and for checking the fit: its
         slats placed rigidly along the path from s0 (the trailing end) over `length`, centred in
         the channel's width, the film following the path between them. In channel()'s frame: its
-        width runs from z = -(end_clear + width) to -end_clear."""
+        width runs from z = -(end_clear + width) to -end_clear. lead, lead_gap: as slats()."""
         self.check(path, s0, s0 + length)
         uf = self._film_u()
         film = path.band(uf - self.film / 2, uf + self.film / 2, s0, s0 + length, segments)
         parts = [film]
-        for x, w in self.slats(length):
+        for x, w in self.slats(length, lead, lead_gap):
             sc = s0 + x + w / 2
             (px, py), (tx, ty) = path.point(sc), path.tangent(sc)
             parts.append(polygon([(px + a * tx + n * ty, py + a * ty - n * tx)

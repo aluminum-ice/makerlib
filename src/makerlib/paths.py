@@ -21,9 +21,8 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from solid2 import circle, hull, mirror, polygon, rotate, rotate_extrude, translate, union
+from solid2 import circle, hull, linear_extrude, mirror, polygon, polyhedron, rotate, rotate_extrude, translate, union
 
-from .fit import EPS
 from .shapes import _xy, prism
 
 _TOL = 1e-6
@@ -376,34 +375,134 @@ def outline_path(size, r: float, center: bool = True) -> TrackPath:
     return TrackPath(pieces, closed=True)
 
 
-def sweep_path(profile2d, path: TrackPath, s0=None, s1=None):
+def sweep_path(profile2d, path: TrackPath, s0=None, s1=None, segments: int = 64):
     """Sweep a 2D profile along a path from s0 to s1 (default: all of it). The profile is drawn in
     (u, z): u to the right of the direction of travel (outward on an outline; u < 0 inside it), z
-    up. Straight pieces are prisms, arcs rotate_extrude; the ends are cut square to the path.
-    On an arc the profile must stay on the outer side of its centre (r + u > 0).
-    Use it for a channel cut open between two positions, a groove that ends in a stop, a wall
-    along only part of an outline, a bead.
+    up. The ends are cut square to the path. On an arc the profile must stay on the outer side of
+    its centre (r + u > 0). Use it for a channel cut open between two positions, a groove that
+    ends in a stop, a wall along only part of an outline, a bead.
+
+      profile2d  a 2D solid2 object: straight pieces are prisms, arcs rotate_extrude (faceted by
+                 $fn like the rest of the model). The pieces meet face to face, each piece placed
+                 in its neighbouring arc's frame so the shared faces are the same numbers: exact
+                 on an outline_path; on a walk with joints at odd angles an arc-to-line joint can
+                 still differ in the last bit, so pass points there.
+                 Or a list of (u, z) points (a simple polygon): the sweep is ONE polyhedron, its
+                 arcs in steps of at most 360 / segments degrees, seamless on any path.
 
         box - sweep_path(square([2.4, 28]).translate([-1.2, -28]), track, track.s_at(150), track.s_at(-60)).translate([0, 0, h])
+        sweep_path([(-1.2, -28), (1.2, -28), (1.2, 1), (-1.2, 1)], walk, segments=96)    # one polyhedron
     """
     span = path._span(s0, s1)
     whole = path.closed and abs(sum(b - a for _, a, b in span) - path.length) < _TOL
-    pieces = []
+    if isinstance(profile2d, (list, tuple)):
+        return _sweep_points(profile2d, span, whole, segments)
+    # Each arc is a rotate_extrude whose start (angle 0, where its vertices are exact) is anchored
+    # at one end: its start, or its end when only the end meets another piece. A line is built in
+    # an adjacent arc's anchored frame (the same translate/rotate, the same r-translated profile),
+    # running away from the anchor, so where it meets that arc both have the very same vertices.
+    # (0.20 overlapped the pieces by EPS: an arc carried past a tangent point bends away from the
+    # line by ~1e-6 mm, and OpenSCAD 2021 left zero-volume slivers there.)
+    n = len(span)
     flipped = mirror([1, 0])(profile2d)
+
+    def nb(i):
+        if 0 <= i < n:
+            return span[i]
+        return span[i % n] if whole else None
+
+    def ang(p, u):                 # an arc's angle at u: its own end angles exactly at its ends
+        return p.a0 if u < _TOL else p.a1 if u > p.length - _TOL else p.angle(u)
+
+    frames = {}                    # arc index -> (anchor angle, extrude sign: +1 toward larger angles)
     for i, (p, u0, u1) in enumerate(span):
-        # pieces overlap by EPS where they join, so the union is one clean body
-        e0 = EPS if (whole or i > 0) else 0.0
-        e1 = EPS if (whole or i < len(span) - 1) else 0.0
-        if isinstance(p, Line):
-            tx, ty = p.tangent(0)
-            (x, y), L = p.point(u0), u1 - u0 + e0 + e1
-            pieces.append(translate([x - e0 * tx, y - e0 * ty, 0])(rotate([0, 0, p.heading])(prism(flipped, L, "x"))))
-        else:
-            a0, a1 = p.angle(u0 - e0), p.angle(u1 + e1)
-            prof = translate([p.r, 0])(profile2d if p.ccw else flipped)
-            lo = min(a0, a1)
-            pieces.append(translate([p.c[0], p.c[1], 0])(rotate([0, 0, lo])(rotate_extrude(angle=abs(a1 - a0))(prof))))
+        if isinstance(p, Arc):
+            a0, a1 = ang(p, u0), ang(p, u1)
+            if nb(i - 1) is None and nb(i + 1) is not None:
+                frames[i] = (a1, 1 if a0 > a1 else -1)
+            else:
+                frames[i] = (a0, 1 if a1 > a0 else -1)
+
+    def placed(i, a, sign, solid):
+        p = span[i % n][0]
+        body = solid if sign > 0 else mirror([0, 1, 0])(solid)
+        return translate([p.c[0], p.c[1], 0])(rotate([0, 0, a])(body))
+
+    def arc_prof(p):
+        return translate([p.r, 0])(profile2d if p.ccw else flipped)
+
+    pieces = []
+    for i, (p, u0, u1) in enumerate(span):
+        if isinstance(p, Arc):
+            a, sign = frames[i]
+            pieces.append(placed(i, a, sign, rotate_extrude(angle=abs(ang(p, u1) - ang(p, u0)))(arc_prof(p))))
+            continue
+        L = u1 - u0
+        frame = None
+        prev, nxt = nb(i - 1), nb(i + 1)
+        if prev is not None and isinstance(prev[0], Arc) and frames[(i - 1) % n][0] == ang(prev[0], prev[2]):
+            frame = ((i - 1) % n, frames[(i - 1) % n])                   # the arc before, anchored at its end
+        elif nxt is not None and isinstance(nxt[0], Arc):
+            frame = ((i + 1) % n, frames[(i + 1) % n])                   # the arc after, anchored at its start
+        elif prev is not None and isinstance(prev[0], Arc):
+            a_end = ang(prev[0], prev[2])                                # the arc before, at its end
+            frame = ((i - 1) % n, (a_end, 1 if ang(prev[0], prev[1]) > a_end else -1))
+        if frame is None:
+            x, y = p.point(u0)
+            pieces.append(translate([x, y, 0])(rotate([0, 0, p.heading])(prism(flipped, L, "x"))))
+            continue
+        j, (a, sign) = frame
+        # in the anchored frame the arc runs from local angle 0 toward +y; the line lies at y in
+        # [-L, 0], its face at y = 0 the arc's face at angle 0
+        pieces.append(placed(j, a, sign, rotate([90, 0, 0])(linear_extrude(L)(arc_prof(span[j][0])))))
     return pieces[0] if len(pieces) == 1 else union()(*pieces)
+
+
+def _sweep_points(profile, span, whole, segments):
+    """sweep_path with the profile as (u, z) points: one polyhedron."""
+    pts = [tuple(map(float, q)) for q in profile]
+    if len(pts) > 2 and math.dist(pts[0], pts[-1]) < 1e-12:
+        pts.pop()
+    if len(pts) < 3:
+        raise ValueError("a profile given as points needs at least 3 (u, z) points")
+    if segments < 3:
+        raise ValueError("segments must be >= 3")
+    area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(pts, pts[1:] + pts[:1]))
+    if abs(area) < 1e-12:
+        raise ValueError("the profile's points enclose no area")
+    if area < 0:
+        pts = pts[::-1]                                  # counter-clockwise in (u, z)
+    umin, umax = min(q[0] for q in pts), max(q[0] for q in pts)
+    stations = []                                        # (x, y, nx, ny): the centreline point and right normal
+    for p, u0, u1 in span:
+        if isinstance(p, Arc):
+            if p.r + (umin if p.ccw else -umax) <= _TOL:
+                raise ValueError(f"the profile crosses the centre of an arc of radius {p.r:g} (u from {umin:g} to {umax:g})")
+            k = max(1, math.ceil(math.degrees((u1 - u0) / p.r) * segments / 360 - 1e-9))
+        else:
+            k = 1
+        for j in range(k + 1):
+            v = u0 + (u1 - u0) * j / k
+            (x, y), (tx, ty) = p.point(v), p.tangent(v)
+            if stations and j == 0 and math.dist(stations[-1][:2], (x, y)) < 1e-9:
+                continue
+            stations.append((x, y, ty, -tx))
+    if whole and math.dist(stations[0][:2], stations[-1][:2]) < 1e-9:
+        stations.pop()
+    m = len(pts)
+    verts = [[x + u * nx, y + u * ny, z] for x, y, nx, ny in stations for u, z in pts]
+    rings = len(stations)
+    faces = []
+    last = rings if whole else rings - 1
+    for i in range(last):
+        a, b = i * m, ((i + 1) % rings) * m
+        for j in range(m):
+            jn = (j + 1) % m
+            faces += [[a + j, a + jn, b + jn], [a + j, b + jn, b + j]]
+    if not whole:
+        faces.append(list(range(m - 1, -1, -1)))
+        faces.append([(rings - 1) * m + j for j in range(m)])
+    return polyhedron(points=verts, faces=faces)
 
 
 def stroke_2d(points, width: float, closed: bool = False):
