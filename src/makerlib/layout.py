@@ -1,5 +1,5 @@
 """
-Layout helpers: put copies of a shape at a set of points.
+Layout helpers: put copies of a shape at a set of points (a honeycomb's too: hex_grid).
 Points are (x, y) or (x, y, z) tuples; every function returns plain lists so they can be
 inspected, recorded as interface data, or fed to place().
 """
@@ -95,3 +95,72 @@ def row(n: int, item: float, wall: float, end_wall: float | None = None, origin:
     if item <= 0 or wall < 0 or (end_wall is not None and end_wall < 0):
         raise ValueError("item must be > 0 and walls >= 0")
     return Row(n, float(item), float(wall), float(wall if end_wall is None else end_wall), float(origin))
+
+
+@dataclass(frozen=True)
+class HexGrid:
+    """A honeycomb of hexagon centres (see hex_grid())."""
+    cols: int
+    rows: int
+    across_flats: float
+    flats: str = "y"
+    gap: float = 0.0
+    origin: tuple = (0.0, 0.0)
+
+    @property
+    def pitch(self) -> tuple[float, float]:
+        """(along the columns' axis, across them): af + gap between neighbours in a column (or
+        row), (af + gap) cos 30 between columns (rows)."""
+        p = self.across_flats + self.gap
+        return p, p * math.sqrt(3) / 2
+
+    def at(self, i: int, j: int) -> tuple[float, float]:
+        """The centre of cell (i, j): column i, row j (flats="y"), or row j, column i (flats="x")."""
+        p, q = self.pitch
+        ox, oy = self.origin
+        if self.flats == "y":
+            return ox + i * q, oy + j * p + (p / 2 if i % 2 else 0.0)
+        return ox + i * p + (p / 2 if j % 2 else 0.0), oy + j * q
+
+    def cells(self) -> list:
+        """Every (i, j), row by row."""
+        return [(i, j) for j in range(self.rows) for i in range(self.cols)]
+
+    @property
+    def points(self) -> list:
+        """Every centre, in the order of cells(): for place()."""
+        return [self.at(i, j) for i, j in self.cells()]
+
+    def neighbours(self, i: int, j: int) -> list:
+        """The cells of the grid that share a face with (i, j)."""
+        if self.flats == "y":
+            d = 1 if i % 2 else -1          # an odd column is raised: its side neighbours are rows j and j + 1
+            cand = [(i, j - 1), (i, j + 1), (i - 1, j), (i + 1, j), (i - 1, j + d), (i + 1, j + d)]
+        else:
+            d = 1 if j % 2 else -1
+            cand = [(i - 1, j), (i + 1, j), (i, j - 1), (i, j + 1), (i + d, j - 1), (i + d, j + 1)]
+        return [(a, b) for a, b in cand if 0 <= a < self.cols and 0 <= b < self.rows]
+
+
+def hex_grid(cols: int, rows: int, across_flats: float, flats: str = "y", gap: float = 0.0, center: bool = False) -> HexGrid:
+    """A honeycomb: the centres of hexagons across_flats across their flats, faces touching (or
+    `gap` apart), as tiles of hexagonal modules or drawers sit (the HIVE Evo's 81 mm modules).
+
+    flats="y": the hexagons' flats face +-y (hex_profile(center=True)): columns along y, af + gap
+    apart within a column, (af + gap) cos 30 between columns, odd columns raised half a pitch.
+    flats="x": the same turned, rows along x, odd rows shifted half a pitch in +x. Cell (i, j)
+    is column i, row j; center=True puts the middle of the centres' bounding box on (0, 0).
+
+        g = hex_grid(4, 3, 81)
+        wall = place(module, g.points)                 # g.neighbours(1, 1): the six round (1, 1)
+    """
+    if cols < 1 or rows < 1 or across_flats <= 0 or gap < 0:
+        raise ValueError("hex_grid needs cols, rows >= 1, across_flats > 0 and gap >= 0")
+    if flats not in ("x", "y"):
+        raise ValueError('flats is "y" (flats facing +-y, columns of cells) or "x" (rows)')
+    g = HexGrid(cols, rows, float(across_flats), flats, float(gap))
+    if not center:
+        return g
+    xs, ys = zip(*g.points)
+    return HexGrid(cols, rows, float(across_flats), flats, float(gap),
+                   (-(min(xs) + max(xs)) / 2, -(min(ys) + max(ys)) / 2))

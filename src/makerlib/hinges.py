@@ -8,6 +8,9 @@ Hinges and pivots printed without hardware, and the pieces of pinned ones.
   pin_hole      its hole: a sliding fit, gripping it over the last few mm           (rugged_box)
   TiltJoint     a tongue in a fork on a pivot bolt, locked at an angle by a bolt in an arc
                 slot, with an engraved scale of the tilt                              (starlink)
+  PipJoint      a print-in-place rotating joint: a shaft printed in its bore with a named gap
+                ("pip"), 45 degree cones to hold it, and a bed relief so it doesn't fuse
+                                                                  (toilet roll keeper)
 
 Snap pivots:
 
@@ -319,3 +322,175 @@ class TiltJoint:
         return {"id": id, "type": "tilt-joint", "bolt": self.bolt, "hole_d_mm": self.hole_d,
                 "tongue_t_mm": self.tongue_t, "gap_mm": round(self.gap, 3), "lock_r_mm": self.lock_r,
                 "tilt_deg": [self.a0, self.a1], "bolt_length_mm": self.bolt_length()}
+
+
+# ---------------------------------------------------------------- print-in-place pivots
+PIP_FIT = 0.8      # "pip": total clearance on a print-in-place joint's upright faces (0.4 a side)
+
+
+def pip_clearance(fit: str | float) -> float:
+    """Total clearance for a print-in-place fit: "pip" is 0.8 (0.4 radial: the toilet roll
+    keeper's 0.25 fuses or drags; 0.35 to 0.4 is the usual starting point; calibrate with a
+    coupon), other names and numbers as fit.clearance()."""
+    return PIP_FIT if fit == "pip" else clearance(fit)
+
+
+@dataclass
+class PipJoint:
+    """A print-in-place rotating joint: a shaft (a lathe profile) printed inside the bore of the
+    part round it, the two separated by a gap all the way, so it turns as it comes off the bed
+    (a winding knob, a reel's spindle, a turning sleeve: the toilet roll keeper).
+
+    profile    the shaft's outline (r, z) from its bottom to its top, z increasing at every point,
+               every segment upright or sloping at 45 degrees or steeper (no flat ledge to fuse or
+               sag), r > 0: lines between the points, the shaft round the z axis
+    fit        the gap on its upright faces, total (a name, "pip" = 0.8 (0.4 radial), or mm)
+    cone_gap   the gap square to its sloped faces, mm (0.3): the cones that hold it up and down
+    relief     a 45 degree bed relief, mm: if the shaft starts on the bed (z = 0), its bottom edge
+               and the bore's are chamfered apart this much each, so first-layer squish can't
+               bridge the gap (the keeper fuses there: 0.25 radial, square edges). 0: none
+    min_gap    the smallest radial gap on upright faces allowed (0.3), refused below
+
+    Frame: the shaft round the z axis as given, the bed on z = 0. shaft() is the shaft; bore() the
+    cutter for the part round it (the profile grown by the gaps), overshooting its end segments
+    by OVERSHOOT (intersect it with the part's own z range where the part stops). gaps() lists the
+    gap on each segment, axial_play() how far the shaft can move up and down (between the cones
+    that face each way; None: nothing stops it that way).
+
+        pj = PipJoint.journal(20, 5, neck_d=10.6, neck_l=4)          # the keeper's bottom bearing
+        frame -= pj.bore(); spindle += pj.shaft()
+    """
+    profile: tuple
+    fit: str | float = "pip"
+    cone_gap: float = 0.3
+    relief: float = 0.8
+    min_gap: float = 0.3
+
+    def __post_init__(self):
+        pts = [(float(r), float(z)) for r, z in self.profile]
+        if len(pts) < 2:
+            raise ValueError("a PipJoint profile needs at least 2 points (r, z)")
+        for (r0, z0), (r1, z1) in zip(pts, pts[1:]):
+            if z1 <= z0:
+                raise ValueError(f"the profile must climb at every point: ({r0}, {z0}) -> ({r1}, {z1})")
+            if abs(r1 - r0) > (z1 - z0) + 1e-9:
+                raise ValueError(f"the segment ({r0}, {z0}) -> ({r1}, {z1}) is flatter than 45 degrees: it would fuse "
+                                 "or sag; make it a 45 degree cone")
+        if min(r for r, _ in pts) <= 0:
+            raise ValueError("the profile's radius must be > 0")
+        if self.gap < self.min_gap - 1e-9:
+            raise ValueError(f"a radial gap of {self.gap:g} on the upright faces is under the print-in-place minimum "
+                             f"({self.min_gap:g}): fit 'pip' (0.4 radial), or lower min_gap after a coupon")
+        if self.cone_gap < 0.2 or self.relief < 0:
+            raise ValueError("cone_gap must be at least 0.2 and relief >= 0")
+        if self.relief:
+            (r0, z0), (r1, z1) = pts[0], pts[1]
+            if z0 == 0 and (abs(r1 - r0) > 1e-9 or z1 - z0 <= self.relief or r0 - self.relief <= 0):
+                raise ValueError("a bed relief needs the shaft's first segment upright and longer than the relief")
+        self._pts = pts
+
+    @classmethod
+    def pin(cls, d: float, length: float, **kw) -> "PipJoint":
+        """A plain pin d across standing `length` on the bed (it turns; hold it axially yourself)."""
+        return cls(((d / 2, 0.0), (d / 2, float(length))), **kw)
+
+    @classmethod
+    def journal(cls, d: float, length: float, neck_d: float | None = None, neck_l: float = 5.0, **kw) -> "PipJoint":
+        """A journal d across and `length` tall on the bed, then (with neck_d) a 45 degree cone in
+        to a neck neck_d across, neck_l long: the part round it comes over the cone, so the shaft
+        can't lift out (the toilet roll keeper's bottom bearing: 20 x 5, cone to 10.6)."""
+        r = d / 2
+        pts = [(r, 0.0), (r, float(length))]
+        if neck_d is not None:
+            rn = neck_d / 2
+            if not 0 < rn < r:
+                raise ValueError("the neck must be narrower than the journal")
+            pts += [(rn, length + r - rn), (rn, length + r - rn + neck_l)]
+        return cls(tuple(pts), **kw)
+
+    @property
+    def gap(self) -> float:
+        """The radial gap on upright faces: half the fit."""
+        return pip_clearance(self.fit) / 2
+
+    def _bed(self) -> bool:
+        return bool(self.relief) and self._pts[0][1] == 0
+
+    def _segments(self):
+        """[(p0, p1, gap, kind)]: kind "upright", "up" (a cone the part comes over: stops the shaft
+        rising) or "down" (a cone the shaft rests on)."""
+        out = []
+        for p0, p1 in zip(self._pts, self._pts[1:]):
+            dr = p1[0] - p0[0]
+            kind = "upright" if abs(dr) < 1e-9 else ("up" if dr < 0 else "down")
+            out.append((p0, p1, self.gap if kind == "upright" else self.cone_gap, kind))
+        return out
+
+    def _offset_pts(self):
+        """The bore's outline, the profile moved out square to each segment by its gap."""
+        lines = []
+        for (r0, z0), (r1, z1), g, _ in self._segments():
+            L = math.hypot(r1 - r0, z1 - z0)
+            nr, nz = (z1 - z0) / L, -(r1 - r0) / L          # outward: away from the axis side
+            lines.append(((r0 + g * nr, z0 + g * nz), (r1 + g * nr, z1 + g * nz)))
+        out = []
+        o = OVERSHOOT
+        (a0, a1) = lines[0]
+        t = (a0[1] - (self._pts[0][1] - o)) / (a1[1] - a0[1])          # extend the first line down past the bottom
+        out.append((a0[0] - t * (a1[0] - a0[0]), self._pts[0][1] - o))
+        for (p0, p1), (q0, q1) in zip(lines, lines[1:]):
+            dx, dy, ex, ey = p1[0] - p0[0], p1[1] - p0[1], q1[0] - q0[0], q1[1] - q0[1]
+            den = dx * ey - dy * ex
+            if abs(den) < 1e-12:
+                out.append(p1)
+                continue
+            s = ((q0[0] - p0[0]) * ey - (q0[1] - p0[1]) * ex) / den
+            out.append((p0[0] + s * dx, p0[1] + s * dy))
+        (b0, b1) = lines[-1]
+        t = ((self._pts[-1][1] + o) - b1[1]) / (b1[1] - b0[1])
+        out.append((b1[0] + t * (b1[0] - b0[0]), self._pts[-1][1] + o))
+        for (r0, z0), (r1, z1) in zip(out, out[1:]):
+            if z1 <= z0 + 1e-9:
+                raise ValueError("the gaps overlap where the profile turns: longer segments or smaller gaps")
+        return out
+
+    def shaft(self):
+        """The shaft, round the z axis, with its bed relief."""
+        from .shapes import lathe
+        pts = list(self._pts)
+        if self._bed():
+            r0 = pts[0][0]
+            pts = [(r0 - self.relief, 0.0), (r0, self.relief)] + pts[1:]
+        return lathe([(0, pts[0][1]), *pts, (0, pts[-1][1])])
+
+    def bore(self):
+        """Cutter for the part round the shaft: the profile grown by the gaps (and the bed relief),
+        overshooting both ends along the end segments."""
+        from .shapes import lathe
+        pts = self._offset_pts()
+        if self._bed():
+            R, o, e = self._pts[0][0] + self.gap, OVERSHOOT, self.relief
+            pts = [(R + e + o, -o), (R, e)] + pts[1:]        # the bore's bottom edge chamfered out
+        return lathe([(0, pts[0][1]), *pts, (0, pts[-1][1])])
+
+    def gaps(self) -> list:
+        """[{z_mm: [z0, z1], kind, gap_mm}] for each segment of the profile."""
+        return [{"z_mm": [round(p0[1], 3), round(p1[1], 3)], "kind": k, "gap_mm": round(g, 3)}
+                for p0, p1, g, k in self._segments()]
+
+    def axial_play(self) -> dict:
+        """{"up": mm, "down": mm}: how far the shaft can move each way before a cone stops it (the
+        gap square to a cone of slope s is gap / sin(s) along z); None: nothing stops it."""
+        up, down = [], []
+        for (r0, z0), (r1, z1), g, k in self._segments():
+            if k == "upright":
+                continue
+            L = math.hypot(r1 - r0, z1 - z0)
+            (up if k == "up" else down).append(g * L / abs(r1 - r0))
+        return {"up": round(min(up), 4) if up else None, "down": round(min(down), 4) if down else None}
+
+    def interface(self, id: str = "pip-joint") -> dict:
+        return {"id": id, "type": "pip-joint", "fit": self.fit, "radial_gap_mm": round(self.gap, 3),
+                "cone_gap_mm": self.cone_gap, "bed_relief_mm": self.relief if self._bed() else 0.0,
+                "first_layer_gap_mm": round(self.gap + 2 * self.relief, 3) if self._bed() else round(self.gap, 3),
+                "axial_play_mm": self.axial_play(), "segments": self.gaps()}
