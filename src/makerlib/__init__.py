@@ -57,13 +57,14 @@ Modules
   interfaces  check_mate: do two parts' interface records agree?
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance
 """
-__version__ = "0.22.0"
+__version__ = "0.22.1"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
                   USES, LAYERS)
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, taper_factor, cantilever_sections, gusset_cantilever,
-                   fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque)
+                   fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,
+                   StrainWarning)
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadium, shell, slab,
                      chamfer_corners_2d, gusset, tube, box, rounded_polygon, prism, views, flatted_circle, corner_radii, CORNERS,
                      rounded_cuboid, sweep_outline, fillet_ring, round_ring, chamfer_ring, arc_slot, fluted_circle,
@@ -72,7 +73,7 @@ from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadi
                      notched_circle, regular_polygon_points)
 from .paths import TrackPath, outline_path, sweep_path, stroke_2d
 from .tambour import Tambour
-from .screws import (screw_hole, screw_slot, nut_trap, screw, shank_d, bolt_length, head_fits, SCREWS, BOLT_LENGTHS, hex_head,
+from .screws import (screw_interface, screw_hole, screw_slot, nut_trap, screw, shank_d, bolt_length, head_fits, SCREWS, BOLT_LENGTHS, hex_head,
                      head_size)
 from .layout import place, corners, grid, line, polar, mirror_copy, row, Row, hex_grid, HexGrid
 from .patterns import (hole_pattern, custom_pattern, standoffs, HolePattern, PRESETS, perforation, Perforation, HOLE_KINDS,
