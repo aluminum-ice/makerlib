@@ -26,8 +26,8 @@ Every recipe then gets:
 and writes <dir>/scad/<out>.scad, <dir>/stl/<out>.stl|.3mf and <dir>/stl/<out>.build.json
 (the layout of raspberry_pi_5). The build record holds: parameters (and which changed), the recipe's
 sha256, the params file, library version, fit profile, clearances and strain limits, declared
-interfaces, the flexing blocks' strains (`flex`: part, parts, block, what, strain, limit, headroom,
-and a warning for a strain over its limit that is only reported; see Recipe._flex) and the rendered
+interfaces, the flexing blocks' strains (`flex`: part, parts, block, what, strain, limit, headroom;
+see Recipe._flex) and the rendered
 files' hashes/sizes. A parameter can't be named like a built-in option (part, out, check, ...:
 Recipe.param refuses it).
 
@@ -294,10 +294,9 @@ class Recipe:
         block in several parts, a tambour's film in both halves of a case or a snap peg in three
         stacked parts, is listed once), block (its interface type), id (the interface's, or None),
         what (what bends), strain and limit (fractions: 0.012 is 1.2 %), headroom, material, use
-        and layers; and warning, for a strain over its limit that is reported, not refused
-        (flex.StrainWarning). A block checked while building is the same block as another when
-        its type and numbers are (the recording's key: the same block made in several parts, or
-        twice in one); one declared as an interface takes the first block built with its type,
+        and layers (a strain over its limit is refused, so no entry is over). A block checked
+        while building is the same block as another when its type and numbers are (the
+        recording's key: the same block made in several parts, or twice in one); one declared as an interface takes the first block built with its type,
         strain and limit. Two different blocks with the same strain stay two entries.
 
         headroom is the share of the limit left unused: (limit - strain) / limit. 0.4 means the
@@ -512,13 +511,11 @@ def _flex_entries(records, logs: dict) -> list[dict]:
     {part: [flex.recording() entries]}). See Recipe._flex for the entries."""
     out, keys = [], []
 
-    def add(part, block, id, what, strain, limit, material, use, layers, warning, key):
+    def add(part, block, id, what, strain, limit, material, use, layers, key):
         headroom = round(1 - strain / limit, 3) if limit else None
         o = {"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
              "what": what, "strain": strain, "limit": limit, "headroom": headroom, "margin": headroom,
              "material": material, "use": use, "layers": layers}
-        if warning:
-            o["warning"] = warning
         out.append(o)
         keys.append(key)
 
@@ -537,7 +534,7 @@ def _flex_entries(records, logs: dict) -> list[dict]:
                     used_by(o, part)
                 continue
             add(part, rec.get("type"), rec.get("id"), rec.get("what"), rec["strain"], rec["strain_limit"],
-                rec.get("material"), rec.get("use"), rec.get("layers"), rec.get("warning"), _ADOPT)
+                rec.get("material"), rec.get("use"), rec.get("layers"), _ADOPT)
     for part, log in logs.items():
         for e in log:
             k = e.get("key")
@@ -552,8 +549,7 @@ def _flex_entries(records, logs: dict) -> list[dict]:
                     used_by(o, part)
                     o["what"] = o["what"] or e["what"]
                 continue
-            add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"],
-                e.get("warning"), k)
+            add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"], k)
     return out
 
 

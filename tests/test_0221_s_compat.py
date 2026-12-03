@@ -7,6 +7,7 @@ import importlib.util
 import io
 import pathlib
 import subprocess
+import re
 import sys
 import tarfile
 import warnings
@@ -82,8 +83,12 @@ LATCHES = [{}, dict(ring_fit=0.3, clip_fit=0.3, mouth=2.6, hook="open", max_stra
 @pytest.mark.parametrize("kw", LATCHES)
 def test_clip_latch_geometry(old, kw):
     a, b = ml.ClipLatch(**kw), old.ClipLatch(**kw)
-    for f in ("latch", "station", "pin"):
+    for f in ("latch", "station"):
         same(getattr(a, f)(), getattr(b, f)())
+    # 0.23's pin is shapes.lathe's, which writes its profile's whole numbers as floats (0 -> 0.0):
+    # the same numbers (and the same rendered mesh)
+    ints = re.compile(r"(?<![\w.])(-?\d+)(?=[,\]])")
+    assert ints.sub(r"\1.0", a.pin().as_scad()) == ints.sub(r"\1.0", b.pin().as_scad())
     same(a.lugs(4.76), b.lugs(4.76))
     same(a.pin_holes(4.76), b.pin_holes(4.76))
     same(a.pin_holes(4.76, hole_d=2.85), b.pin_holes(4.76, hole_d=2.85))

@@ -12,7 +12,8 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
                   (LipJoint(..., stretches=...) makes one)
   edge_band       the band along a convex outline's inside whose width changes with z: a bead or
                   a groove round a face (LipJoint's)
-  SnapPeg         a split peg that snaps into its socket and holds (stacked trays)
+  SnapPeg         a split peg that snaps into its socket and holds (stacked trays; in
+                  makerlib.flexures since 0.23, still importable from here)
   mate            a part and the hole it goes into, from one 2D outline   (phomemo rod and walls)
   SlideKey        a sliding T-joint (in makerlib.slidekey since 0.23; still importable from here)
 
@@ -30,6 +31,7 @@ from .features import bore
 from .fit import EPS, OVERSHOOT, clearance, slot
 from .screws import screw_hole, shank_d
 from .shapes import sweep_outline
+from .flexures import SnapPeg  # noqa: F401  (moved to flexures in 0.23)
 from .slidekey import GENDERS, KEY_ENDS, SlideKey, _convex_polyhedron, _wedge  # noqa: F401  (moved to slidekey in 0.23)
 
 
@@ -177,7 +179,7 @@ def edge_band(outline2d, d: float, zu, outward: bool = False, face: float | None
 
 # ---------------------------------------------------------------- lip joint
 @dataclass
-class LipJoint:
+class LipJoint(_flex.Flexing):
     """Stepped lip between a box's lower and upper halves (battery_box: lip 4, 0.95 / 0.75).
     The upper half carries a ring of thickness ring_t that slips over a recess in the lower half;
     the recess is ring_t + clearance/2 deep, so the total clearance across the joint is `fit`.
@@ -230,14 +232,13 @@ class LipJoint:
     swap: object = None
     wall: float | None = None
     flex: float | None = None
-    max_strain: float | None = None
-    material: str | None = None
-    use: str = "repeated"
-    layers: str = "along"
+    KIND = "lip-joint"
+    WHAT = "the ring passing the bead"
+    FIX = "a smaller bead, a thinner ring, or pass flex, the height of wall that bends"
 
     def __new__(cls, *args, **kwargs):
         if cls is LipJoint:                  # LipJoint(..., stretches=[...]) makes a SplitLip
-            at = [f.name for f in fields(cls)].index("stretches")
+            at = [f.name for f in fields(cls) if not f.kw_only].index("stretches")
             if kwargs.get("stretches", args[at] if len(args) > at else None) is not None:
                 cls = SplitLip
         return super().__new__(cls)
@@ -257,8 +258,7 @@ class LipJoint:
                                  "or it doesn't snap")
             if self.bead_flat < 0 or 2 * self.bead + self.bead_flat + c > self.lip_h:
                 raise ValueError("the bead (2 x bead + bead_flat + clearance) must fit in the lip's height")
-            _flex.check_block(self, "lip-joint", "the ring passing the bead", self.strain(),
-                             "a smaller bead, a thinner ring, or pass flex, the height of wall that bends")
+            self.check_strain()
 
     def _check_options(self):
         c = clearance(self.fit)
@@ -411,7 +411,7 @@ class LipJoint:
         if self.gap:
             out["gap_mm"] = self.gap
         if self.bead:
-            out.update(bead_mm=[self.bead, self.bead_flat], **_flex.report(self, self.strain()))
+            out.update(bead_mm=[self.bead, self.bead_flat], **self.strain_report())
         if self.swap is not None:
             out["swapped"] = True
         if self.bead and (self.bead_r or self.bead_z is not None):
@@ -667,110 +667,3 @@ class TongueGroove:
                 "gasket_mm": [round(self.gasket_w, 3), round(self.gasket_h, 3)],
                 "room_each_side_mm": round((self.groove_w - self.tongue_w) / 2, 3)} | (
                     {"tongue_tip_h_mm": self.tip_h} if self.tip_h else {})
-
-
-@dataclass
-class SnapPeg:
-    """A split peg that snaps into its socket and holds: parts that stack (trays in a rack, a lid
-    on a box) stay together when you pick them up, and come apart again with a firm pull.
-
-    The peg is a cylinder d across and h tall with a slit down its middle, so its tip is two
-    prongs. Near the tip a barb stands `barb` proud all round; it meets the socket's neck on a 45
-    degree lead-in, the prongs flex in, and it springs out into the socket's groove. `release` is
-    the barb's back face, from the peg's axis: 45 degrees comes apart with a firm pull, 90 is a
-    flat shoulder that doesn't.
-
-        sp = SnapPeg(d=5, h=9)
-        tray = posts + sp.peg().translate([x, y, top]) - sp.socket().translate([x, y, 0])
-
-    peg() stands on z = 0, its tip at h; socket() is the cutting tool, its mouth at z = 0 going up
-    (with a lead-in, running OVERSHOOT below). Both print upright without support: the barb's and
-    the groove's faces are 45 degrees or steeper. The prongs' bending strain as the barb passes
-    the neck is checked against the limit for material / use / layers (PLA, "repeated": 2 %;
-    max_strain sets it outright): a short, fat peg with a big barb would crack, so it's refused."""
-    d: float = 5.0
-    h: float = 9.0
-    barb: float = 0.3
-    slit: float = 1.2
-    slit_h: float | None = None
-    release: float = 45.0
-    fit: str | float = "snug"
-    max_strain: float | None = None
-    tip: float = 0.5
-    material: str | None = None
-    use: str = "repeated"
-    layers: str = "along"
-
-    def __post_init__(self):
-        if self.slit_h is None:
-            self.slit_h = 0.75 * self.h
-        if not 0 < self.barb < self.d / 4 or not 0 < self.slit < self.d / 2:
-            raise ValueError("SnapPeg needs 0 < barb < d/4 and 0 < slit < d/2")
-        if self.slit < 2 * self.barb + 0.2:
-            raise ValueError(f"the slit ({self.slit}) must be wider than both prongs' travel, 2 x barb + 0.2")
-        if not 30 <= self.release <= 90:
-            raise ValueError("release is the barb's back face from the axis: 30 to 90 degrees")
-        if self.barb_z() < 1.0 or self.slit_h > self.h - 1.0:
-            raise ValueError("the peg is too short for its barb and slit")
-        _flex.check_block(self, "snap-peg", "the prongs passing the neck", self.strain(),
-                         "make the peg longer or the barb smaller", was=self._strain_0220())
-
-    def travel(self) -> float:
-        """How far each prong is pushed in as the barb passes the neck: barb - clearance(fit) / 2
-        (the socket is cut clearance / 2 bigger in radius than the peg; as LipJoint's bead)."""
-        return max(0.0, self.barb - clearance(self.fit) / 2)
-
-    def prong_c(self) -> float:
-        """How far the prong's outermost fibre is from its section's centroid (mm): the section is
-        the peg's circle (d) cut by the slit, a circular segment, its chord slit / 2 off the axis;
-        it bends toward the slit, about the axis through its centroid parallel to the chord. The
-        larger of the arc side's r - x and the chord side's x - slit / 2 (x: the centroid,
-        2 (r^2 - a^2)^1.5 / (3 A) from the axis, A the segment's area)."""
-        r, a = self.d / 2, self.slit / 2
-        area = r * r * math.acos(a / r) - a * math.sqrt(r * r - a * a)
-        x = 2 * (r * r - a * a) ** 1.5 / (3 * area)
-        return max(r - x, x - a)
-
-    def strain(self) -> float:
-        """The prongs' peak bending strain as the barb passes the neck: each prong a cantilever
-        slit_h long, pushed travel() at its tip, its outer fibre prong_c() from the neutral axis:
-        3 c travel / slit_h^2 (flex.cantilever of a section 2 c thick; 1.5 t d / L^2 for a
-        rectangle). makerlib 0.22.0 pushed it the whole barb and took the prong as a rectangle
-        (d - slit) / 2 thick (_strain_0220): 1.5x too far and 17 % too thin at the defaults."""
-        return _flex.cantilever(2 * self.prong_c(), self.travel(), self.slit_h)
-
-    def _strain_0220(self) -> float:
-        """makerlib 0.22.0's strain: a rectangle (d - slit) / 2 thick, pushed the whole barb."""
-        return _flex.cantilever(self.d / 2 - self.slit / 2, self.barb, self.slit_h)
-
-    def _rise(self) -> float:
-        import math
-        return 0.0 if self.release >= 90 else self.barb / math.tan(math.radians(self.release))
-
-    def barb_z(self) -> float:
-        """Where the barb's back face starts: the socket's neck ends here."""
-        return self.h - (self.barb + self.tip) - 0.6 - self._rise()
-
-    def _profile(self, grow: float = 0.0, top: float = 0.0):
-        r0, zc = self.d / 2 + grow, self.barb_z()
-        rb = r0 + self.barb
-        return [(r0, zc), (rb, zc + self._rise()), (rb, zc + self._rise() + 0.6), (r0 - self.tip, self.h),
-                (r0 - self.tip, self.h + top)]
-
-    def peg(self):
-        from .shapes import lathe
-        r0 = self.d / 2
-        body = lathe([(0, 0), (r0, 0), *self._profile(), (0, self.h)])
-        cut = translate([-self.slit / 2, -self.d, self.h - self.slit_h])(cube([self.slit, 2 * self.d, self.slit_h + OVERSHOOT]))
-        return body - cut
-
-    def socket(self):
-        from .shapes import lathe
-        g = clearance(self.fit) / 2
-        r0, lead, o = self.d / 2 + g, 0.6, OVERSHOOT
-        mouth = [(0, -o), (r0 + lead + o, -o), (r0, lead)]
-        return lathe(mouth + self._profile(g, top=0.5) + [(0, self.h + 0.5)])
-
-    def interface(self, id: str = "snap-peg") -> dict:
-        return {"id": id, "type": "snap-peg", "d_mm": self.d, "h_mm": self.h, "barb_mm": self.barb,
-                "release_deg": self.release, "fit": self.fit, **_flex.report(self, self.strain())}

@@ -1,12 +1,15 @@
 """
-Layout helpers: put copies of a shape at a set of points (a honeycomb's too: hex_grid).
+Layout helpers: put copies of a shape at a set of points (a honeycomb's too: hex_grid), and
+orient: turn a part modelled along +z to point along another axis (in makerlib.hinges up to 0.22,
+still imported from there).
 Points are (x, y) or (x, y, z) tuples; every function returns plain lists so they can be
 inspected, recorded as interface data, or fed to place().
 """
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from solid2 import translate, union, mirror
+import numpy as np
+from solid2 import multmatrix, translate, union, mirror
 
 
 AXES_2D = ("x", "y")
@@ -179,3 +182,26 @@ def hex_grid(cols: int, rows: int, across_flats: float, flats: str = "y", gap: f
     xs, ys = zip(*g.points)
     return HexGrid(cols, rows, float(across_flats), flats, float(gap),
                    (-(min(xs) + max(xs)) / 2, -(min(ys) + max(ys)) / 2))
+
+
+# ---------------------------------------------------------------- turning a part to an axis
+_AXES = {"+x": (1, 0, 0), "-x": (-1, 0, 0), "+y": (0, 1, 0), "-y": (0, -1, 0), "+z": (0, 0, 1), "-z": (0, 0, -1)}
+
+
+def _vec(name: str):
+    if name not in _AXES:
+        raise ValueError(f"direction must be one of {', '.join(_AXES)}")
+    return np.array(_AXES[name], dtype=float)
+
+
+def orient(obj, axis: str = "+z", slot: str = "-y"):
+    """Turn a part modelled along +z (with its slot along -y) so +z points along `axis` and -y
+    along `slot` (directions "+x", "-z", ...; they must be perpendicular)."""
+    a, s = _vec(axis), _vec(slot)
+    if abs(a @ s) > 1e-9:
+        raise ValueError("axis and slot must be perpendicular")
+    ey, ez = -s, a
+    ex = np.cross(ey, ez)
+    m = np.eye(4)
+    m[:3, 0], m[:3, 1], m[:3, 2] = ex, ey, ez
+    return multmatrix(m.tolist())(obj)

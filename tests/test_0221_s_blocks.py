@@ -87,7 +87,8 @@ def test_snap_peg_strain():
     x_bar = float(np.sum(xs * chord) / np.sum(chord))
     assert sp.prong_c() == pytest.approx(max(r - x_bar, x_bar - a), rel=1e-4) == pytest.approx(1.108, abs=1e-3)
     assert sp.strain() == pytest.approx(3 * sp.prong_c() * sp.travel() / 6.75 ** 2)
-    assert (round(sp.strain(), 4), round(sp._strain_0220(), 4)) == (0.0146, 0.0188)
+    old = flex.cantilever(2.5 - 0.6, 0.3, 6.75)                           # 0.22.0's model (a rectangle, the whole barb)
+    assert (round(sp.strain(), 4), round(old, 4)) == (0.0146, 0.0188)
     assert ml.SnapPeg(fit="free").strain() == pytest.approx(ml.SnapPeg().strain() * (0.3 - 0.25) / 0.2)
     assert sp.interface()["strain"] == 0.0146
 
@@ -153,7 +154,7 @@ def test_pip_joint_relief_on_a_first_cone(render):
 # ---------------------------------------------------------------- SlideKey's bump
 def test_slide_key_bump_flanks_are_45_degrees(render):
     k = ml.SlideKey(detent=0.8)
-    for grow in (0.0, k.notch_fit):
+    for grow in (0.0, ml.clearance(k.notch_fit)):
         m = render(k._bump(60, grow), f"bump{grow}", fn=16)
         n = m.face_normals
         slanted = n[(np.abs(n[:, 1]) > 1e-6) & (np.abs(n[:, 2]) > 1e-6)]

@@ -6,7 +6,8 @@ Clips that hold round or flat objects, and the flexures (re-exported from makerl
                facing any way, an optional lead-in lip, an eccentric outside and fillets
                (cable clip, Relic XR2 clip, MOLLE water-tube clip); round_clip_2d: its outline
   pole_bore    the socket a pole slides into: open, flat or cone-roofed, or a teardrop to print
-               lying down; pole_interface is the record parts on one pole share   (starlink)
+               lying down; pole_interface is the record parts on one pole share   (starlink;
+               in makerlib.features since 0.23, still imported from here)
 
 From makerlib.flexures, imported here as before (0.22 had them in this module): SnapHook,
 snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
@@ -27,8 +28,9 @@ from dataclasses import dataclass
 from solid2 import circle, cube, cylinder, translate, hull, polygon, linear_extrude, rotate, square, union
 
 from . import flex
-from .fit import EPS, OVERSHOOT, clearance, hole
-from .shapes import teardrop
+from .fit import EPS, OVERSHOOT, clearance, hole  # noqa: F401  (clearance: importable from here as before)
+from .shapes import _BAND, _band, _corner_patch, _outside_circle, _round_end_patch, teardrop  # noqa: F401  (in shapes since 0.23)
+from .features import POLE_ENDS, pole_bore, pole_interface  # noqa: F401  (in features since 0.23)
 from .flexures import (_DIRECTIONS, DetentBeam, FlexStrip, FlexTab, SeamClip, SnapHook, SpringClip,  # noqa: F401
                        bend_strain, fixed_fixed_strain, flex_tab, inset_slot, seam_clip, snap_hook, spring_clip)
 
@@ -205,99 +207,6 @@ def _wedge_2d(opening_angle: float, opening_dir: float, R: float):
     pts = [(0.0, 0.0)] + [(R * math.cos(-a + 2 * a * i / n), R * math.sin(-a + 2 * a * i / n)) for i in range(n + 1)]
     wedge = polygon(pts)
     return rotate([0, 0, opening_dir])(wedge) if opening_dir else wedge
-
-
-_BAND = 0.2      # how far into a circle (a share of its radius) a fillet's band reaches: past the
-                 # facets of a circle drawn with 5 or more of them (1 - cos(36 degrees) = 0.19)
-
-
-def _band(o, rho: float, p, q):
-    """The strip of the circle (centre o, radius rho) between the chord p-q of two points on it
-    and the same chord moved _BAND * rho in toward the centre. A fillet that meets the circle at
-    a tangent point is drawn against the true circle, but OpenSCAD draws the circle with flat
-    facets, which can sag inside the chord from the tangent point to the corner: a hairline notch
-    between the two. Adding this strip with the fillet (or taking it away with a rounded corner)
-    covers the sag."""
-    def inward(v):
-        dx, dy = v[0] - o[0], v[1] - o[1]
-        k = max(0.0, 1 - _BAND * rho / max(math.hypot(dx, dy), 1e-9))
-        return (o[0] + k * dx, o[1] + k * dy)
-    return polygon([tuple(p), tuple(q), inward(q), inward(p)])
-
-
-def _corner_patch(A, D, n, o, rho: float, r: float):
-    """The corner between a line and a circle, rounded by a circle of radius r tangent to both:
-    the line through A along the unit vector D, the rounding circle's centre on its side n (unit,
-    normal to D) and outside the circle (centre o, radius rho). Returns the region between the
-    corner, the two tangent points and the rounding arc (add it: a fillet in a concave corner;
-    subtract it: a convex corner rounded), as polygon - circle; None if r doesn't fit. The corner
-    taken is the one further along D. "band" is the strip inside the circle along the chord from
-    the tangent point to the corner (_band), to add or take away with the shape (None when the
-    line misses the circle: the shape then reaches the centre)."""
-    wx, wy = A[0] + r * n[0] - o[0], A[1] + r * n[1] - o[1]
-    wd = wx * D[0] + wy * D[1]
-    disc = wd * wd - (wx * wx + wy * wy) + (rho + r) ** 2
-    if disc < 0:
-        return None
-    lam = -wd + math.sqrt(disc)
-    c = (A[0] + r * n[0] + lam * D[0], A[1] + r * n[1] + lam * D[1])
-    t1 = (c[0] - r * n[0], c[1] - r * n[1])
-    k = rho / (rho + r)
-    t2 = (o[0] + k * (c[0] - o[0]), o[1] + k * (c[1] - o[1]))
-    vx, vy = A[0] - o[0], A[1] - o[1]
-    vd = vx * D[0] + vy * D[1]
-    disc2 = vd * vd - (vx * vx + vy * vy) + rho * rho
-    if disc2 >= 0:                                     # the line crosses the circle: the corner's point
-        mu = -vd + math.sqrt(disc2)
-        pts = [(A[0] + mu * D[0], A[1] + mu * D[1]), t1, c, t2]
-        band = _band(o, rho, t2, pts[0])
-    else:                                              # it misses it: bridge the gap from the centre
-        pts = [(A[0] - vd * D[0], A[1] - vd * D[1]), t1, c, t2, tuple(o)]
-        band = None
-    return {"shape": polygon(pts) - translate(list(c))(circle(r=r)), "lam": lam, "t1": t1, "t2": t2, "c": c,
-            "x": pts[0], "band": band}
-
-
-def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
-    """A fillet of radius r between two circles (o1, r1: a plate's rounded corner; o2, r2: the
-    ring), the one toward s along y; x is a point inside both the plate and the ring, where the
-    plate's face crosses the ring. None if r doesn't fit. "band": as _corner_patch's, on the ring
-    from the tangent point to x."""
-    dx, dy = o2[0] - o1[0], o2[1] - o1[1]
-    d = math.hypot(dx, dy)
-    a, b = r1 + r, r2 + r
-    if d < 1e-9 or d > a + b or d < abs(a - b):
-        return None
-    m = (a * a - b * b + d * d) / (2 * d)
-    h = math.sqrt(max(0.0, a * a - m * m))
-    px, py = o1[0] + m * dx / d, o1[1] + m * dy / d
-    cs = [(px - h * dy / d, py + h * dx / d), (px + h * dy / d, py - h * dx / d)]
-    c = max(cs, key=lambda q: s * q[1])
-    t1 = (o1[0] + r1 * (c[0] - o1[0]) / a, o1[1] + r1 * (c[1] - o1[1]) / a)
-    t2 = (o2[0] + r2 * (c[0] - o2[0]) / b, o2[1] + r2 * (c[1] - o2[1]) / b)
-    return {"shape": polygon([tuple(o1), t1, c, t2, tuple(x)]) - translate(list(c))(circle(r=r)), "t1": t1,
-            "band": _band(o2, r2, t2, x)}
-
-
-def _outside_circle(di: float, outside):
-    """round_clip's eccentric outside: (centre, radius) of the circle `out` bigger in radius than
-    the inner one, tangent to the two wall lines."""
-    if not isinstance(outside, dict) or set(outside) - {"out", "walls"} or "out" not in outside or "walls" not in outside:
-        raise ValueError("outside takes dict(out=, walls=((dir, wall), (dir, wall)))")
-    out = float(outside["out"])
-    (a1, w1), (a2, w2) = outside["walls"]
-    R = di / 2 + out
-    u1 = (math.cos(math.radians(a1)), math.sin(math.radians(a1)))
-    u2 = (math.cos(math.radians(a2)), math.sin(math.radians(a2)))
-    det = u1[0] * u2[1] - u1[1] * u2[0]
-    if out <= 0 or min(w1, w2) <= 0 or abs(det) < 1e-6:
-        raise ValueError("outside needs out > 0, walls > 0 and two wall directions that are not parallel")
-    b1, b2 = di / 2 + w1 - R, di / 2 + w2 - R                    # o . u_i = b_i: the circle touches line i
-    o = ((b1 * u2[1] - b2 * u1[1]) / det, (u1[0] * b2 - u2[0] * b1) / det)
-    if math.hypot(*o) + di / 2 >= R - 0.1:
-        raise ValueError("the outside circle doesn't go round the inner one (less than 0.1 mm of wall somewhere): "
-                         "a bigger out or walls closer to it")
-    return o, R
 
 
 def round_clip_2d(d: float, wall: float = 2.0, fit: str | float = "free", opening: float | None = None,
@@ -546,52 +455,4 @@ def _clip_strain(d, wall, fit, opening, opening_angle, plate, opening_dir, root)
         arcs = [(m, 180.0)] * 2
     ri = di / 2
     return flex.c_ring(wall, spread, ri + wall / 2, m, arcs=arcs, load_r=ri)
-
-
-POLE_ENDS = ("open", "flat", "cone")
-
-
-def pole_bore(d: float, depth: float, fit: str | float = "slide", end: str = "open", teardrop_up: bool = False,
-              cap: float | None = None, lead: float = 0.0):
-    """Cutter for a socket a pole (a tube or rod of diameter d) slides into, along +z from its
-    mouth at z = 0 (overshooting below) to `depth`; the hole is d plus the fit.
-
-      end="open"   it runs on through (OVERSHOOT past depth): a ring the pole passes through
-      end="flat"   a flat bottom at depth
-      end="cone"   a 45 degree cone beyond depth (to depth + its radius), so a socket printed
-                   mouth down roofs itself without support; the pole stops at depth
-      teardrop_up  the hole's section gets a 45 degree point toward +y, for a socket printed
-                   lying on its side with +y up (shapes.teardrop); not with end="cone"
-      cap          cuts the point off flat at cap above the axis (keep the wall above it: the
-                   tube's outer radius less a couple of mm); a short flat bridges cleanly
-      lead         a 45 degree chamfer this deep round the mouth, so the pole finds the hole
-
-        mast_cup = tube(40.4, 1, 30) ... - pole_bore(32.4, 26, end="flat").translate([0, 0, -EPS])
-    """
-    if d <= 0 or depth <= 0:
-        raise ValueError("pole_bore needs d > 0 and depth > 0")
-    if end not in POLE_ENDS:
-        raise ValueError(f"end must be one of {POLE_ENDS}")
-    if teardrop_up and end == "cone":
-        raise ValueError("a cone end roofs a socket printed upright; a teardrop one lies down: choose one")
-    dd = hole(d, fit)
-    if cap is not None and not teardrop_up:
-        raise ValueError("cap only applies to a teardrop bore")
-    if lead < 0 or lead >= depth:
-        raise ValueError("lead must be >= 0 and less than the depth")
-    section = teardrop(dd, cap=cap) if teardrop_up else circle(d=dd)
-    top = depth + (OVERSHOOT if end == "open" else 0.0)
-    cut = translate([0, 0, -OVERSHOOT])(linear_extrude(top + OVERSHOOT)(section))
-    if end == "cone":
-        cut += translate([0, 0, depth - EPS])(cylinder(d1=dd, d2=0, h=dd / 2 + EPS))
-    if lead > 0:
-        h = lead + OVERSHOOT
-        cut += translate([0, 0, -OVERSHOOT])(cylinder(d1=dd + 2 * h, d2=dd, h=h))
-    return cut
-
-
-def pole_interface(d: float, fit: str | float = "slide", id: str = "pole") -> dict:
-    """The record two parts on one pole share: the pole's diameter and the bore round it."""
-    return {"id": id, "type": "pole", "pole_d_mm": d, "bore_d_mm": round(hole(d, fit), 3),
-            "clearance_total_mm": clearance(fit)}
 

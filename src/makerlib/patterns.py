@@ -16,6 +16,8 @@ from solid2 import circle, cylinder, hull, intersection, linear_extrude, polygon
 
 from .devices import RASPBERRY_PI_4B
 from .fit import OVERSHOOT
+from ._points import _area, _ccw, _clean, _clip_half, _inset, _is_convex, _rotated  # noqa: F401  (moved to _points in 0.23)
+from ._points import regular_polygon_points
 from .layout import place
 from .screws import screw_hole, screw_interface
 
@@ -176,71 +178,6 @@ def _outline_points(obj, segments: int = 96):
     return None
 
 
-def _rotated(pts, angle: float, about=(0.0, 0.0)):
-    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
-    ox, oy = about
-    return [(ox + c * (x - ox) - s * (y - oy), oy + s * (x - ox) + c * (y - oy)) for x, y in pts]
-
-
-def _area(pts) -> float:
-    """Signed area (positive counter-clockwise)."""
-    n = len(pts)
-    return 0.5 * sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n)) if n >= 3 else 0.0
-
-
-def _ccw(pts):
-    return pts if _area(pts) >= 0 else pts[::-1]
-
-
-def _clean(pts, tol: float = 1e-9):
-    """Drop repeated points and points on a straight run between their neighbours."""
-    out = []
-    for p in pts:
-        if not out or abs(p[0] - out[-1][0]) > tol or abs(p[1] - out[-1][1]) > tol:
-            out.append(p)
-    while len(out) > 1 and abs(out[0][0] - out[-1][0]) <= tol and abs(out[0][1] - out[-1][1]) <= tol:
-        out.pop()
-    changed = True
-    while changed and len(out) > 3:
-        changed = False
-        for i in range(len(out)):
-            a, b, c = out[i - 1], out[i], out[(i + 1) % len(out)]
-            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
-            if abs(cross) <= tol * max(1.0, math.dist(a, b) * math.dist(b, c)):
-                del out[i]
-                changed = True
-                break
-    return out
-
-
-def _is_convex(pts) -> bool:
-    n, sign = len(pts), 0
-    for i in range(n):
-        a, b, c = pts[i - 1], pts[i], pts[(i + 1) % n]
-        cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
-        if abs(cross) > 1e-12:
-            if sign and (cross > 0) != (sign > 0):
-                return False
-            sign = cross
-    return True
-
-
-def _clip_half(pts, a, b):
-    """The part of polygon pts on the left of the line a -> b (Sutherland-Hodgman, one edge)."""
-    def side(p):
-        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
-    out, n = [], len(pts)
-    for i in range(n):
-        p, q = pts[i], pts[(i + 1) % n]
-        sp, sq = side(p), side(q)
-        if sp >= 0:
-            out.append(p)
-        if (sp >= 0) != (sq >= 0):
-            t = sp / (sp - sq)
-            out.append((p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])))
-    return out
-
-
 def _clip(subject, window):
     """subject cut to a convex, counter-clockwise window. The subject may be concave: the result
     can then have zero-width bridges, but its area is right."""
@@ -250,46 +187,6 @@ def _clip(subject, window):
             return []
         out = _clip_half(out, window[i], window[(i + 1) % len(window)])
     return out if len(out) >= 3 else []
-
-
-def _inset(pts, d):
-    """pts (counter-clockwise) moved in by d on every edge (out for d < 0), corners kept sharp,
-    like OpenSCAD's offset(delta=-d). d may be one number or one per edge (edge i runs from
-    point i to point i + 1). While every edge survives, point i of the result is corner i moved
-    (lofts rely on it). A convex outline may lose edges on the way in; a concave one must keep
-    them all, or ValueError. An empty list when nothing is left."""
-    n = len(pts)
-    ds = [float(d)] * n if isinstance(d, (int, float)) else [float(v) for v in d]
-    if not any(ds):
-        return list(pts)
-    lines = []
-    for i in range(n):
-        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
-        L = math.hypot(x1 - x0, y1 - y0)
-        nx, ny = -(y1 - y0) / L, (x1 - x0) / L                 # inward normal of a CCW edge
-        lines.append(((x0 + nx * ds[i], y0 + ny * ds[i]), (x1 + nx * ds[i], y1 + ny * ds[i])))
-    out = []
-    for i in range(n):                                    # each corner where its two moved edges meet
-        (a0, a1), (b0, b1) = lines[i - 1], lines[i]
-        dax, day, dbx, dby = a1[0] - a0[0], a1[1] - a0[1], b1[0] - b0[0], b1[1] - b0[1]
-        den = dax * dby - day * dbx
-        t = ((b0[0] - a0[0]) * dby - (b0[1] - a0[1]) * dbx) / den
-        out.append((a0[0] + t * dax, a0[1] + t * day))
-    kept = all((pts[(i + 1) % n][0] - pts[i][0]) * (out[(i + 1) % n][0] - out[i][0])
-               + (pts[(i + 1) % n][1] - pts[i][1]) * (out[(i + 1) % n][1] - out[i][1]) > 0 for i in range(n))
-    if kept:
-        return out                                        # point i is still corner i
-    if not _is_convex(pts):
-        raise ValueError(f"an inset of {max(ds):g} is too much for this concave outline: an edge "
-                         "would vanish. Use a smaller inset, or split the outline")
-    big = 1e3 * (max(abs(v) for p in pts for v in p) + max(abs(v) for v in ds) + 1.0)
-    out = [(-big, -big), (big, -big), (big, big), (-big, big)]
-    for a, b in lines:                                    # a convex one: what is inside every moved edge
-        out = _clip_half(out, a, b)
-        if len(out) < 3:
-            return []
-    out = _clean(out)
-    return out if len(out) >= 3 and _area(out) > 1e-12 else []
 
 
 def _min_width(pts) -> float:
@@ -412,11 +309,13 @@ def _hole_shape(hole: str, size, size_is: str, segments: int):
         if size_is not in ("corners", "flats"):
             raise ValueError("size_is must be 'corners' (across corners) or 'flats' (across flats)")
         R = float(size) / 2 if size_is == "corners" else float(size) / math.sqrt(3)
+        # not regular_polygon_points(6, R, angle=90): its corners differ in the last bit, which
+        # changes the rendered mesh (0.23 keeps every part's geometry)
         pts = [(R * math.cos(math.radians(90 + 60 * i)), R * math.sin(math.radians(90 + 60 * i))) for i in range(6)]
         return pts, polygon(pts), R * math.sqrt(3), None
     if hole == "round":
         r = float(size) / 2
-        pts = [(r * math.cos(2 * math.pi * i / segments), r * math.sin(2 * math.pi * i / segments)) for i in range(segments)]
+        pts = regular_polygon_points(segments, r)
         return pts, circle(r=r), 2 * r, None
     if isinstance(size, (int, float)):
         raise ValueError("a slot's size is (length, width)")

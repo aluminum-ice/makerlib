@@ -31,7 +31,7 @@ FILM_SIDES = ("inside", "outside")
 
 
 @dataclass
-class Tambour:
+class Tambour(flex.Flexing):
     """A tambour shutter and its channel.
 
     width      across the shutter (mm): the channel is width + 2 * end_clear tall
@@ -53,7 +53,8 @@ class Tambour:
                use and layers: PLA flexed again and again along the layers, 2 %)
     material, use, layers  the film's material (default PLA, or the fit profile's), "repeated"
                (a shutter opened and closed) or "once", "along" (the film printed flat, as
-               shutter() makes it) or "across"; see makerlib.fit.strain_limit
+               shutter() makes it) or "across"; see makerlib.fit.strain_limit. These four are
+               keyword-only (flex.Flexing's); strain(r) takes the bend's radius
     min_rib_ratio  slat_t must be at least this many times the film, so the slats stay rigid
                (27 times stiffer at 3) and the bending stays in the film hinges
 
@@ -71,11 +72,10 @@ class Tambour:
     fit: str | float = 0.8
     end_clear: float = 0.5
     film_side: str = "inside"
-    max_strain: float | None = None
     min_rib_ratio: float = 3.0
-    material: str | None = None
-    use: str = "repeated"
-    layers: str = "along"
+    KIND = "tambour"
+    WHAT = "the film"
+    FIX = "use a larger corner radius, a thinner film, or wider gaps"
 
     def __post_init__(self):
         if self.rib not in RIBS:
@@ -178,7 +178,7 @@ class Tambour:
     def check(self, path: TrackPath, s0=None, s1=None) -> None:
         """Refuse a path (or the span s0 to s1 of it) that bends tighter than min_radius()."""
         r, need = path.min_radius(s0, s1), self.min_radius()
-        flex.record(self, "tambour", "the film", self.strain(r))
+        flex.record(self, self.KIND, self.WHAT, self.strain(r))
         if r < need - 1e-9:
             raise ValueError(
                 f"the path bends to r {r:g}, tighter than this shutter can follow (r {need:.2f}: the film would "
@@ -436,4 +436,4 @@ class Tambour:
                 "channel_width_mm": round(self.channel_width, 4), "channel_height_mm": round(self.channel_height, 4),
                 "radial_clearance_mm": self.radial_clearance, "end_clear_mm": self.end_clear,
                 "min_radius_mm": round(self.min_radius(), 3),
-                **flex.report(self, None if radius is None else self.strain(radius))}
+                **self.strain_report(None if radius is None else self.strain(radius))}
