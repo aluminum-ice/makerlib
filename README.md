@@ -706,11 +706,14 @@ The library grew out of these; each one added the pieces in brackets.
 ## Development
 ```bash
 poetry install                       # or: python3 -m venv .venv && .venv/bin/pip install -e ".[mesh]" pytest ruff pillow
-make lint                            # ruff on src and tests
+make lint                            # ruff, and the design docs' index
 make test                            # building-block sizes and volumes, joints that fit at their clearance
                                      # and collide without it, threads that mesh, the recipe CLI, the examples
 poetry run python docs/make_images.py   # redraw the README's images and its gallery code
 ```
+
+A change to makerlib's public surface, or to what a design builds, starts as a design doc: see
+[docs/design](docs/design/README.md).
 
 The rendering tests need `openscad` on the PATH (they skip without it); `docs/make_images.py`
 also needs `xvfb-run` on a headless Linux machine. Add a block with its tests, a row in the
