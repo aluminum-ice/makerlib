@@ -1,0 +1,70 @@
+# makerlib design documents
+
+A change that adds to makerlib's public surface, or changes what an existing design builds, starts
+as a design doc here. Once it is accepted, the code is built to it. The docs are the record of why
+makerlib is the way it is.
+
+## The rules
+
+- **Numbered and append-only.** Docs are `NNNN-short-title.md`, numbered in the order they are
+  written. A decision is never rewritten: a later doc supersedes it, and both say so ("Supersedes:
+  0003" in the new one, "Superseded by 0007" in the old). Status, Implemented and supersede links
+  are bookkeeping and are updated in place.
+- **Design first.** Write the doc, and get it accepted, before the code. If the code has to depart
+  from an accepted doc, write the doc that supersedes it in the same change.
+- **The index below has one row per doc**, updated in the same change as the doc, with a one-line
+  summary (at most 160 characters; the detail is in the doc).
+- **`make lint` checks all of this** (`tools/design_index_check.py`).
+- **The repository is public** (its GitHub mirror is). Write impersonally: what was decided and
+  why, never who. No personal names, email addresses or machine paths. Name a design that needed a
+  change only when its licence allows derivatives; otherwise describe it ("a snap-fit case").
+  Never include a third party's files.
+
+## When a doc is needed
+
+Write one for:
+
+- a new public block, class, function or parameter;
+- a changed default that changes output, so that STL geometry fingerprints move;
+- a new or changed strain, fit or clearance model, or limit;
+- a change to the recipe, build record or fingerprint contract, or to the command line;
+- a new check, refusal or error a build can hit;
+- a change to how releases are versioned or what they promise.
+
+No doc is needed for a bug fix that restores documented behaviour, a speedup that keeps output
+identical, tests, or README edits. Put those in the commit message.
+
+## Status
+
+| Status | Means |
+| --- | --- |
+| Proposed | Written, not yet agreed |
+| Accepted | Agreed; the code may be built to it |
+| Implemented | Released; the Implemented line names the version (`v0.25.0`) |
+| Superseded by NNNN | Replaced, in whole or in the part the newer doc says |
+
+A doc's header carries the same values as its index row:
+
+```markdown
+# 0007: Short title
+
+- **Status:** Accepted
+- **Implemented:** –
+- **Supersedes:** 0003
+```
+
+Start from [TEMPLATE.md](TEMPLATE.md). Pull requests are named "Design NNNN: …" for the doc and
+"Implement NNNN: …" for the code ("Design + implement NNNN: …" when both are small), and a release
+commit lists the docs it implements.
+
+## Index
+
+0001–0005 record decisions made before this convention, as they stand in v0.24.1.
+
+| # | Document | Status | Implemented | Summary |
+| --- | --- | --- | --- | --- |
+| 0001 | [Foundations](0001-foundations.md) | Implemented | v0.18.0 | Units and conventions, recipes, build records with geometry fingerprints, facets, and designs pinning a tagged release |
+| 0002 | [OpenSCAD errors fail the build](0002-openscad-errors-fail-the-build.md) | Implemented | v0.22.0 | Any "ERROR:" line OpenSCAD prints fails the part (OpenSCADError), even when the mesh it wrote looks fine |
+| 0003 | [Every flexing part checks its strain](0003-strain-checks.md) | Implemented | v0.23.0 | Flexing blocks compute their peak strain with one set of beam models and refuse a strain over the material's limit |
+| 0004 | [Fits are named, total and calibrated](0004-fits.md) | Implemented | v0.24.0 | Clearances are total, named or numeric; a fit profile calibrates them, strain limits and moduli for a printer |
+| 0005 | [Releases that keep output, and releases that change it](0005-output-and-releases.md) | Implemented | v0.24.0 | A release either keeps every STL identical or says it changes them; faster constructions keep an off switch for one release |
