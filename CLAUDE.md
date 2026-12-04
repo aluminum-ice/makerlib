@@ -1,0 +1,33 @@
+# makerlib
+
+Parametric 3D-printed parts as Python recipes, rendered by OpenSCAD. README.md explains the library;
+this file is how to work on it.
+
+## Design first
+
+A change to makerlib's public surface, or to what an existing design builds, starts as a design doc
+in `docs/design/`. Read [docs/design/README.md](docs/design/README.md) before starting such a change:
+it has the rules, the list of what needs a doc, and the index.
+
+- Read the index first, and any doc your change touches. Build to the accepted docs; if the code
+  has to depart from one, write the doc that supersedes it in the same change. Never rewrite an
+  accepted doc's decision.
+- New doc: copy `docs/design/TEMPLATE.md` to the next number, add its index row (summary at most
+  160 characters), status Proposed. Open it as "Design NNNN: …" and wait for it to be accepted
+  before writing the code ("Design + implement NNNN: …" only when both are small).
+- When a release ships a doc, set its Status to Implemented and its Implemented line to the tag,
+  in the doc and the index.
+- Gaps found along the way go in `docs/design/deferred.md`, not in code comments.
+- `make lint` checks the index (`tools/design_index_check.py`); run it before every commit.
+
+The repository is mirrored publicly: no personal names, emails or machine paths in docs, code or
+commit messages; name a third-party design only when its licence allows derivatives.
+
+## Working
+
+- `make lint` and `make test` (rendering tests need `openscad` on the PATH).
+- Releases are annotated tags `vX.Y.Z` from `main`; say in the release commit whether it keeps every
+  STL identical or changes some, and which design docs it implements (0005).
+- Forgejo (`git.3ntropy.io/aluminum-ice/makerlib`) is the primary remote; GitHub is a push mirror.
+  Use `tea` for pull requests. Pushing many tags at once queues a CI run per tag on the one shared
+  runner: push only the refs you need.
