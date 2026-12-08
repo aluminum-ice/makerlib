@@ -14,6 +14,8 @@ with a complete example.
 ![A rod bracket built from four blocks: a plate, a ridge, two countersunk screw holes and a teardrop bore, and the same recipe with other numbers](docs/images/bracket-steps.png)
 
 Written about in the [makerlib series](https://www.3ntropy.io/tag/makerlib/) on 3ntropy.io.
+Released under the [LGPL-3.0-or-later](#license). Want to contribute? See
+[CONTRIBUTING.md](CONTRIBUTING.md); for a security problem, [SECURITY.md](SECURITY.md).
 
 - [Setting up](#setting-up)
 - [Your first design](#your-first-design)
@@ -23,7 +25,7 @@ Written about in the [makerlib series](https://www.3ntropy.io/tag/makerlib/) on 
 - [Working backward from an STL or 3MF](#working-backward-from-an-stl-or-3mf)
 - [Using makerlib in your designs, and releasing it](#using-makerlib-in-your-designs-and-releasing-it)
 - [Module reference](#modules), [conventions](#conventions), [fit profiles](#fit-profiles)
-- [Development](#development)
+- [Development](#development), [License](#license)
 
 ## Setting up
 
@@ -719,3 +721,12 @@ The rendering tests need `openscad` on the PATH (they skip without it); `docs/ma
 also needs `xvfb-run` on a headless Linux machine. Add a block with its tests, a row in the
 [module reference](#modules), and a gallery tile in `docs/make_images.py` if it's something
 people would look for.
+
+Patches are welcome by email or through the GitHub mirror; see [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+makerlib is released under the [GNU Lesser General Public License v3.0 or later](LICENSE), which
+adds permissions to the [GNU General Public License v3.0](COPYING). A design that imports makerlib
+can have any licence of its own; makerlib itself, changed or not, stays under the LGPL when you
+distribute it.
