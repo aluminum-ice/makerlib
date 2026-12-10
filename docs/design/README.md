@@ -71,3 +71,4 @@ commit lists the docs it implements.
 | 0006 | [Battery cell sizes in devices](0006-battery-cells.md) | Implemented | v0.25.0 | One table of cylindrical cells' largest sizes (AAA to D, CR2, CR123A, Li-ion 14500 to 26650, protected too) and cell(name) to look one up |
 | 0007 | [Living hinges](0007-living-hinge.md) | Implemented | v0.25.0 | LivingHinge: a V-groove fold line that stops at its fold angle, checked as elastic in any material or as yielding in PETG, TPU or nylon |
 | 0008 | [v0.25.0 removes what v0.24 kept for one release](0008-remove-what-v0-24-kept.md) | Implemented | v0.25.0 | Drops the fast=False and merge2d=False switches, the flex margin key, SnapPeg's grace and the v0.22.1 strain-warning shims |
+| 0009 | [Kumiko lattices, fin grips and a 5×3 magnet](0009-kumiko-fin-grip-5x3-magnet.md) | Accepted | – | kumiko(): asanoha and triangle lattices with even bars; FinGrip: a strain-checked bore or plug of leaning fins; MAGNETS gains 5x3 |
