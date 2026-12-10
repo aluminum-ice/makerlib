@@ -215,8 +215,8 @@ def test_outside_plug_renders(render):
     plug = cylinder(d1=14, d2=16, h=12) + cylinder(d=22, h=3).translate([0, 0, 12]) + g.fins()
     m = render(plug, "plug", fn=96)
     assert m.is_watertight and len(m.split(only_watertight=False)) == 1
-    tips = m.section(plane_origin=[0, 0, 6], plane_normal=[0, 0, 1]).vertices
-    assert np.hypot(tips[:, 0], tips[:, 1]).max() == pytest.approx(20 / 2, abs=0.05)
+    pts = np.vstack(T.manifold(m).slice(6.0).to_polygons())   # mid-height: the tips are 20 across
+    assert np.hypot(pts[:, 0], pts[:, 1]).max() == pytest.approx(20 / 2, abs=0.05)
 
 
 def test_alternate_fins_keep_apart(render):
