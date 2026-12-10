@@ -57,18 +57,6 @@ def test_u_clip(old, kw):
     same(ml.u_clip(**kw), old.u_clip(**kw))
 
 
-@pytest.mark.parametrize("kw", [
-    dict(d=10),
-    dict(d=8, opening=6, plate=dict(w=20, t=2, length=4)),
-    dict(d=10, wall=2.5, fit=0, opening_angle=129, opening_dir=115.5, lip=dict(length=5, angle=60, t=2),
-         plate=dict(w=30, t=1, face=6)),
-    dict(d=6, lip=(3, 40)),
-])
-def test_round_clip(old, kw):
-    same(ml.round_clip(**kw, max_strain=1, fast=False), old.round_clip(**kw))  # 0.23 refuses some: geometry only
-    same(ml.round_clip(**kw, outside=None, web_r=0, neck_r=0, jaw_r=0, max_strain=1, fast=False), old.round_clip(**kw))
-
-
 def test_inset_slot(old):
     sh = square([20, 40])
     cut = translate([0, 30])(square([20, 20]))
@@ -86,7 +74,8 @@ def test_spring_clip(old, kw):
 @pytest.mark.parametrize("kw", [{}, dict(pad_d=5, neck_w=3.76, length=7.65, plate_t=2, slot=0.5, chamfer=1, nub=(2.5, 0.4, 1.5))])
 def test_flex_tab(old, kw):
     a, b = ml.FlexTab(**kw), old.FlexTab(**kw)
-    same(a.cutter(fast=False), b.cutter())
+    if not a.chamfer:                                  # a chamfer's cones since 0.24
+        same(a.cutter(), b.cutter())
     same(a.nub_solid(), b.nub_solid())
 
 
@@ -98,19 +87,21 @@ LIPS = [dict(), dict(lip_h=4, ring_t=1.2, bead=0.5, bead_flat=1, flex=20), dict(
 @pytest.mark.parametrize("kw", LIPS)
 def test_lip_joint(old, kw):
     o = ml.rounded_rect([60, 40], 6)
-    a, b = ml.LipJoint(o, **kw, fast=False), old.LipJoint(o, **kw)   # 0.24: fast=False is 0.23's bead
-    same(a.recess(20), b.recess(20))
-    same(a.ring(12), b.ring(12))
-    same(a.ring(12, hanging=True), b.ring(12, hanging=True))
+    a, b = ml.LipJoint(o, **kw), old.LipJoint(o, **kw)
+    if not a.bead:                                     # a bead's convex profiled_extrudes since 0.24
+        same(a.recess(20), b.recess(20))
+        same(a.ring(12), b.ring(12))
+        same(a.ring(12, hanging=True), b.ring(12, hanging=True))
     assert _geometry_keys(a.interface()) == _geometry_keys(b.interface())
 
 
 @pytest.mark.parametrize("kw", [{}, dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9, squeeze=0.0)])
 def test_tongue_groove(old, kw, monkeypatch):
-    # 0.24: sweep_outline is paths.sweep_path by default (the same solid); fast=False builds 0.20's
-    import functools
+    # 0.24: sweep_outline is paths.sweep_path (the same solid); its private pieces build 0.20's
     import makerlib.joints
-    monkeypatch.setattr(makerlib.joints, "sweep_outline", functools.partial(ml.sweep_outline, fast=False))
+    from makerlib.shapes import _sweep_outline
+    monkeypatch.setattr(makerlib.joints, "sweep_outline",
+                        lambda size, r, prof, reach=None: _sweep_outline(size, r, prof, reach, path=False))
     a, b = ml.TongueGroove(**kw), old.TongueGroove(**kw)
     for m in ("groove", "tongue", "gasket"):
         same(getattr(a, m)((60, 40), 5), getattr(b, m)((60, 40), 5))

@@ -8,7 +8,7 @@ from solid2 import circle, mirror, polygon, square, translate
 
 from makerlib import EPS, OVERSHOOT, knurl
 from makerlib.shapes import (_dedupe, arc_points, chamfer_ring, chamfered_cylinder, edge_ring, fillet_ring, lathe,
-                             round_ring, rounded_cylinder, sweep_outline)
+                             round_ring, rounded_cylinder, _sweep_outline)
 
 needs_openscad = pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
 
@@ -18,7 +18,7 @@ def old_round_ring(size, r, ro, bottom=False, inside=False):
     prof = translate([-ro, -ro])(square([ro + OVERSHOOT, ro + OVERSHOOT])) - translate([-ro, -ro])(circle(r=ro))
     if inside:
         prof = mirror([1, 0])(prof)
-    ring = sweep_outline(size, r, prof, reach=OVERSHOOT if inside else ro, fast=False)       # 0.24: 0.23's pieces
+    ring = _sweep_outline(size, r, prof, OVERSHOOT if inside else ro, path=False)       # 0.23's pieces
     return mirror([0, 0, 1])(ring) if bottom else ring
 
 
@@ -27,13 +27,13 @@ def old_chamfer_ring(size, r, c, bottom=False, inside=False):
     prof = polygon([(-c - EPS, 0.0), (0.0, -c - EPS), (o, -c - EPS), (o, o), (-c - EPS, o)])
     if inside:
         prof = mirror([1, 0])(prof)
-    ring = sweep_outline(size, r, prof, reach=o if inside else c + EPS, fast=False)
+    ring = _sweep_outline(size, r, prof, o if inside else c + EPS, path=False)
     return mirror([0, 0, 1])(ring) if bottom else ring
 
 
 def old_fillet_ring(size, r, f):
     prof = translate([-EPS, -EPS])(square([f + EPS, f + EPS])) - translate([f, f])(circle(r=f))
-    return sweep_outline(size, r, prof, reach=EPS, fast=False)
+    return _sweep_outline(size, r, prof, EPS, path=False)
 
 
 @pytest.mark.parametrize("bottom", [False, True])

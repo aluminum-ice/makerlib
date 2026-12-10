@@ -42,8 +42,7 @@ message that says what to change; the blocks call it through check_block() and r
 numbers in their interface() with report(), which the build record's `flex` section collects.
 A flexing block is a Flexing (a dataclass base with the limit's fields, max_strain, material, use
 and layers, and its check and report); a recipe checks a strain of its own with check_strain().
-Every strain over its limit is refused: makerlib 0.22.1 only reported (StrainWarning) the ones its
-corrected models put over a limit they passed before; 0.23 refuses them too.
+Every strain over its limit is refused.
 
     eps = cantilever(t=1.5, deflection=1.45, length=13.15)        # 0.0189
     check("the tab", eps, strain_limit("PLA", "repeated"), "make the hook smaller")
@@ -62,7 +61,7 @@ __all__ = ["cantilever", "tapered_cantilever", "taper_factor", "cantilever_secti
            "cantilever_on_arm", "cantilever_load", "pulled_ring",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
            "film_bend", "deflection_for", "check", "check_block", "check_strain", "block_limit", "Flexing",
-           "report", "record", "recording", "StrainWarning", "strain_limit", "USES", "LAYERS"]
+           "report", "record", "recording", "strain_limit", "USES", "LAYERS"]
 
 
 def _positive(**kw):
@@ -600,13 +599,6 @@ def film_bend(t: float, radius: float) -> float:
 _records: list = []                                # open recording() lists
 
 
-class StrainWarning(UserWarning):
-    """A strain that a corrected strain model puts over a limit it passed before, kept at its old
-    number for one release instead of refused (makerlib 0.22.1 did this; 0.23 raised it nowhere).
-    0.24 raises it for one model: SnapPeg's lever measured to the barb (arm=None keeps 0.23's
-    number where only that is within the limit)."""
-
-
 class recording:
     """Collects every block check made inside it: with flex.recording() as log: ... gives a list
     of {block, what, strain, limit, material, use, layers, key}. key tells blocks apart: the block's type and
@@ -712,21 +704,12 @@ def record(block, kind: str, what: str, strain: float) -> None:
             log.append(dict(entry))
 
 
-def check_block(block, kind: str, what: str, strain: float, fix: str, was: float | None = None) -> None:
+def check_block(block, kind: str, what: str, strain: float, fix: str) -> None:
     """A block's strain check: its limit (block_limit), recorded for the build record, refused
-    with check() when over. kind is the block's interface type ("snap-hook").
-
-    was: accepted and ignored. makerlib 0.22.1 reported (StrainWarning), not refused, a strain
-    over the limit that `was`, its number before a correction, under it; 0.23 refuses it."""
+    with check() when over. kind is the block's interface type ("snap-hook")."""
     record(block, kind, what, strain)
     check(what, strain, block_limit(block), fix, getattr(block, "material", None), getattr(block, "use", "repeated"),
           getattr(block, "layers", "along"), getattr(block, "max_strain", None) is not None)
-
-
-def graced(block, what: str, strain: float, fix: str, was: float | None) -> None:
-    """makerlib 0.22.1's warning for a strain over its limit that `was` under it. 0.23 refuses
-    those (check_block), so there is none: always None. Kept so that it still imports."""
-    return None
 
 
 def report(block, strain: float | None) -> dict:
@@ -740,6 +723,9 @@ def report(block, strain: float | None) -> dict:
            "use": getattr(block, "use", "repeated"), "layers": getattr(block, "layers", "along")}
     if _noted(block, "what"):
         out["what"] = _noted(block, "what")
+    regime = getattr(block, "regime", None)
+    if callable(regime):                               # a block that may go past its limit (LivingHinge)
+        out["regime"] = regime()
     return out
 
 

@@ -143,9 +143,8 @@ def test_tab_rounded_corners_and_knob_fillet(render):
 def test_handles_patterns_and_airtags_unchanged_from_v0210(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.21.0")
     for kw in [dict(handle=("tab", 40, 5, 3), lead=3, lead_gap=1), dict(handle=("tab", 20, 4)),
-               dict(handle=("knob", 24, 9, 6.8, 2, 1.5), pad=12.5), dict(handle=("grip", 20, 10, 6, 2.5, 8.95))]:
-        # 0.24: the knob's chamfer is one hull by default; fast=False builds 0.23's (and 0.21's)
-        assert Tambour(44).shutter(120, **kw, fast=False).as_scad() == old.Tambour(44).shutter(120, **kw).as_scad()
+               dict(handle=("grip", 20, 10, 6, 2.5, 8.95))]:          # the knob's chamfer is one hull since 0.24
+        assert Tambour(44).shutter(120, **kw).as_scad() == old.Tambour(44).shutter(120, **kw).as_scad()
     def fields(h):
         return h.name, h.points, h.screw, h.board, h.src
     for name in ("pi_b", "pi_zero", "drive_2_5", "fan_30", "fan_40", "bambu_h2_exhaust", (64, 0)):

@@ -1,6 +1,5 @@
-"""0.23 track A: the quicker routes, each opt-in because OpenSCAD's 2D grid (or the cavity's own
-facets) moves the mesh by a few microns: vent_slots / arc_scale (merge2d), label_2d,
-Perforation.plate, and wrap_pattern's cavity (inner, floor). The defaults are unchanged."""
+"""0.23 track A: the quicker routes: vent_slots / arc_scale in 2D (the only build since 0.25),
+label_2d, Perforation.plate, and wrap_pattern's cavity (inner, floor)."""
 import math
 
 import pytest
@@ -10,12 +9,11 @@ from makerlib.features import arc_scale, label, label_2d, vent_slots
 from makerlib.patterns import perforation, wrap_pattern
 
 
-def test_vent_slots_merge2d_cuts_the_same(render):
+def test_vent_slots_cut_their_area(render):
     plate = translate([-2, -2, 0])(cube([30, 20, 2]))
-    a = render(plate - vent_slots(4, 20, 1.5, 3.5, 2, rounded=True), "v3", fn=24)
-    b = render(plate - vent_slots(4, 20, 1.5, 3.5, 2, rounded=True, merge2d=True), "v2", fn=24)
-    assert b.is_watertight and b.volume == pytest.approx(a.volume, rel=1e-5)
-    assert len(b.faces) == len(a.faces)
+    b = render(plate - vent_slots(4, 20, 1.5, 3.5, 2, rounded=True), "v2", fn=24)
+    end = 24 / 2 * 0.75 ** 2 * math.sin(2 * math.pi / 24)               # a 24-gon's area, r 0.75
+    assert b.is_watertight and b.volume == pytest.approx(30 * 20 * 2 - 4 * (18.5 * 1.5 + end) * 2, rel=1e-4)
 
 
 def test_label_2d_is_labels_outline():
@@ -26,16 +24,15 @@ def test_label_2d_is_labels_outline():
         label_2d("")
 
 
-def test_arc_scale_merge2d_cuts_the_same(render):
+def test_arc_scale_cuts_and_stands(render):
     blk = translate([-20, -20, -3])(cube([40, 40, 3]))
     kw = dict(every=2, ticks=(15.25, 16.75))
-    a = render(blk - arc_scale(12.5, 5, 45, 10, **kw), "a3", fn=16)
-    b = render(blk - arc_scale(12.5, 5, 45, 10, merge2d=True, **kw), "a2", fn=16)
-    assert b.is_watertight and b.volume == pytest.approx(a.volume, rel=1e-5)
-    raised = render(arc_scale(12.5, 5, 25, 10, style="raised", merge2d=True), "ar", fn=16)
+    b = render(blk - arc_scale(12.5, 5, 45, 10, **kw), "a2", fn=16)
+    assert b.is_watertight and b.volume < 40 * 40 * 3
+    raised = render(arc_scale(12.5, 5, 25, 10, style="raised"), "ar", fn=16)
     assert raised.bounds[1][2] == pytest.approx(0.6) and raised.bounds[0][2] == pytest.approx(-0.01)
     with pytest.raises(ValueError, match="style"):
-        arc_scale(12.5, 5, 25, style="embossed", merge2d=True)
+        arc_scale(12.5, 5, 25, style="embossed")
 
 
 def test_perforation_plate(render):

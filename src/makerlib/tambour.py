@@ -18,7 +18,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from solid2 import circle, cube, cylinder, hull, linear_extrude, offset, polygon, rotate, square, translate, union
+from solid2 import circle, cube, cylinder, hull, linear_extrude, polygon, rotate, square, translate, union
 
 from . import flex
 from .fit import EPS, OVERSHOOT, clearance
@@ -240,7 +240,7 @@ class Tambour(flex.Flexing):
         return polygon(_dedupe([(0.0, 0.0), (float(length), 0.0)] + top + [(0.0, f)]))      # bare film at the tail
 
     def shutter(self, length: float, handle=None, lead: float | None = None, lead_gap: float | None = None,
-                pad: float = 0.0, fast: bool = True):
+                pad: float = 0.0):
         """The shutter, printed flat: film on the bed (z = 0), slats up, x from 0 to length (the
         leading slat at x = length), y from 0 to width. Prints without support.
 
@@ -266,8 +266,6 @@ class Tambour(flex.Flexing):
             a solid2 object: placed as it is with x = 0 at the leading edge (it should lie at
                    x <= 0), y = 0 on the shutter's centre line, z = 0 on the bed
           The grip and the knob stand from the film up (they fill the gaps under them).
-          fast     the knob's chamfered top as one hull (profiled_extrude(convex=True)); False:
-                   0.23's prism and hull of two EPS-thin slabs (kept for 0.24 only)
 
             tb.shutter(240, handle=("tab", 40, 5, 3), lead=3, lead_gap=1)        # the tea box's
             tb.shutter(250.5, handle=("knob", 24, 9, 6.8, 2, 1.5), pad=12.5)     # the pencil box's
@@ -289,7 +287,7 @@ class Tambour(flex.Flexing):
         if kind == "grip" and len(a) in (4, 5):
             return body + translate([length, self.width / 2, 0])(self._grip(length, *map(float, a)))
         if kind == "knob" and len(a) in (3, 4, 5, 6):
-            return body + translate([length, self.width / 2, 0])(self._knob(length, *map(float, a), fast=fast))
+            return body + translate([length, self.width / 2, 0])(self._knob(length, *map(float, a)))
         raise ValueError("handle is None, a solid, ('tab', across, height[, thickness[, r]]), "
                          "('grip', across, along, height, top[, r]) or "
                          "('knob', across, along, height[, chamfer[, inset[, fillet]]])")
@@ -342,9 +340,9 @@ class Tambour(flex.Flexing):
         cyl = rotate([90, 0, 0])(cylinder(r=r, h=across + 2 * OVERSHOOT, center=True))
         return block - translate([-along / 2 - cx, 0, r])(cyl) - translate([-along / 2 + cx, 0, r])(cyl)
 
-    def _knob(self, length, across, along, height, chamfer=0.0, inset=0.0, fillet=0.0, fast=True):
-        """The knob: its leading edge at x = -inset (it lies at x < 0), centred on y = 0, z = 0 the bed.
-        fast=False: 0.23's chamfer, a hull of two EPS-thin slabs on a prism (kept for 0.24 only)."""
+    def _knob(self, length, across, along, height, chamfer=0.0, inset=0.0, fillet=0.0):
+        """The knob: its leading edge at x = -inset (it lies at x < 0), centred on y = 0, z = 0 the bed;
+        the stadium and its chamfered top one hull."""
         self._fits(length, across, along + inset)
         if height <= 0 or inset < 0 or not 0 <= chamfer < min(along / 2, height):
             raise ValueError(f"a knob needs height > 0, inset >= 0 and 0 <= chamfer < {min(along / 2, height):g}")
@@ -352,15 +350,8 @@ class Tambour(flex.Flexing):
             raise ValueError(f"the knob's root fillet must be >= 0 and leave room for its chamfer: fillet <= {height - chamfer:g}")
         foot = translate([-inset - along, -across / 2])(stadium_2d(along, across))
         h = self.slat_t + height
-        if fast:                                         # one hull: the stadium and its chamfered top
-            body = translate([0, 0, self.film - EPS])(profiled_extrude(foot, h - self.film + EPS, top=chamfer or None,
-                                                                       convex=True))
-        else:                                            # 0.23's: a prism and a hull of two EPS slabs
-            body = translate([0, 0, self.film - EPS])(linear_extrude(h - chamfer - self.film + EPS)(foot))
-            if chamfer:
-                c = chamfer
-                body += hull()(translate([0, 0, h - c - EPS])(linear_extrude(EPS)(foot)),
-                               translate([0, 0, h - EPS])(linear_extrude(EPS)(offset(delta=-c)(foot))))
+        body = translate([0, 0, self.film - EPS])(profiled_extrude(foot, h - self.film + EPS, top=chamfer or None,
+                                                                   convex=True))
         if fillet:
             body += translate([0, 0, self.slat_t - EPS])(profiled_extrude(foot, fillet + EPS, bottom=("round", -fillet, fillet),
                                                                          convex=True))

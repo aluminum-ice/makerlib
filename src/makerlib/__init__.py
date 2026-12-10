@@ -17,7 +17,7 @@ Modules
             recipe), fillet_ring, round_ring,
             chamfer_ring, arc_slot, teardrop, teardrop_rod, fluted_circle, lathe,
             arc_points, ridged_circle, chamfered_cylinder (edge specs at either end), rounded_cylinder, stadium,
-            profiled_extrude (fast by default; fast=False: 0.23's),
+            profiled_extrude,
             profiled_cutter (square= with a step or 45° end), hole_fillet, loft (twisted, scaled solids from any
             outline), notched_circle, regular_polygon_points, ...
   paths     TrackPath (lines and arcs by arc length, angles, offsets), outline_path, sweep_path (part of a path,
@@ -33,8 +33,8 @@ Modules
   patterns  hole_pattern presets (Pi B, Pi Zero, 2.5in drive, fans, Bambu H2 exhaust), standoffs, perforation
             (hex/round/slot hole fields with count and open area, keepout_mode; Perforation.plate), bottle-cage
             bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in), radial_solid
-  features  port_cutout, window, tube_window, rounded_cutout, vent_slots (2D-first; merge2d=False: 0.23's), bore
-            (teardrop too), recess, label, label_2d, ring_slot, arc_scale (2D-first; merge2d=False: 0.23's),
+  features  port_cutout, window, tube_window, rounded_cutout, vent_slots (2D-first), bore
+            (teardrop too), recess, label, label_2d, ring_slot, arc_scale (2D-first),
             pull_handle, support_wedge, PegKnob,
             pole_bore, pole_interface
   storage   profile_tray (bins and drawers from their end view), DrawerFit (a drawer and its cavity), hex_profile,
@@ -45,8 +45,8 @@ Modules
             rest_angles, tooth width, backlash, scaled bores, partial lugs, report() (no BOSL2)
   knurl     knurl (exact diamond/helical/straight V-groove polyhedron), knurl_aligned, knurl_offsets
   devices   sizes of the things designs hold (AirTags, Flipper Zero, its Wi-Fi devboard, the Raspberry Pi 4B),
-            and an AirTag's estimated
-            side profile and pocket
+            an AirTag's estimated side profile and pocket, and battery cells (CELLS, cell: the largest
+            AAA to D, CR2, CR123A, 14500 to 26650, protected or not)
   hose      LocLine (Loc-Line hose socket), twisted_vanes (flow straighteners and swirl fins)
   webbing   webbing_slot (open J or closed strap slot), webbing_plate (MOLLE bases, translators), WEBBING, PALS
   acoustics pipe_frequency, pipe_length (whistles, flutes, chimes), note_frequency, nearest_note, cents
@@ -57,7 +57,7 @@ Modules
   slidekey  SlideKey (T-rail and T-slot, lead-ins, detent; still importable from joints)
   flexures  SnapHook, FlexTab, FlexStrip, DetentBeam, inset_slot, SpringClip, SeamClip, SnapPeg (snap tabs,
             flexure buttons, belt clips, seam clips, snap pegs; each checks its bending strain; still importable
-            from clips, SnapPeg from joints)
+            from clips, SnapPeg from joints), LivingHinge (a fold line printed flat; HINGE_MATERIALS)
   clips     u_clip (round or square), round_clip (gap direction, lead-in lip, eccentric outside, fillets), round_clip_2d,
             clip_interface
   latches   ClipLatch (an over-centre clip latch, a C clip or open hook, its lugs and pins)
@@ -70,14 +70,14 @@ Modules
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance; facets, current_fn (how many sides
             OpenSCAD gives a circle at the part's $fn)
 """
-__version__ = "0.24.1"
+__version__ = "0.25.0"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
                   USES, LAYERS, FIT_NAMES, modulus, fit_value)
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, taper_factor, cantilever_sections, gusset_cantilever,
                    fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,
-                   StrainWarning, Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring)
+                   Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring)
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadium, shell, slab,
                      chamfer_corners_2d, gusset, tube, box, rounded_polygon, prism, views, flatted_circle, corner_radii, CORNERS,
                      rounded_cuboid, sweep_outline, fillet_ring, round_ring, chamfer_ring, arc_slot, fluted_circle,
@@ -101,7 +101,7 @@ from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thin
 from .cords import CORDS, cord_d, bundle_d, cord_hole_d, cord_hole, cord_tunnel, bail, cord_interface
 from .knurl import knurl, knurl_aligned, knurl_offsets, knurl_lead, KNURL_KINDS
 from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASPBERRY_PI_4B, DEVICES, device, AIRTAG_SIDES,
-                      airtag_profile, airtag_pocket, airtag_widest_z)
+                      airtag_profile, airtag_pocket, airtag_widest_z, CELLS, cell)
 from .hose import LocLine, LOCLINE, twisted_vanes
 from .webbing import webbing_slot, webbing_plate, tangent_core, WEBBING, PALS
 from .acoustics import pipe_frequency, pipe_length, note_frequency, nearest_note, cents, speed_of_sound
@@ -115,5 +115,6 @@ from .clips import (u_clip, round_clip, round_clip_2d, clip_interface, opening_f
                     bend_strain, fixed_fixed_strain, SeamClip, seam_clip)
 from .latches import ClipLatch, KnuckleHinge, GRIPS
 from .hinges import SnapPivot, TiltJoint, orient, lug_profile, hinge_pin, pin_hole, PipJoint, pip_clearance, PIP_FIT
+from .flexures import LivingHinge, HINGE_MATERIALS
 from .interfaces import check_mate
 from .slices import slice_z, arrange, cut, Slice

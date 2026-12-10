@@ -78,7 +78,7 @@ def round_clip(d: float, wall: float | None = None, length: float = 10.0, fit: s
                opening: float | None = None, opening_angle: float | None = None,
                plate=None, opening_dir: float = 0.0, lip=None, outside=None, web_r: float = 0.0,
                neck_r: float = 0.0, jaw_r: float = 0.0, root: float | None = None, max_strain: float | None = None,
-               material: str | None = None, use: str = "repeated", layers: str = "along", *, fast: bool = True):
+               material: str | None = None, use: str = "repeated", layers: str = "along"):
     """C-ring for a round object of diameter d (inner diameter = d + fit clearance), its axis along
     +z (z = 0..length), the opening facing +x by default, the back plate on -x.
 
@@ -139,12 +139,8 @@ def round_clip(d: float, wall: float | None = None, length: float = 10.0, fit: s
     block's (material, use, layers, a fit profile, max_strain), so a tougher material gets a
     narrower gap. clip_interface() and round_clip_2d() resolve them the same way.
 
-    fast (keyword, default True; makerlib 0.24) builds the clip as round_clip_2d(...) extruded (and
-    the plate, if its length differs, extruded to its own length): 3-5x faster to render, the same
-    surfaces (only the triangles differ). fast=False is 0.23's construction (cylinders less a
-    cylinder and an extruded wedge, the lip and the plate added in 3D: plate's keys aren't checked
-    there), kept for one release; with outside, web_r, neck_r, jaw_r or plate's ends/flush it was
-    the 2D one already.
+    It is round_clip_2d(...) extruded (since 0.24), and the plate, if its length differs, extruded
+    to its own length.
 
     The MOLLE water-tube clip: a 10 mm tube in a 2 wall C on a 1 mm spine, the gap facing up
     the spine (from the jaw at 60 degrees round to the spine) and a lip flaring at 60 degrees:
@@ -161,47 +157,19 @@ def round_clip(d: float, wall: float | None = None, length: float = 10.0, fit: s
     wall, opening, opening_angle = _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, root,
                                                   max_strain, material, use, layers)
     clip = _round_clip(d, wall, length, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r,
-                       jaw_r, fast)
+                       jaw_r)
     _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers)
     return clip
 
 
-def _round_clip(d, wall, length, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r,
-                fast=False):
+def _round_clip(d, wall, length, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r):
     """round_clip's solid, without the strain check (made first, so its sizes are refused first)."""
-    plate_extra = bool(plate) and (plate.get("ends", "square") != "square" or plate.get("flush"))
-    if fast or outside is not None or web_r or neck_r or jaw_r or plate_extra:
-        shape = _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r,
-                               neck_r, jaw_r)
-        pl = (plate.get("length") or length) if plate else length
-        if pl == length:
-            return linear_extrude(length)(shape)
-        return linear_extrude(length)(shape) + linear_extrude(pl)(_plate_2d(plate, d, wall, fit))
-    di = hole(d, fit)
-    ro = di / 2 + wall
-    if opening is not None:
-        opening_angle = opening_for(di, opening)
-    opening_angle = 60.0 if opening_angle is None else opening_angle
-    ring = cylinder(r=ro, h=length) - translate([0, 0, -OVERSHOOT])(cylinder(d=di, h=length + 2 * OVERSHOOT))
-    if opening_angle > 0:
-        a = math.radians(opening_angle / 2)
-        R = 2 * ro + OVERSHOOT                         # fan polygon well past the outer radius
-        n = max(2, math.ceil(opening_angle / 20))
-        wedge = polygon([(0, 0)] + [(R * math.cos(-a + 2 * a * i / n), R * math.sin(-a + 2 * a * i / n))
-                                    for i in range(n + 1)])
-        if opening_dir:
-            wedge = rotate([0, 0, opening_dir])(wedge)
-        ring -= translate([0, 0, -OVERSHOOT])(linear_extrude(length + 2 * OVERSHOOT)(wedge))
-    if lip:
-        if opening_angle <= 0:
-            raise ValueError("a lip needs a gap to lead into: give an opening")
-        ring += translate([0, 0, -EPS])(linear_extrude(length + 2 * EPS)(_lip_2d(di, ro, wall, opening_angle,
-                                                                                  opening_dir, lip)))
-    if plate:
-        w, t = plate["w"], plate["t"]
-        pl, face = plate.get("length") or length, plate.get("face") or ro
-        ring += translate([-face, -w / 2, 0])(cube([t, w, pl]))
-    return ring
+    shape = _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r,
+                           neck_r, jaw_r)
+    pl = (plate.get("length") or length) if plate else length
+    if pl == length:
+        return linear_extrude(length)(shape)
+    return linear_extrude(length)(shape) + linear_extrude(pl)(_plate_2d(plate, d, wall, fit))
 
 
 def _plate_2d(plate, d, wall, fit):

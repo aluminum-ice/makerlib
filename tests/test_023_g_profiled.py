@@ -1,10 +1,9 @@
-"""0.23 track G: profiled_extrude(fast=False) builds exactly as 0.22 did (so recorded parts keep
-their STL fingerprint); fast=True (opt-in in 0.23, the default since 0.24) is the cheaper build of
-the same solid."""
+"""0.23 track G: profiled_extrude builds exactly as 0.22 did where 0.24's cheaper constructions don't
+apply, and the same solid where they do (0.25: no fast= switch; old_build is 0.22's, for reference)."""
 import shutil
 
 import pytest
-from solid2 import circle, linear_extrude, square, translate, union
+from solid2 import circle, linear_extrude, translate, union
 
 from makerlib.shapes import _edge, _edge_stack, profiled_extrude, rounded_rect
 
@@ -26,24 +25,23 @@ def old_build(shape2d, h, top=None, bottom=None, steps=None, convex=False):
 
 RR = rounded_rect([30, 20], 4, center=True)
 U = rounded_rect([30, 20], 3) - translate([10, 5])(rounded_rect([10, 20], 2))       # concave
-CASES = [  # shape, h, top, bottom, steps, convex
-    (RR, 6, ("round", 1.5), ("round", 1.5), None, True),
-    (RR, 4, 1, None, None, True),
-    (circle(d=20), 2, 1, 1, None, True),                           # no straight body left
-    (circle(d=20), 5, 0.5, ("round", 2), 3, True),
-    (RR, 3, 0.5, ("round", -1, 1), None, True),                     # a foot
-    (U, 5, ("round", 1), ("round", 1), None, False),
-    (U, 5, 0.6, 0.6, None, False),
-    (U, 5, 0.6, None, None, False),
-    (U, 5, ("round", 1), 0.6, 4, False),
+CASES = [  # shape, h, top, bottom, steps, convex, cheaper (0.24's hull or nested prisms apply)
+    (RR, 6, ("round", 1.5), ("round", 1.5), None, True, True),
+    (RR, 4, 1, None, None, True, True),
+    (circle(d=20), 2, 1, 1, None, True, True),                     # no straight body left
+    (circle(d=20), 5, 0.5, ("round", 2), 3, True, True),
+    (RR, 3, 0.5, ("round", -1, 1), None, True, False),              # a foot
+    (U, 5, ("round", 1), ("round", 1), None, False, True),
+    (U, 5, 0.6, 0.6, None, False, True),
+    (U, 5, 0.6, None, None, False, False),
+    (U, 5, ("round", 1), 0.6, 4, False, False),
 ]
 
 
-@pytest.mark.parametrize("shape, h, top, bottom, steps, convex", CASES)
-def test_default_builds_exactly_as_before(shape, h, top, bottom, steps, convex):
-    # 0.24: fast=True is the default; fast=False builds what 0.22 and 0.23 did
-    new = profiled_extrude(shape, h, top=top, bottom=bottom, steps=steps, convex=convex, fast=False)
-    assert new.as_scad() == old_build(shape, h, top, bottom, steps, convex).as_scad()
+@pytest.mark.parametrize("shape, h, top, bottom, steps, convex, cheaper", CASES)
+def test_builds_as_before_where_the_cheaper_build_does_not_apply(shape, h, top, bottom, steps, convex, cheaper):
+    new = profiled_extrude(shape, h, top=top, bottom=bottom, steps=steps, convex=convex)
+    assert (new.as_scad() == old_build(shape, h, top, bottom, steps, convex).as_scad()) is not cheaper
 
 
 @needs_openscad
@@ -53,10 +51,9 @@ def test_default_builds_exactly_as_before(shape, h, top, bottom, steps, convex):
     (U, 6, ("round", 1), ("round", 1), False),
     (U, 4, 0.6, 0.6, False),
 ])
-def test_fast_is_the_same_solid(render, shape, h, top, bottom, convex):
-    plain = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=False)
-    fast = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=True)
-    assert fast.as_scad() != plain.as_scad()
+def test_the_cheaper_build_is_the_same_solid(render, shape, h, top, bottom, convex):
+    plain = old_build(shape, h, top, bottom, None, convex)
+    fast = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex)
     if convex:
         assert type(fast).__name__ == "hull"
     a, b = render(plain, "plain", fn=32), render(fast, "fast", fn=32)
@@ -65,12 +62,7 @@ def test_fast_is_the_same_solid(render, shape, h, top, bottom, convex):
     assert b.bounds.flatten().tolist() == pytest.approx(a.bounds.flatten().tolist(), abs=1e-6)
 
 
-def test_fast_only_where_it_applies():
-    # different profiles top and bottom (stepped), or a flare: the usual build even with fast=True
+def test_the_cheaper_build_only_where_it_applies():
+    # different profiles top and bottom (stepped), or a flare: the usual build
     for kw in (dict(top=0.6, bottom=("round", 1)), dict(top=-0.6, bottom=-0.6), dict(top=0.5, bottom=("round", -1, 1), convex=True)):
-        assert profiled_extrude(RR, 5, fast=True, **kw).as_scad() == profiled_extrude(RR, 5, fast=False, **kw).as_scad()
-    # with square=, the carried-out body is built fast too
-    sq = translate([-20, -20])(square([5, 40]))
-    a = profiled_extrude(RR, 5, top=0.6, bottom=0.6, square=sq, fast=False)
-    b = profiled_extrude(RR, 5, top=0.6, bottom=0.6, square=sq, fast=True)
-    assert a.as_scad() != b.as_scad()
+        assert profiled_extrude(RR, 5, **kw).as_scad() == old_build(RR, 5, **kw).as_scad()

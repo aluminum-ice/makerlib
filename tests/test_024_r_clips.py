@@ -1,5 +1,5 @@
-"""0.24 track R: round_clip's defaults chosen by its strain model and its 2D construction by default
-(fast=False keeps 0.23's), and FlexTab's chamfer from cones (cutter(fast=False) keeps 0.23's)."""
+"""0.24 track R: round_clip's defaults chosen by its strain model and its 2D construction, and
+FlexTab's chamfer from cones (0.25: 0.23's constructions, and the tests comparing them, are gone)."""
 import math
 
 import pytest
@@ -7,7 +7,6 @@ from solid2 import cube, translate
 
 import makerlib as ml
 from makerlib import clips, flex
-from makerlib.testing import sym_diff
 
 
 def _strain(d, **kw):
@@ -40,7 +39,7 @@ def test_defaults_that_built_in_023_are_unchanged():
     for d in (22, 30, 40):
         assert clips._clip_defaults(d, None, "free", None, None, None, 0.0, None, None, None, "repeated",
                                     "along") == (2.0, None, 60.0)
-    assert ml.round_clip(30, fast=False).as_scad() == ml.round_clip(30, 2.0, opening_angle=60.0, fast=False).as_scad()
+    assert ml.round_clip(30).as_scad() == ml.round_clip(30, 2.0, opening_angle=60.0).as_scad()
 
 
 def test_explicit_values_are_kept():
@@ -85,53 +84,28 @@ def test_the_defaults_respect_root():
 
 
 # ---------------------------------------------------------------- round_clip from its outline
-def test_fast_is_the_outline_extruded():
+def test_round_clip_is_the_outline_extruded():
     kw = dict(opening_angle=110.0, plate=dict(w=16.5, t=2.0, face=7.9))
-    fast, old = ml.round_clip(9.5, 1.5, 40, "free", **kw), ml.round_clip(9.5, 1.5, 40, "free", fast=False, **kw)
-    assert "linear_extrude" in fast.as_scad() and "cylinder" not in fast.as_scad()
-    assert "cylinder" in old.as_scad()                                  # 0.23's, still reachable
+    clip = ml.round_clip(9.5, 1.5, 40, "free", **kw)
+    assert "linear_extrude" in clip.as_scad() and "cylinder" not in clip.as_scad()
+    with pytest.raises(TypeError):
+        ml.round_clip(9.5, 1.5, 40, "free", fast=False, **kw)
 
 
-@pytest.mark.parametrize("name, args, kw", [
-    ("ports-cable", (9.5, 1.5, 40, "free"), dict(opening_angle=110.0, plate=dict(w=16.5, t=2.0, face=7.9))),
-    ("relic", (25.5, 5.0, 3.0), dict(fit=0.0, opening_angle=140.0, plate=dict(w=15.0, t=1.8, length=40.0))),
-    ("pi5-rack", (7.0,), dict(wall=1.0, length=8.0, opening=5.5, plate=dict(w=2.0, t=1.0))),
-    ("lip", (10,), dict(wall=2, fit=0, opening_angle=120, opening_dir=120, lip=(5.4, 60, 2),
-                        plate=dict(w=30, t=1, face=6), use="once")),
-])
-def test_fast_is_the_same_shape(render, name, args, kw):
-    a = render(ml.round_clip(*args, fast=False, **kw), f"{name}-old", fn=48)
-    b = render(ml.round_clip(*args, **kw), f"{name}-new", fn=48)
-    # 0.23's lip ran EPS past both ends (lip area x 0.02: 0.25 mm3 here); the rest is the same surfaces
-    tol = 0.3 if "lip" in kw else 0.05
-    assert b.is_watertight and b.volume == pytest.approx(a.volume, abs=tol)
-    assert sym_diff(a, b) < tol
-
-
-def test_fast_checks_the_plate():
-    """0.23's 3D path took any plate keys; the outline checks them."""
+def test_round_clip_checks_the_plate():
     with pytest.raises(ValueError, match="plate takes"):
         ml.round_clip(30, plate=dict(w=20, t=1, widht=3))
-    ml.round_clip(30, plate=dict(w=20, t=1, widht=3), fast=False)
 
 
 # ---------------------------------------------------------------- FlexTab's chamfer
 WIFI = dict(pad_d=5.0, neck_w=3.76, length=7.65, plate_t=2.0, slot=0.5, chamfer=1.0, nub=(2.5, 0.4, 1.5))
 
 
-def test_flex_tab_cones():
+def test_flex_tab_cones(render):
     ft = ml.FlexTab(**WIFI)
-    assert "cylinder" in ft.cutter().as_scad() and "cylinder" not in ft.cutter(fast=False).as_scad()
-    plain = ml.FlexTab(**{**WIFI, "chamfer": 0.0})
-    assert plain.cutter().as_scad() == plain.cutter(fast=False).as_scad()     # no chamfer: nothing changes
-
-
-def test_flex_tab_cones_are_the_same_cut(render):
-    ft = ml.FlexTab(**WIFI)
+    assert "cylinder" in ft.cutter().as_scad()
     plate = translate([-10, -6, -2])(cube([20, 20, 2]))
-    a = render(plate - ft.cutter(fast=False), "ft-old", fn=32)
-    b = render(plate - ft.cutter(), "ft-new", fn=32)
-    assert b.is_watertight and abs(a.volume - b.volume) < 0.3
-    assert sym_diff(a, b) < 0.5                                          # 0.23's slope was off by an EPS
-    c = ft.chamfer
-    assert math.isclose(flex.cantilever(ft.plate_t, ft.travel, ft.length), ft.strain()) and c == 1.0
+    assert render(plate - ft.cutter(), "ft-new", fn=32).is_watertight
+    assert math.isclose(flex.cantilever(ft.plate_t, ft.travel, ft.length), ft.strain()) and ft.chamfer == 1.0
+    with pytest.raises(TypeError):
+        ft.cutter(fast=False)

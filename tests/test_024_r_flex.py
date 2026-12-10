@@ -3,7 +3,6 @@ modulus in the material table and the formulas that take a load (torsion(torque=
 SeamClip's formula in flex (cantilever_on_arm), SnapPeg's lever measured to the barb (0.23's number
 kept, with a StrainWarning, where only that is within the limit)."""
 import math
-import warnings
 
 import pytest
 
@@ -135,24 +134,22 @@ def test_snap_peg_lever_to_the_barb():
     assert sp.strain() / ml.SnapPeg(d=5, h=9, fit="free", arm="tip").strain() == pytest.approx((6.75 / 5.35) ** 2)
 
 
-def test_snap_peg_keeps_023s_number_where_only_it_passes():
-    """The Pi 5 rack's peg (the default): 2.32 % to the barb, 1.46 % to the tip; kept, with a warning."""
-    with pytest.warns(flex.StrainWarning, match="2.32 %"):
-        sp = ml.SnapPeg(d=5, h=9, barb=0.3, release=45, fit="snug")
-    kept = sp.strain()
-    assert round(kept, 4) == 0.0146 and sp.interface()["strain"] == 0.0146
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        assert ml.SnapPeg(d=5, h=9, arm="tip").strain() == pytest.approx(kept)
-        ml.SnapPeg(d=5, h=12)                                            # a longer peg passes to the barb
-    assert ml.SnapPeg(d=5, h=12).strain() == pytest.approx(ml.SnapPeg(d=5, h=12, arm="barb").strain())
+def test_snap_peg_over_to_the_barb_is_refused():
+    """The Pi 5 rack's old peg (d 5, h 9, barb 0.3, snug): 2.32 % to the barb, 1.46 % to the tip.
+    0.24 kept it at 1.46 % with a warning; 0.25 refuses it unless arm="tip" is asked for."""
+    with pytest.raises(ValueError, match="would bend 2.3 %"):
+        ml.SnapPeg(d=5, h=9, barb=0.3, release=45, fit="snug")
     with pytest.raises(ValueError, match="would bend 2.3 %"):
         ml.SnapPeg(d=5, h=9, arm="barb")
+    assert round(ml.SnapPeg(d=5, h=9, arm="tip").strain(), 4) == 0.0146
+    sp = ml.SnapPeg()                                                    # the default: h 12 since 0.25
+    assert sp.h == 12 and sp.strain() == pytest.approx(ml.SnapPeg(d=5, h=12, arm="barb").strain())
+    assert sp.strain() <= 0.02
     with pytest.raises(ValueError, match="arm must be"):
         ml.SnapPeg(d=5, h=12, arm="root")
     with pytest.raises(ValueError, match="would bend"):                  # over even to the tip: refused as before
         ml.SnapPeg(d=5, h=6, barb=0.4, slit=1.2)
 
 
-def test_strain_warning_still_importable():
-    assert issubclass(flex.StrainWarning, UserWarning)
+def test_strain_warning_is_gone():
+    assert not hasattr(flex, "StrainWarning")

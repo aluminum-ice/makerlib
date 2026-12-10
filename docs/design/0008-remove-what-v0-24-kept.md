@@ -1,7 +1,7 @@
 # 0008: v0.25.0 removes what v0.24 kept for one release
 
-- **Status:** Proposed
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.25.0
 - **Supersedes:** –
 
 ## 1. Problem
@@ -27,6 +27,10 @@ v0.25.0 removes:
 - **`SnapPeg`'s grace:** with `arm=None`, a peg whose strain measured to the barb is over its limit
   but measured to the tip is within it is refused, no longer kept at the tip's number with a
   warning. `arm="tip"` still selects the old model explicitly.
+
+  *Added in implementation:* `SnapPeg`'s own default (d 5, h 9, barb 0.3, `"snug"`) is such a peg:
+  2.3 % measured to the barb. A default that's refused is no default, so the default `h` becomes 12,
+  the length the Pi 5 rack moved to in v0.24 (1.2 %).
 - **The v0.22.1 strain-warning shims:** `flex.StrainWarning`, `flex.graced` and `check_block`'s
   ignored `was=` argument.
 
@@ -49,5 +53,6 @@ test is unchanged and passes. A call with `fast=` or `merge2d=` fails with a `Ty
   v0.24's did).
 - Code that reads a build record's flex `margin`: read `headroom`.
 - A `SnapPeg` that relied on the grace: make the peg longer or the barb smaller, or pass
-  `arm="tip"`.
+  `arm="tip"`. A `SnapPeg` built with the default height is now 12 mm tall, not 9: pass `h=9` (and
+  `arm="tip"`) to keep the old peg.
 - Code that imports `StrainWarning` or `graced`: remove it.

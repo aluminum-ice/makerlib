@@ -13,7 +13,7 @@ from .shapes import lathe
 
 __all__ = ["AIRTAGS", "airtag", "AIRTAG_SIDES", "airtag_profile", "airtag_pocket",
            "airtag_widest_z", "FLIPPER_ZERO", "FLIPPER_WIFI_DEVBOARD", "RASPBERRY_PI_4B", "DEVICES",
-           "device"]
+           "device", "CELLS", "cell"]
 
 # AirTags: the same size in both generations, so one design fits both. d is the diameter, t the
 # thickness at the middle (both faces are domed).
@@ -207,3 +207,44 @@ def device(name: str) -> dict:
     if name not in DEVICES:
         raise ValueError(f"unknown device {name!r}; known: {', '.join(DEVICES)}")
     return copy.deepcopy(DEVICES[name])
+
+
+# Battery cells: d and h are the LARGEST a cell of that name should be (the standard's or a
+# datasheet's maximum, h with the button top), never the nominal size, so a pocket is
+# hole(cell(name)["d"], fit). "protected" is a lithium-ion cell with a protection circuit: longer
+# and a little wider (the larger end of common ones: measure yours if it matters). (0006)
+_IEC = "std: IEC 60086-2"
+_LI = "std: cell datasheets (maximum)"
+CELLS = {
+    "AAA": {"d": 10.5, "h": 44.5, "src": f"{_IEC} (LR03), maximum"},
+    "AA": {"d": 14.5, "h": 50.5, "src": f"{_IEC} (LR6), maximum"},
+    "C": {"d": 26.2, "h": 50.0, "src": f"{_IEC} (LR14), maximum"},
+    "D": {"d": 34.2, "h": 61.5, "src": f"{_IEC} (LR20), maximum"},
+    "CR2": {"d": 15.6, "h": 27.0, "src": f"{_IEC} (CR15H270), maximum"},
+    "CR123A": {"d": 17.0, "h": 34.5, "src": f"{_IEC} (CR17345), maximum"},
+    "14500": {"d": 14.5, "h": 50.5, "protected": {"d": 14.8, "h": 53.0}, "src": _LI},
+    "18350": {"d": 18.6, "h": 35.5, "protected": {"d": 18.8, "h": 39.0}, "src": _LI},
+    "18650": {"d": 18.6, "h": 65.2, "protected": {"d": 18.8, "h": 70.0}, "src": _LI},
+    "21700": {"d": 21.7, "h": 70.4, "protected": {"d": 22.0, "h": 74.0}, "src": _LI},
+    "26650": {"d": 26.5, "h": 65.8, "protected": {"d": 26.8, "h": 70.5}, "src": _LI},
+}
+
+
+def cell(name: str, protected: bool = False) -> dict:
+    """A battery cell's largest size: {"d": diameter, "h": length with the button, "src": ...} in
+    mm, a copy. protected=True: a lithium-ion cell with a protection circuit (14500, 18350, 18650,
+    21700, 26650 only).
+
+        bore = hole(cell("18650")["d"], "free")
+        c = cell("18650", protected=True)          # {"d": 18.8, "h": 70.0, ...}
+    """
+    if name not in CELLS:
+        raise ValueError(f"unknown cell {name!r}; known: {', '.join(CELLS)}")
+    c = CELLS[name]
+    if not protected:
+        return {"d": c["d"], "h": c["h"], "src": c["src"]}
+    if "protected" not in c:
+        with_circuit = ", ".join(k for k, v in CELLS.items() if "protected" in v)
+        raise ValueError(f"protected is for lithium-ion cells ({with_circuit}), not {name!r}")
+    p = c["protected"]
+    return {"d": p["d"], "h": p["h"], "src": f"{c['src']}, protected"}

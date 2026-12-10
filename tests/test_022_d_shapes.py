@@ -141,11 +141,10 @@ def test_notched_circle(scad):
 # ---------------------------------------------------------------- unchanged
 def test_profiled_extrude_without_square_unchanged_from_v0210(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.21.0")
+    # the profiles 0.24's cheaper constructions don't take (an inward convex one, the same stepped
+    # one top and bottom) build what 0.21 did
     for f, kw in [(lambda m: m.rounded_rect([30, 20], 4), dict(top=1, bottom=("round", 1))),
-                  (lambda m: circle(d=20), dict(top=("round", 1), convex=True)),
-                  (lambda m: square([20, 10]) - translate([5, 3])(square([4, 4])), dict(top=0.6, bottom=0.6, steps=3)),
                   (lambda m: m.chamfer_corners_2d([41, 41], 5.293), dict(top=-1))]:
-        # 0.24: fast=True is the default; fast=False builds what 0.21 did
-        assert ml.profiled_extrude(f(ml), 5, **kw, fast=False).as_scad() == old.profiled_extrude(f(old), 5, **kw).as_scad()
-    assert ml.profiled_cutter(circle(d=4), 20, mouth=1, floor=1, through=True, fast=False).as_scad() == \
+        assert ml.profiled_extrude(f(ml), 5, **kw).as_scad() == old.profiled_extrude(f(old), 5, **kw).as_scad()
+    assert ml.profiled_cutter(circle(d=4), 20, mouth=1, floor=1, through=True).as_scad() == \
         old.profiled_cutter(circle(d=4), 20, mouth=1, floor=1, through=True).as_scad()

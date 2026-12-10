@@ -1,6 +1,6 @@
 [project]
 name = "makerlib"
-version = "0.24.1"
+version = "0.25.0"
 description = "Reusable parametric building blocks for 3D-printed parts (Python + solid2 -> OpenSCAD)"
 authors = [
     {name = "aluminum-ice"}

@@ -25,7 +25,7 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
 from __future__ import annotations
 import math
 from dataclasses import dataclass, field, fields
-from solid2 import cube, translate, rotate, offset, linear_extrude, union, polygon, polyhedron, hull, mirror, square
+from solid2 import cube, translate, rotate, offset, linear_extrude, union, polygon, polyhedron, mirror, square
 
 from . import flex as _flex
 from .features import bore
@@ -46,21 +46,14 @@ def panel_thickness(groove_w: float, fit: str | float = "groove") -> float:
     return groove_w - clearance(fit)
 
 
-def groove_ring(outer, width: float, depth: float, merge2d: bool = True):
-    """Rectangular ring cutter (corner-anchored at the outer corner) from z = 0 up to depth + OVERSHOOT.
-
-    Made as one 2D ring extruded once (since 0.24): the same solid as 0.23's four overlapping
-    bars, but OpenSCAD triangulates it its own way, so a part's STL bytes change. merge2d=False
-    unions the four bars as 0.23 did, for one release."""
+def groove_ring(outer, width: float, depth: float):
+    """Rectangular ring cutter (corner-anchored at the outer corner) from z = 0 up to depth + OVERSHOOT,
+    made as one 2D ring extruded once (since 0.24)."""
     x, y = outer
-    h = depth + OVERSHOOT
-    if merge2d:
-        ring = square([x, y])
-        if x > 2 * width and y > 2 * width:
-            ring -= translate([width, width])(square([x - 2 * width, y - 2 * width]))
-        return linear_extrude(h)(ring)
-    a, b = cube([x, width, h]), cube([width, y, h])
-    return a + b + translate([0, y - width, 0])(a) + translate([x - width, 0, 0])(b)
+    ring = square([x, y])
+    if x > 2 * width and y > 2 * width:
+        ring -= translate([width, width])(square([x - 2 * width, y - 2 * width]))
+    return linear_extrude(depth + OVERSHOOT)(ring)
 
 
 @dataclass
@@ -143,38 +136,30 @@ def _inset2d(outline2d, d: float):
     return offset(delta=d)(outline2d) if d else outline2d
 
 
-def _frusta(outline2d, pts, fast: bool = True):
+def _frusta(outline2d, pts):
     """{(p, z): p inside the outline offset by d(z)}, d piecewise linear through pts [(z, d)]:
-    one convex profiled_extrude per stretch (its slices 0.001 thick; exact for a convex outline).
-    fast=False: 0.23's hulls between EPS-thin slabs (kept for 0.24 only)."""
+    one convex profiled_extrude per stretch (its slices 0.001 thick; exact for a convex outline)."""
     parts = []
-    if fast:
-        for (za, da), (zb, db) in zip(pts, pts[1:]):
-            h, c = zb - za, abs(db - da)
-            if h <= 1e-9:
-                continue
-            base = _inset2d(outline2d, max(da, db))
-            if c < 1e-9:
-                piece = linear_extrude(h)(base)
-            elif db < da:                                   # narrower at the top
-                piece = profiled_extrude(base, h, top=("chamfer", c, h), convex=True)
-            else:
-                piece = profiled_extrude(base, h, bottom=("chamfer", c, h), convex=True)
-            parts.append(translate([0, 0, za])(piece))
-        return parts[0] if len(parts) == 1 else union()(*parts)
     for (za, da), (zb, db) in zip(pts, pts[1:]):
-        lo = translate([0, 0, za])(linear_extrude(EPS)(_inset2d(outline2d, da)))
-        hi = translate([0, 0, zb - EPS])(linear_extrude(EPS)(_inset2d(outline2d, db)))
-        parts.append(hull()(lo, hi))
-    return union()(*parts)
+        h, c = zb - za, abs(db - da)
+        if h <= 1e-9:
+            continue
+        base = _inset2d(outline2d, max(da, db))
+        if c < 1e-9:
+            piece = linear_extrude(h)(base)
+        elif db < da:                                       # narrower at the top
+            piece = profiled_extrude(base, h, top=("chamfer", c, h), convex=True)
+        else:
+            piece = profiled_extrude(base, h, bottom=("chamfer", c, h), convex=True)
+        parts.append(translate([0, 0, za])(piece))
+    return parts[0] if len(parts) == 1 else union()(*parts)
 
 
 def _plate(outline2d, d: float, z0: float, z1: float):
     return translate([0, 0, z0])(linear_extrude(z1 - z0)(_inset2d(outline2d, d)))
 
 
-def edge_band(outline2d, d: float, zu, outward: bool = False, face: float | None = None, reach: float = 1.0,
-              fast: bool = True):
+def edge_band(outline2d, d: float, zu, outward: bool = False, face: float | None = None, reach: float = 1.0):
     """A band along the inside of a CONVEX outline whose width changes with height: a bead
     standing out of a face that follows the outline d in from it, or the groove for one, or a
     rounded or chamfered edge (subtract it). LipJoint's beads and grooves are made with it.
@@ -191,10 +176,6 @@ def edge_band(outline2d, d: float, zu, outward: bool = False, face: float | None
              can sit anywhere the band reaches past
     reach    outward only: how far past the band's ends (along z) its flat side is cut, mm
 
-    fast     each stretch between two points one convex profiled_extrude, its slopes true to
-             0.001 mm (the default since 0.24); False: 0.23's hull of two EPS-thin slabs (its
-             slopes EPS steeper; kept for 0.24 only)
-
     Frame: the outline's xy, z as given. Each stretch between two points is a hull, so a concave
     outline's band is filled across its hollows.
 
@@ -204,8 +185,8 @@ def edge_band(outline2d, d: float, zu, outward: bool = False, face: float | None
         raise ValueError("edge_band needs at least two (z, u) points with z rising")
     f = d if face is None else face
     if not outward:
-        return _plate(outline2d, -f, zu[0][0], zu[-1][0]) - _frusta(outline2d, [(z, -d - u) for z, u in zu], fast)
-    return _frusta(outline2d, [(z, -d + u) for z, u in zu], fast) - _plate(outline2d, -f, zu[0][0] - reach, zu[-1][0] + reach)
+        return _plate(outline2d, -f, zu[0][0], zu[-1][0]) - _frusta(outline2d, [(z, -d - u) for z, u in zu])
+    return _frusta(outline2d, [(z, -d + u) for z, u in zu]) - _plate(outline2d, -f, zu[0][0] - reach, zu[-1][0] + reach)
 
 
 # ---------------------------------------------------------------- lip joint
@@ -240,9 +221,6 @@ class LipJoint(_flex.Flexing):
                  of the 45 degree flank: an easier snap. Its groove follows it.
       bead_z     the bead's middle (the middle of its flat), up from the bottom of the lip
                  (default lip_h / 2)
-      fast       the bead, its groove and a stretch's sloped ends as convex profiled_extrudes
-                 (the bead's slopes true to 0.001 mm, not EPS; the ends the same solid; the
-                 default since 0.24); False: 0.23's hulls of EPS-thin slabs (kept for 0.24 only)
 
     Stretches (a box whose lip changes thickness and side round it, as the Shutter Box cases):
     give stretches=[...] and LipJoint makes a SplitLip, whose two halves are cut from one body
@@ -266,7 +244,6 @@ class LipJoint(_flex.Flexing):
     swap: object = None
     wall: float | None = None
     flex: float | None = None
-    fast: bool = True
     KIND = "lip-joint"
     WHAT = "the ring passing the bead"
     FIX = "a smaller bead, a thinner ring, or pass flex, the height of wall that bends"
@@ -356,9 +333,9 @@ class LipJoint(_flex.Flexing):
         (fused EPS into it), or (outward=True) outward from the inner lip's face."""
         pts = [p for side in self._bead_pts(zc) for p in side]
         if not outward:
-            return edge_band(self.outline, ring_t, pts, face=ring_t - EPS, fast=self.fast)
+            return edge_band(self.outline, ring_t, pts, face=ring_t - EPS)
         d = ring_t + clearance(self.fit) / 2
-        return edge_band(self.outline, d, pts, outward=True, face=d + EPS, fast=self.fast)
+        return edge_band(self.outline, d, pts, outward=True, face=d + EPS)
 
     def _groove_any(self, zc: float, outward: bool, ring_t: float):
         """The bead's groove: the bead grown by half the clearance (flanks and floor), cut into
@@ -367,8 +344,8 @@ class LipJoint(_flex.Flexing):
         lower, upper = self._bead_pts(zc)
         pts = [(z - h, u + h) for z, u in lower] + [(z + h, u + h) for z, u in upper]
         if not outward:
-            return edge_band(self.outline, ring_t, pts, fast=self.fast)
-        return edge_band(self.outline, ring_t + h, pts, outward=True, face=ring_t, fast=self.fast)
+            return edge_band(self.outline, ring_t, pts)
+        return edge_band(self.outline, ring_t + h, pts, outward=True, face=ring_t)
 
     def _region(self, shape2d, z0: float, z1: float):
         return translate([0, 0, z0])(linear_extrude(z1 - z0)(shape2d))
@@ -533,16 +510,11 @@ class SplitLip(LipJoint):
         lo, hi = min(z_root, z_tip), max(z_root, z_tip)
         if not slope:
             return self._region(r0, lo, hi)
-        if self.fast:                                       # the same solid: EPS straight at the root, then 45 degrees
-            c = hi - lo - EPS
-            edge = ("chamfer", c, c)
-            piece = (profiled_extrude(r0, hi - lo, top=edge, convex=True) if z_tip > z_root
-                     else profiled_extrude(r0, hi - lo, bottom=edge, convex=True))
-            return translate([0, 0, lo])(piece)
-        r1 = offset(delta=-(shrink + hi - lo - EPS))(region)    # 45 degrees: the hull runs from the root slab's far face
-        if z_tip > z_root:
-            return hull()(self._region(r0, z_root, z_root + EPS), self._region(r1, z_tip - EPS, z_tip))
-        return hull()(self._region(r1, z_tip, z_tip + EPS), self._region(r0, z_root - EPS, z_root))
+        c = hi - lo - EPS                                   # EPS straight at the root, then 45 degrees
+        edge = ("chamfer", c, c)
+        piece = (profiled_extrude(r0, hi - lo, top=edge, convex=True) if z_tip > z_root
+                 else profiled_extrude(r0, hi - lo, bottom=edge, convex=True))
+        return translate([0, 0, lo])(piece)
 
     def masks(self, z: float, reach: float = 500.0):
         """(lower, upper): where each half's material is, for a joint with stretches, in the box's

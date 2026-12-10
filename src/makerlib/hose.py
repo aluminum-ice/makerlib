@@ -170,7 +170,7 @@ class LocLine:
             prof.append((0, zb))
         return prof
 
-    def socket_body(self, depth: float | None = None, fast: bool = True):
+    def socket_body(self, depth: float | None = None):
         """The socket's wall: from the face (z = 0) down to `depth` below it (default the seat's
         end, z = -seat_z), a tube outer_d across down to the sphere's equator, then the outer
         sphere (outer_d across, round the seat's centre): a shell `wall` thick round the seat.
@@ -179,10 +179,9 @@ class LocLine:
         (sphere_z + outer_d / 2; past the seat sphere's bottom, sphere_z + sphere_d / 2, it is a
         closed cup): the whole outside of the socket, for a nozzle that grows out of it.
 
-        fast (default True; makerlib 0.24): the shell's profile less socket_profile()'s, in 2D, turned
-        once, and the nubs added: about 1.4x faster to render (1/2 in, $fn 96: 8.7 -> 6 s), the same
-        shape to a facet. fast=False is 0.23's (a lathe less socket()), kept for one release (and used
-        for a depth within 0.05 of the seat sphere's bottom, where the 2D difference is degenerate)."""
+        Built as the shell's profile less socket_profile()'s, in 2D, turned once, and the nubs added
+        (since 0.24); for a depth within 0.05 of the seat sphere's bottom, where that 2D difference
+        is degenerate, as a lathe less socket()."""
         Ro, zs = self.outer_d / 2, -self.sphere_z
         d = self.seat_z if depth is None else float(depth)
         if not self.seat_z - 1e-9 <= d <= self.sphere_z + Ro + 1e-9:
@@ -191,7 +190,7 @@ class LocLine:
         a1 = math.degrees(math.atan2(-d - zs, math.sqrt(max(0.0, Ro * Ro - (d - self.sphere_z) ** 2))))
         prof = [(0, 0), (Ro, 0)] + arc_points(0, zs, Ro, 0, a1, 48) + [(0, -d)]
         kw = dict(through=OVERSHOOT) if depth is None else dict(_seat_to=-d - OVERSHOOT)
-        if not fast or abs(d - (self.sphere_z + self.sphere_d / 2)) < 0.05:
+        if abs(d - (self.sphere_z + self.sphere_d / 2)) < 0.05:
             # at the seat sphere's bottom the 2D difference leaves a sliver at the axis that OpenSCAD
             # can't close: 0.23's way there
             return lathe(prof) - self.socket(**kw)

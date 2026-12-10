@@ -11,13 +11,6 @@ import makerlib as ml
 from makerlib import flex
 
 
-def quiet():
-    w = warnings.catch_warnings()
-    w.__enter__()
-    warnings.simplefilter("ignore", flex.StrainWarning)
-    return w
-
-
 # ---------------------------------------------------------------- round_clip
 def test_round_clip_strain_is_c_ring():
     """The object opens the gap's chord by d - chord; the ring bends from its jaws round to its back
@@ -79,7 +72,7 @@ def test_round_clip_over_its_limit_is_refused():
 def test_snap_peg_strain():
     """The prong travels barb - clearance / 2 (the socket is cut that much bigger) and its section is a
     circular segment, the outer fibre 1.108 from its centroid for d 5 and a 1.2 slit (0.95 as a rectangle)."""
-    sp = ml.SnapPeg()
+    sp = ml.SnapPeg(h=9, arm="tip")                                       # 0.22.1's default peg and model
     assert sp.travel() == pytest.approx(0.3 - 0.2 / 2)
     r, a = 2.5, 0.6
     xs = np.linspace(a, r, 200001)                                        # the centroid by integration
@@ -90,7 +83,7 @@ def test_snap_peg_strain():
     old = flex.cantilever(2.5 - 0.6, 0.3, 6.75)                           # 0.22.0's model (a rectangle, the whole barb)
     assert (round(sp.strain(), 4), round(old, 4)) == (0.0146, 0.0188)
     assert ml.SnapPeg(fit="free", arm="tip").strain() == pytest.approx(ml.SnapPeg(arm="tip").strain() * (0.3 - 0.25) / 0.2)
-    # 0.24: the lever runs to the barb's land; the default peg keeps 0.23's (tip) number this release
+    # 0.24: the lever runs to the barb's land
     assert ml.SnapPeg(fit="free").strain() == pytest.approx(ml.SnapPeg(fit="free", arm="barb").strain())
     assert ml.SnapPeg(fit="free").strain() > ml.SnapPeg(fit="free", arm="tip").strain()
     assert sp.interface()["strain"] == 0.0146

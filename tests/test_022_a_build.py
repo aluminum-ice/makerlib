@@ -137,10 +137,11 @@ def test_flex_lists_a_shared_block_once(tmp_path):
     assert json.loads((tmp_path / "out" / "stl" / "stack.build.json").read_text())["flex"] == flex
 
 
-def test_flex_headroom_and_deprecated_margin(tmp_path):
+def test_flex_headroom(tmp_path):
     r = stacked(tmp_path)
     for e in r.flex_report():
-        assert e["headroom"] == round((e["limit"] - e["strain"]) / e["limit"], 3) == e["margin"]
+        assert e["headroom"] == round((e["limit"] - e["strain"]) / e["limit"], 3)
+        assert "margin" not in e                     # 0.25: the deprecated copy of headroom is gone
     # one interface declared twice, for two parts: listed once
     r.interface(lambda p: DetentBeam(length=22, t=1.2, height=1.5, gap=0.8, bump=0.4, bump_l=4).interface("click"),
                 part="deck")

@@ -1,6 +1,6 @@
-"""0.24 track P: the cheaper constructions are the default. profiled_extrude(fast=True), edge
-rings as one polyhedron (in a recipe's part), sweep_outline on paths.sweep_path, the tambour knob's
-chamfer as one hull; each with fast=False building what 0.23 built."""
+"""0.24 track P: the cheaper constructions. profiled_extrude's hull and nested prisms, edge rings as
+one polyhedron (in a recipe's part), sweep_outline on paths.sweep_path, the tambour knob's chamfer as
+one hull (0.25: their fast=False switches, and the tests of them, are gone)."""
 import math
 import shutil
 
@@ -11,7 +11,8 @@ from makerlib import EPS, OVERSHOOT, Tambour
 from makerlib.paths import outline_path, sweep_path
 from makerlib.recipe import _building
 from makerlib.shapes import (_circle_quarter, _edge_profile, chamfer_ring, edge_ring, fillet_ring, profiled_cutter,
-                             profiled_extrude, round_ring, rounded_box, rounded_rect, stadium_2d, sweep_outline)
+                             profiled_extrude, round_ring, rounded_box, rounded_rect, stadium_2d, sweep_outline,
+                             _sweep_outline)
 from makerlib.testing import manifold
 
 needs_openscad = pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
@@ -34,14 +35,13 @@ def same_solid(a, b, vol=1e-3):
     (RR, 4, 1, None, True, "hull"),
     (U, 5, 0.6, 0.6, False, "union"),
 ])
-def test_profiled_extrude_is_fast_by_default(shape, h, top, bottom, convex, kind):
+def test_profiled_extrude_is_the_cheaper_build(shape, h, top, bottom, convex, kind):
     new = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex)
-    assert new.as_scad() == profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=True).as_scad()
-    old = profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=False)
-    assert new.as_scad() != old.as_scad()
     assert type(new).__name__ == kind
     if kind == "union":                                   # nested: one prism per inset, not two layers
-        assert new.as_scad().count("linear_extrude") < old.as_scad().count("linear_extrude")
+        assert new.as_scad().count("linear_extrude") == 3 + 1
+    with pytest.raises(TypeError):
+        profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=False)
 
 
 def test_profiled_extrude_without_edges_is_a_plain_extrude():
@@ -50,21 +50,11 @@ def test_profiled_extrude_without_edges_is_a_plain_extrude():
         assert "hull" not in s and s.count("linear_extrude") == 1
 
 
-def test_profiled_cutter_takes_fast():
+def test_profiled_cutter_is_the_cheaper_build():
     a = profiled_cutter(RR, 5, floor=("round", 1), convex=True)       # a floor round, no mouth: one hull
-    b = profiled_cutter(RR, 5, floor=("round", 1), convex=True, fast=False)
-    assert a.as_scad().count("hull") == 1 and b.as_scad().count("hull") > 1
-
-
-@needs_openscad
-@pytest.mark.parametrize("shape, h, top, bottom, convex", [
-    (RR, 6, ("round", 1.5), ("round", 1.5), True),
-    (U, 4, 0.6, 0.6, False),
-])
-def test_profiled_extrude_fast_is_the_old_solid(render, shape, h, top, bottom, convex):
-    a = render(profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex, fast=False), "old", fn=32)
-    b = render(profiled_extrude(shape, h, top=top, bottom=bottom, convex=convex), "new", fn=32)
-    same_solid(a, b)
+    assert a.as_scad().count("hull") == 1
+    with pytest.raises(TypeError):
+        profiled_cutter(RR, 5, floor=("round", 1), convex=True, fast=False)
 
 
 # ---------------------------------------------------------------- edge rings
@@ -97,9 +87,9 @@ def test_edge_ring_is_one_polyhedron_in_a_recipe():
                      edge_ring([40, 30], 3, -1, side="inside")):
             s = ring.as_scad()
             assert "polyhedron" in s and "rotate_extrude" not in s
-        # the old pieces: fast=False, or a profile that reaches the corners' centres
-        for ring in (round_ring([40, 30], 3, 2, fast=False), chamfer_ring([40, 30], 2, 2), round_ring([40, 30], 2, 2),
-                     fillet_ring([40, 30], 3, 1, fast=False), edge_ring([40, 30], 1, ("round", 1), side="inside")):
+        # the pieces: a profile that reaches the corners' centres
+        for ring in (chamfer_ring([40, 30], 2, 2), round_ring([40, 30], 2, 2),
+                     edge_ring([40, 30], 1, ("round", 1), side="inside")):
             assert "rotate_extrude" in ring.as_scad()
     # outside a recipe the $fn is the .scad's: the pieces follow it
     assert "rotate_extrude" in round_ring([40, 30], 3, 2).as_scad()
@@ -126,17 +116,19 @@ def test_edge_ring_still_refuses():
 @needs_openscad
 @pytest.mark.parametrize("fn", [48, 50])
 @pytest.mark.parametrize("make", [
-    lambda fast: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - round_ring([40, 30], 5, 2, fast=fast).translate([0, 0, 8]),
-    lambda fast: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - chamfer_ring([40, 30], 5, 1, bottom=True, fast=fast),
-    lambda fast: (translate([-25, -20, 0])(linear_extrude(6)(square([50, 40]))) - rounded_box([40, 30, 9], 4).translate([-20, -15, 1])
-                  - round_ring([40, 30], 4, 1.5, inside=True, fast=fast).translate([0, 0, 6])),
-    lambda fast: (rounded_box([20, 10, 6], 3).translate([-10, -5, 2]) + translate([-15, -10, 0])(linear_extrude(2)(square([30, 20])))
-                  + fillet_ring([20, 10], 3, 1.5, fast=fast).translate([0, 0, 2])),
+    lambda: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - round_ring([40, 30], 5, 2).translate([0, 0, 8]),
+    lambda: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - chamfer_ring([40, 30], 5, 1, bottom=True),
+    lambda: (translate([-25, -20, 0])(linear_extrude(6)(square([50, 40]))) - rounded_box([40, 30, 9], 4).translate([-20, -15, 1])
+             - round_ring([40, 30], 4, 1.5, inside=True).translate([0, 0, 6])),
+    lambda: (rounded_box([20, 10, 6], 3).translate([-10, -5, 2]) + translate([-15, -10, 0])(linear_extrude(2)(square([30, 20])))
+             + fillet_ring([20, 10], 3, 1.5).translate([0, 0, 2])),
 ], ids=["round", "chamfer-bottom", "round-inside", "fillet"])
-def test_edge_ring_polyhedron_is_the_old_solid(tmp_path, make, fn):
+def test_edge_ring_polyhedron_is_the_pieces_solid(tmp_path, make, fn):
+    """In a recipe's part one polyhedron; outside one (the $fn the .scad's) prisms and quarter turns."""
     from makerlib.testing import render
+    old = make()
     with _building(fn):
-        old, new = make(False), make(True)
+        new = make()
     assert "polyhedron" in new.as_scad()
     same_solid(render(tmp_path, old, "old", fn=fn), render(tmp_path, new, "new", fn=fn), vol=0.01)
 
@@ -148,7 +140,7 @@ BEAD = polygon([(-1, 0), (1, 0), (0, 1.5)])
 def test_sweep_outline_is_sweep_path():
     assert sweep_outline([40, 30], 5, BEAD).as_scad() == sweep_path(BEAD, outline_path([40, 30], 5)).as_scad()
     assert sweep_outline([40, 30], 15, BEAD).as_scad() == sweep_path(BEAD, outline_path([40, 30], 15)).as_scad()
-    old = sweep_outline([40, 30], 5, BEAD, fast=False).as_scad()
+    old = _sweep_outline([40, 30], 5, BEAD, None, path=False).as_scad()
     assert old != sweep_outline([40, 30], 5, BEAD).as_scad() and old.count("rotate_extrude") == 4
     # r = 0 (no path) and a profile past the corners' centres: the old pieces
     assert "rotate_extrude" in sweep_outline([40, 30], 0, BEAD).as_scad()
@@ -158,7 +150,7 @@ def test_sweep_outline_is_sweep_path():
 @needs_openscad
 def test_sweep_outline_is_the_old_solid(render):
     base = rounded_box([40, 30, 4], 5).translate([-20, -15, 0])
-    a = render(base + sweep_outline([40, 30], 5, BEAD, fast=False).translate([0, 0, 4]), "old", fn=48)
+    a = render(base + _sweep_outline([40, 30], 5, BEAD, None, path=False).translate([0, 0, 4]), "old", fn=48)
     b = render(base + sweep_outline([40, 30], 5, BEAD).translate([0, 0, 4]), "new", fn=48)
     same_solid(a, b)
 
@@ -179,10 +171,7 @@ def old_knob(tb, length, across, along, height, chamfer, inset, fillet):
 
 
 def test_knob_chamfer_is_one_hull():
-    new = TB._knob(100, *KNOB[1:])
-    assert new.as_scad() != TB._knob(100, *KNOB[1:], fast=False).as_scad()
-    assert TB._knob(100, *KNOB[1:], fast=False).as_scad() == old_knob(TB, 100, *KNOB[1:]).as_scad()
-    assert TB.shutter(100, handle=KNOB, pad=12).as_scad() != TB.shutter(100, handle=KNOB, pad=12, fast=False).as_scad()
+    assert TB._knob(100, *KNOB[1:]).as_scad() != old_knob(TB, 100, *KNOB[1:]).as_scad()
     # the knob is one hull (of the prism and the top's slice), not a prism + a hull of two slabs
     assert TB._knob(100, 24, 9, 6.8, 2).as_scad().split("\n")[1].strip() == "hull() {"
     assert TB._knob(100, 24, 9, 6.8).as_scad().count("hull") == 1      # no chamfer: a plain prism (the stadium's hull)
@@ -190,6 +179,6 @@ def test_knob_chamfer_is_one_hull():
 
 @needs_openscad
 def test_knob_is_the_old_solid(render):
-    a = render(TB.shutter(60, handle=KNOB, pad=12, fast=False), "old", fn=32)
-    b = render(TB.shutter(60, handle=KNOB, pad=12), "new", fn=32)
+    a = render(old_knob(TB, 60, *KNOB[1:]), "old", fn=32)
+    b = render(TB._knob(60, *KNOB[1:]), "new", fn=32)
     same_solid(a, b, vol=0.05)
