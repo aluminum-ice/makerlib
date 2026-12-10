@@ -343,8 +343,10 @@ class Recipe:
 
         headroom is the share of the limit left unused: (limit - strain) / limit. 0.4 means the
         strain is 40 % below its limit (it uses 60 % of it), 0 is at the limit, below 0 over it.
-        It is not limit / strain. "margin" is the same number under its old name: deprecated in
-        0.22 and to be removed in 0.23; read headroom."""
+        It is not limit / strain.
+
+        regime: only for a block that may go past its limit by design (a LivingHinge in PETG, TPU or
+        nylon, "yielding"; "elastic" within it)."""
         return _flex_entries(self._interface_records(p), logs)
 
     def flex_report(self, parts=None, **overrides) -> list[dict]:
@@ -557,11 +559,13 @@ def _flex_entries(records, logs: dict) -> list[dict]:
     {part: [flex.recording() entries]}). See Recipe._flex for the entries."""
     out, keys = [], []
 
-    def add(part, block, id, what, strain, limit, material, use, layers, key):
+    def add(part, block, id, what, strain, limit, material, use, layers, key, regime=None):
         headroom = round(1 - strain / limit, 3) if limit else None
         o = {"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
-             "what": what, "strain": strain, "limit": limit, "headroom": headroom, "margin": headroom,
+             "what": what, "strain": strain, "limit": limit, "headroom": headroom,
              "material": material, "use": use, "layers": layers}
+        if regime is not None:
+            o["regime"] = regime
         out.append(o)
         keys.append(key)
 
@@ -580,7 +584,7 @@ def _flex_entries(records, logs: dict) -> list[dict]:
                     used_by(o, part)
                 continue
             add(part, rec.get("type"), rec.get("id"), rec.get("what"), rec["strain"], rec["strain_limit"],
-                rec.get("material"), rec.get("use"), rec.get("layers"), _ADOPT)
+                rec.get("material"), rec.get("use"), rec.get("layers"), _ADOPT, rec.get("regime"))
     for part, log in logs.items():
         for e in log:
             k = e.get("key")
@@ -595,7 +599,8 @@ def _flex_entries(records, logs: dict) -> list[dict]:
                     used_by(o, part)
                     o["what"] = o["what"] or e["what"]
                 continue
-            add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"], k)
+            add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"], k,
+                e.get("regime"))
     return out
 
 

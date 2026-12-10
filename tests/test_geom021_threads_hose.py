@@ -14,16 +14,10 @@ from makerlib.threads import _edge_near, _helix
 from test_023_h_threads import same_cut
 from test_snaps import old_makerlib
 
-def _old_body(m):
-    """0.24: socket_body(fast=False) is the construction the golden text was taken from."""
-    return {"fast": False} if m.__name__ == "makerlib" else {}
-
-
 GOLDEN = [
     (lambda m: m.Thread(37, 2, 8, fit=0.8).rod(), "e74e1fc86c0a9897b3fd88ccd11fcfcfbbb01531a4db232b0f47dd6aefe09eb6"),
     (lambda m: m.Thread(39.62, None, 20, starts=6, lead_per_turn=50, profile="round", depth=2, fit=0.8).bore(),
      "e465b86994649e089075de3fb6730cd2d0dda0183e34246a3a9aefc0d7431021"),
-    (lambda m: m.LocLine("1/2").socket_body(**_old_body(m)), "58a740a1519f8e7d3b69cfd01e6a81c3b1ac002e1be98bd4c549baee21847140"),
     (lambda m: m.LocLine("1/2").socket(through=5), "339831f6055cb8af5778ff9bf1da456ab476331a6964ddb969505b3da05a76fc"),
 ]
 

@@ -18,6 +18,8 @@ Flexures: parts that spring, cut into a part or standing on it, and clips that h
   SeamClip     a C clip locking two neighbours across their seam (seam_clip)   (HIVE storage)
   SnapPeg      a split peg that snaps into its socket and holds   (stacked trays; in
                makerlib.joints up to 0.22, still imported from there)
+  LivingHinge  a fold line in a part printed flat: a V groove leaving a thin film, elastic or (in
+               PETG, TPU or nylon) yielding   (Roll Case)
   bend_strain  1.5 * t * deflection / L^2 (flex.cantilever): a cantilever's strain (SnapHook's,
                without a gusset)
   fixed_fixed_strain  12 * t * deflection / L^2 (flex.fixed_beam): a beam held at both ends, pushed
@@ -37,7 +39,7 @@ from dataclasses import KW_ONLY, dataclass
 from solid2 import circle, cube, cylinder, translate, hull, mirror, polygon, linear_extrude, rotate, square, offset, union
 
 from . import flex
-from .fit import EPS, OVERSHOOT, clearance
+from .fit import EPS, OVERSHOOT, clearance, material_name
 from .shapes import _outside_circle, arc_points, lathe, prism
 from .slidekey import _bump_pts
 
@@ -298,15 +300,12 @@ class FlexTab(flex.Flexing):
         tongue = union()(*self._parts())
         return (offset(r=self.slot)(tongue) - tongue) * self._keep()
 
-    def cutter(self, fast: bool = True):
-        """The slot through the plate, with its chamfer (see the class). fast (default True, makerlib
-        0.24) makes the pad's 45 degree chamfers as cones and runs the outer ones on past the face,
-        so no slab is needed over them: about 1.8x faster to render (the Flipper Wi-Fi cap's button
-        in a plate: 2.83 -> 1.55 s), the same surfaces to a facet. fast=False is 0.23's (hulls of
-        EPS slabs of offset outlines, and a slab over the face), kept for one release."""
+    def cutter(self):
+        """The slot through the plate, with its chamfer (see the class): the pad's 45 degree
+        chamfers as cones, the outer ones running on past the face (since 0.24)."""
         c = self.chamfer
         cut = _through_plate(self.slot_2d(), self.plate_t)
-        if c > 0 and fast:
+        if c > 0:
             s, pad, nw = self.slot, self.pad_d, self.neck_w
             neck = translate([-nw / 2, 0])(square([nw, self.length + s + OVERSHOOT]))
 
@@ -321,17 +320,6 @@ class FlexTab(flex.Flexing):
                      + neck_hull(0, -(c + EPS), -c - EPS, EPS))
             keep = translate([0, 0, -c])(linear_extrude(c + OVERSHOOT)(self._keep()))
             return cut + (outer - inner) * keep
-        if c > 0:
-            def slab(shape, z):
-                return translate([0, 0, z])(linear_extrude(EPS)(shape))
-            outer = union()(*[hull()(slab(offset(r=self.slot)(p), -c), slab(offset(r=self.slot + c)(p), -EPS))
-                              for p in self._parts()])
-            inner = union()(*[hull()(slab(p, -c - EPS), slab(offset(delta=-c)(p), 0))
-                              for p in self._parts()])
-            tongue = union()(*self._parts())
-            top = offset(r=self.slot + c)(tongue) - offset(delta=-c)(tongue)
-            keep = translate([0, 0, -c])(linear_extrude(c + OVERSHOOT)(self._keep()))
-            cut += ((outer - inner) + translate([0, 0, -EPS])(linear_extrude(OVERSHOOT + EPS)(top))) * keep
         return cut
 
     def nub_solid(self):
@@ -1034,7 +1022,7 @@ class SnapPeg(flex.Flexing):
     the barb's back face, from the peg's axis: 45 degrees comes apart with a firm pull, 90 is a
     flat shoulder that doesn't.
 
-        sp = SnapPeg(d=5, h=9)
+        sp = SnapPeg(d=5, h=12)
         tray = posts + sp.peg().translate([x, y, top]) - sp.socket().translate([x, y, 0])
 
     peg() stands on z = 0, its tip at h; socket() is the cutting tool, its mouth at z = 0 going up
@@ -1044,14 +1032,12 @@ class SnapPeg(flex.Flexing):
     max_strain sets it outright): a short, fat peg with a big barb would crack, so it's refused.
 
     arm: the prongs' lever, from the slit's root to where the neck pushes them (see strain()):
-    "barb" (makerlib 0.24: to the barb's land, where the neck touches it) or "tip" (0.23: the
-    prong's whole length, slit_h, which put the strain 1.3-1.8x low). None (the default) is "barb",
-    except where only "tip" is within the limit: that peg keeps 0.23's number for this release, with
-    a flex.StrainWarning (the Pi 5 rack's and the default peg, d 5, h 9, barb 0.3, snug: 2.3 %
-    measured to the barb, 1.46 % to the tip). Give arm="barb" to refuse it, or arm="tip" to keep
-    0.23's model without the warning."""
+    "barb" (None, the default; makerlib 0.24: to the barb's land, where the neck touches it) or
+    "tip" (0.23: the prong's whole length, slit_h, which put the strain 1.3-1.8x low; only for a
+    peg that has printed and held). A peg over its limit measured to the barb is refused (d 5,
+    h 9, barb 0.3, snug: 2.3 %): the default h is 12 since 0.25 for that reason."""
     d: float = 5.0
-    h: float = 9.0
+    h: float = 12.0
     barb: float = 0.3
     slit: float = 1.2
     slit_h: float | None = None
@@ -1104,20 +1090,8 @@ class SnapPeg(flex.Flexing):
         return self.barb_z() + self._rise() - (self.h - self.slit_h)
 
     def _arm(self) -> str:
-        """The arm the strain is measured with: arm, or for None "barb" unless only "tip" is within
-        the limit (0.23's number kept for this release, with a StrainWarning)."""
-        if self.arm is not None:
-            return self.arm
-        limit = flex.block_limit(self)
-        if self._strain("barb") > limit and self._strain("tip") <= limit:
-            import warnings
-            warnings.warn(f"SnapPeg(d={self.d:g}, h={self.h:g}, barb={self.barb:g}): its prongs bend "
-                          f"{100 * self._strain('barb'):.2f} % measured to the barb (makerlib 0.24), over "
-                          f"{100 * limit:.1f} %; it keeps 0.23's {100 * self._strain('tip'):.2f} % (measured to the "
-                          "prong's tip) for this release: make the peg longer (h, slit_h) or the barb smaller, or "
-                          "pass arm='tip' to keep the old model", flex.StrainWarning, stacklevel=4)
-            return "tip"
-        return "barb"
+        """The arm the strain is measured with: arm, "barb" for None."""
+        return self.arm or "barb"
 
     def _strain(self, arm: str) -> float:
         return flex.cantilever(2 * self.prong_c(), self.travel(), self.lever(arm))
@@ -1133,10 +1107,9 @@ class SnapPeg(flex.Flexing):
         in the neck touches it only at the land's lower edge, where the back face meets it: L runs
         from the slit's root to there (barb_z() + the back face's rise). The prong bends past that
         point without load. 0.23 took L as the slit's length (the prong pushed at its tip), which
-        at the defaults (L 5.35, not 6.75) is 1.59x low; the land's middle (5.65) would give 1.43x.
+        at d 5, h 9 (L 5.35, not 6.75) is 1.59x low; the land's middle (5.65) would give 1.43x.
         makerlib 0.22.0 also pushed it the whole barb and took the prong as a rectangle (d - slit)
-        / 2 thick: 1.5x too far and 17 % too thin at the defaults. See arm for the pegs that keep
-        0.23's number."""
+        / 2 thick: 1.5x too far and 17 % too thin at the defaults. See arm."""
         return self._strain(self._arm())
 
     def _rise(self) -> float:
@@ -1167,3 +1140,126 @@ class SnapPeg(flex.Flexing):
     def interface(self, id: str = "snap-peg") -> dict:
         return {"id": id, "type": "snap-peg", "d_mm": self.d, "h_mm": self.h, "barb_mm": self.barb,
                 "release_deg": self.release, "fit": self.fit, **self.strain_report()}
+
+
+# ---------------------------------------------------------------- living hinges
+HINGE_MATERIALS = ("PETG", "TPU", "nylon")       # yield and keep flexing where PLA cracks (0007)
+
+
+@dataclass
+class LivingHinge(flex.Flexing):
+    """A fold line in a part printed flat and folded afterwards (a case that rolls round what it
+    holds, a box folded from a net, a flip lid): a groove that leaves a thin film to bend on.
+
+    The part is printed flat, its film on the bed side (z = 0 to film) and the groove cut down
+    from its top face (z = t). The fold turns the far side up, toward the grooved face, by `fold`
+    degrees (0 < fold < 180). The groove is a V with a flat bottom: `land` wide at z = film, its
+    flanks opening to the top face at an included `angle` (default `fold`, so the flanks meet when
+    the hinge has folded exactly `fold`: the groove is the stop; a larger angle folds further).
+
+      profile()        the groove's section (x across the fold, z up), centred on x = 0, running
+                       OVERSHOOT past the top face
+      groove(length)   the cutting tool: the profile along the fold line (axis "y" or "x"), centred
+                       on the origin, running OVERSHOOT past both ends
+      width            the groove's opening at the top face
+      pivot            (0, film), the groove's root (x, z): turn the far side about it by `fold` and
+                       its flank lies on the near one's (land 0; with a land the film rolls round
+                       an arc of radius land / fold, and a turn about the root leaves the flanks
+                       land * cos(fold / 2) apart): for laying folded panels out
+
+    The strain is the film bent round that arc: film * fold / (2 * land), fold in radians
+    (flex.film_bend(film, land / fold); land 0 is taken as one film thickness). Two kinds of hinge
+    pass the check:
+
+      elastic   within the limit for material, use and layers: any material. It needs a wide land
+                (a 0.25 film folded 51 degrees in PETG: about 4.5 mm), a rounded fold
+      yielding  over the limit, in a material that yields rather than cracks (HINGE_MATERIALS:
+                PETG, TPU, nylon): its first folds set it, and it flexes from then on. The build
+                record marks it "regime": "yielding"
+
+    Anything else is refused, with the land that would make it elastic. max_strain checks the
+    strain against it, whatever the material. The Roll Case's (walter, Thingiverse 2228012): a 1 mm
+    sheet folded into a heptagon, a 0.25 film on a 0.25 land, 45 %, in PETG:
+
+        h = LivingHinge(t=1.0, fold=360 / 7, film=0.25, land=0.25, material="PETG")
+        sheet = linear_extrude(1.0)(panels_2d) - h.groove(49).translate([x_fold, 0, 0])
+    """
+    t: float = 1.0
+    fold: float = 360 / 7
+    film: float = 0.25
+    land: float = 0.25
+    angle: float | None = None
+    KIND = "living-hinge"
+    WHAT = "the hinge's film"
+    FIX = "a wider land, a thinner film or a smaller fold"
+
+    def __post_init__(self):
+        if not 0 < self.fold < 180:
+            raise ValueError(f"fold must be between 0 and 180 degrees, not {self.fold:g}")
+        if not 0 < self.film < self.t:
+            raise ValueError(f"the film must be thinner than the part: 0 < film < t ({self.t:g})")
+        if self.land < 0:
+            raise ValueError("land must be >= 0")
+        if self.angle is None:
+            self.angle = self.fold
+        if not self.fold - 1e-9 <= self.angle < 180:
+            raise ValueError(f"the groove's angle ({self.angle:g}) must be at least the fold ({self.fold:g}), "
+                             "or the flanks meet before it folds that far, and under 180")
+        self.check_strain()
+
+    @property
+    def width(self) -> float:
+        """The groove's opening at the top face."""
+        return self.land + 2 * (self.t - self.film) * math.tan(math.radians(self.angle) / 2)
+
+    @property
+    def pivot(self) -> tuple[float, float]:
+        return (0.0, float(self.film))
+
+    def strain(self) -> float:
+        return flex.film_bend(self.film, (self.land or self.film) / math.radians(self.fold))
+
+    def elastic_land(self) -> float:
+        """The land that keeps the film within its limit (an elastic hinge), mm."""
+        return self.film * math.radians(self.fold) / (2 * flex.block_limit(self))
+
+    def regime(self) -> str:
+        """"elastic" (within the limit), "yielding" (over it, in PETG, TPU or nylon, no max_strain),
+        or "over" (refused)."""
+        if self.strain() <= flex.block_limit(self) + 1e-12:
+            return "elastic"
+        if self.max_strain is None and material_name(self.material) in HINGE_MATERIALS:
+            return "yielding"
+        return "over"
+
+    def check_strain(self, strain: float | None = None) -> None:
+        s = self.strain() if strain is None else strain
+        if self.max_strain is None and self.regime() == "over":
+            flex.record(self, self.KIND, self.WHAT, s)
+            raise ValueError(f"a {material_name(self.material)} living hinge at {100 * s:.0f} % cracks within a "
+                             f"few folds: widen the land to {self.elastic_land():.1f} mm, or print it in "
+                             f"{', '.join(HINGE_MATERIALS[:-1])} or {HINGE_MATERIALS[-1]}")
+        if self.regime() == "yielding":
+            flex.record(self, self.KIND, self.WHAT, s)          # over the limit by design: recorded, not refused
+            return
+        super().check_strain(s)
+
+    def profile(self):
+        h = self.t + OVERSHOOT - self.film
+        top = self.land / 2 + h * math.tan(math.radians(self.angle) / 2)
+        return polygon([(-self.land / 2, self.film), (self.land / 2, self.film), (top, self.t + OVERSHOOT),
+                        (-top, self.t + OVERSHOOT)])
+
+    def groove(self, length: float, axis: str = "y"):
+        """The groove's cutting tool along the fold line (axis "y": the profile's x is x; "x": it is
+        y), centred on the origin, OVERSHOOT past both ends."""
+        if axis not in ("x", "y"):
+            raise ValueError('a living hinge runs along "x" or "y"')
+        n = length + 2 * OVERSHOOT
+        bar = prism(self.profile(), n, axis)
+        return translate([-n / 2, 0, 0] if axis == "x" else [0, -n / 2, 0])(bar)
+
+    def interface(self, id: str = "living-hinge") -> dict:
+        return {"id": id, "type": "living-hinge", "t_mm": self.t, "film_mm": self.film, "land_mm": self.land,
+                "fold_deg": round(self.fold, 4), "angle_deg": round(self.angle, 4), "width_mm": round(self.width, 4),
+                **self.strain_report()}

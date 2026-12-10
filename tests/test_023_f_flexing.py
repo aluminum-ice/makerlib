@@ -103,9 +103,8 @@ def test_check_strain_in_a_recipe_reaches_the_build_record(tmp_path):
 def test_check_block_refuses_what_0221_reported():
     blk = flex._Strain(max_strain=0.015)
     with pytest.raises(ValueError, match=r"1\.7 %"):
-        flex.check_block(blk, "x", "the x", 0.017, "fix", was=0.014)          # under before the correction
-    assert flex.graced(blk, "the x", 0.017, "fix", 0.014) is None
-    assert issubclass(ml.StrainWarning, UserWarning)                          # still imports
+        flex.check_block(blk, "x", "the x", 0.017, "fix")
+    assert not hasattr(flex, "graced") and not hasattr(ml, "StrainWarning")   # 0.25: the 0.22.1 shims are gone
 
 
 def test_nothing_warns_any_more():

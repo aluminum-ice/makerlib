@@ -45,13 +45,13 @@ def test_interface_takes_the_first_block_built_and_says_what(tmp_path):
     @r.part("lid")
     def lid(p):
         ml.SnapPeg()
-        ml.SnapPeg(d=5, h=9)                          # the same peg (whole numbers)
+        ml.SnapPeg(d=5, h=12)                         # the same peg (whole numbers)
         return square(1)
 
     @r.part("base")
     def base(p):
         ml.SnapPeg()
-        ml.SnapPeg(d=6, h=9)
+        ml.SnapPeg(d=6, h=12)
         return square(1)
     entries = {e["id"] or e["block"]: e for e in r.flex_report()}
     assert entries["latch"]["what"] == "the clip's jaws going over the pin" and entries["latch"]["parts"] == ["lid"]

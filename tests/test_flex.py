@@ -177,22 +177,15 @@ def test_snap_hook_counts_its_gusset():
 # ---------------------------------------------------------------- geometry unchanged
 def test_geometry_is_unchanged_from_v0200(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.20.0")
-    outline = ml.rounded_rect([60, 40], 6)
-    old_outline = old.rounded_rect([60, 40], 6)
     pairs = [
         (SnapHook(gusset=(0.5, 1.5)).tab(), old.SnapHook(gusset=(0.5, 1.5)).tab()),
         (SnapHook().window(2.5), old.SnapHook().window(2.5)),
-        (FlexTab(chamfer=0.5).cutter(fast=False), old.FlexTab(chamfer=0.5).cutter()),
         (FlexTab().nub_solid(), old.FlexTab().nub_solid()),
         (SpringClip().solid(), old.SpringClip().solid()),
         (ClipLatch().latch(), old.ClipLatch().latch()),
         (ClipLatch().lugs(6) - ClipLatch().pin_holes(6), old.ClipLatch().lugs(6) - old.ClipLatch().pin_holes(6)),
-        (SnapPeg().peg(), old.SnapPeg().peg()),
-        (SnapPeg().socket(), old.SnapPeg().socket()),
-        (LipJoint(outline, ring_t=1.2, bead=0.5, bead_flat=1, flex=20, fast=False).ring(0),
-         old.LipJoint(old_outline, ring_t=1.2, bead=0.5, bead_flat=1, flex=20).ring(0)),
-        (LipJoint(outline, ring_t=1.2, bead=0.5, bead_flat=1, flex=20, fast=False).recess(14),
-         old.LipJoint(old_outline, ring_t=1.2, bead=0.5, bead_flat=1, flex=20).recess(14)),
+        (SnapPeg(h=9, arm="tip").peg(), old.SnapPeg().peg()),            # 0.25: the default h is 12
+        (SnapPeg(h=9, arm="tip").socket(), old.SnapPeg().socket()),
         (Tambour(20).shutter(48), old.Tambour(20).shutter(48)),
     ]
     for new, was in pairs:
@@ -243,7 +236,7 @@ def test_build_record_has_a_flex_section(tmp_path):
     assert len(rec["flex"]) == 2
     h = entries["snap-hook"]
     assert (h["part"], h["id"], h["use"], h["limit"]) == ("body", "catch", "once", 0.03)
-    assert h["strain"] == round(hook.strain(), 4) and h["margin"] == round(1 - h["strain"] / 0.03, 3)
+    assert h["strain"] == round(hook.strain(), 4) and h["headroom"] == round(1 - h["strain"] / 0.03, 3)
     ft = entries["flex-tab"]
     assert (ft["part"], ft["id"], ft["what"], ft["limit"]) == ("body", None, "the button's neck", 0.02)
     written = json.loads((tmp_path / "out" / "stl" / "hooky.build.json").read_text())

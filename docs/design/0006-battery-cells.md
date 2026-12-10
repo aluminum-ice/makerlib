@@ -1,7 +1,7 @@
 # 0006: Battery cell sizes in devices
 
-- **Status:** Proposed
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.25.0
 - **Supersedes:** –
 
 ## 1. Problem

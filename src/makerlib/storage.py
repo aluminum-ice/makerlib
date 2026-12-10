@@ -775,7 +775,7 @@ def _round_fn(r: float, tol: float = 0.02) -> int:
     return max(12, 4 * math.ceil(n / 4))
 
 
-def _cell_cutter(x, y, w, d, floor, h, r, rc, fast):
+def _cell_cutter(x, y, w, d, floor, h, r, rc):
     """A rectangular cell's cutter, from its floor up through h + OVERSHOOT: floor edges rounded
     to r (spheres in its corners), upright corners to rc (posts)."""
     from solid2 import cube, cylinder, hull, sphere
@@ -784,16 +784,13 @@ def _cell_cutter(x, y, w, d, floor, h, r, rc, fast):
     def corners(q):                                           # one per distinct centre (a scoop has 2)
         return sorted({(cx, cy) for cx in (x + q, x + w - q) for cy in (y + q, y + d - q)})
     z = floor + r
-    if r > 0 and fast:
+    if r > 0:
         # n sides: OpenSCAD's sphere has n / 2 rings, the lowest pi / n off the pole and none on
         # the equator, so a sphere of r / cos(pi / n) puts that ring on the floor and the two
         # beside the equator at r: the floor and the walls where they were asked, as with $fn
         n = _round_fn(r)
         big = r / math.cos(math.pi / n)
         low = [translate([cx, cy, z])(sphere(r=big, _fn=n)) for cx, cy in corners(r)]
-    elif r > 0:
-        low = [translate([cx, cy, z])(sphere(r=r)) for cx, cy in
-               [(x + r, y + r), (x + w - r, y + r), (x + r, y + d - r), (x + w - r, y + d - r)]]
     else:
         low = []
     if rc > 0:
@@ -804,8 +801,7 @@ def _cell_cutter(x, y, w, d, floor, h, r, rc, fast):
 
 
 def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=(1, 1), divider_t: float | None = None,
-              floor_r: float = 0.0, scoop: bool = False, divider_h: float | None = None, corner_r: float = 0.0,
-              fast: bool = True):
+              floor_r: float = 0.0, scoop: bool = False, divider_h: float | None = None, corner_r: float = 0.0):
     """A drop-in insert or a block of pockets in any plan outline: the outline `h` tall, its
     inside (the outline moved in by `wall`) divided into cells `divider_t` apart, `floor` above
     the bottom (an Altoids tin's organisers, a capsule's shaker insert, a firestarter's pockets).
@@ -828,11 +824,9 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
                corners; with floor_r or scoop they then lean from the floor's rounding out to
                square at the top (the 0.23 cells), so give corner_r = floor_r for upright ones.
                corner_r = half the narrow side with scoop: round-ended cells, upright
-    fast       the floor's spheres and the corner posts get their sides from their radius (a
-               side strays at most 0.02 mm from the circle: 20 for r 1.4), not the part's $fn,
-               so a rounded tray renders 5-25x faster (3 x 2 cells, floor_r 1.4: 18 s -> 1.1 s
-               at $fn 96; the floor and walls stay put, the rounding moves under 0.02 mm).
-               False: the spheres at $fn, as 0.23 made them (for one release)
+
+    The floor's spheres and the corner posts get their sides from their radius (a side strays at
+    most 0.02 mm from the circle: 20 for r 1.4), not the part's $fn (since 0.24).
 
         tin = cell_tray(rounded_rect([90.17, 55.58], 12.5), 19.05, 1.5, 2, cells=(3, 2), floor_r=1.4)
         tin = cell_tray(rounded_rect([89.67, 55.08], 12.25), 18.55, cells=(3, 2), floor_r=1.5, corner_r=1.5)
@@ -875,7 +869,7 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
             if w <= 0 or d <= 0:
                 raise ValueError("a cell (x, y, w, d) needs w and d > 0")
             r = min(w, d) / 2 if scoop else min(floor_r, min(w, d) / 2, h - floor)
-            cut = _cell_cutter(x, y, w, d, floor, h, r, min(corner_r, min(w, d) / 2), fast)
+            cut = _cell_cutter(x, y, w, d, floor, h, r, min(corner_r, min(w, d) / 2))
         else:
             cut = translate([0, 0, floor])(linear_extrude(top - floor)(it))
         pockets.append(cut)

@@ -98,6 +98,8 @@ def _strip(rec):
         rec.pop(k)
     for o in rec["outputs"]:
         o.pop("stl_sha256", None)                # OpenSCAD orders the triangles differently every run
+    for e in rec.get("flex", []):
+        e.pop("margin", None)                    # 0.25: headroom's deprecated copy is gone
     return rec
 
 
@@ -280,8 +282,10 @@ def test_star_import_unchanged(tmp_path):
                          "facets", "current_fn", "SplitLip", "edge_band",
                          # 0.24
                          "modulus", "fit_value", "cantilever_on_arm", "cantilever_load", "pulled_ring", "radial_solid",
-                         "Nesting", "vase_body", "Dovetail"}
-    assert was <= new
+                         "Nesting", "vase_body", "Dovetail",
+                         # 0.25
+                         "LivingHinge", "HINGE_MATERIALS", "CELLS", "cell"}
+    assert was - new == {"StrainWarning"}                 # 0.25: the 0.22.1 shim is gone
 
 
 def test_interface_records_have_id_and_type():

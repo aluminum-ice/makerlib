@@ -10,7 +10,6 @@ import subprocess
 import re
 import sys
 import tarfile
-import warnings
 
 import pytest
 
@@ -45,13 +44,6 @@ def same(a, b):
     assert a.as_scad() == b.as_scad()
 
 
-@pytest.fixture(autouse=True)
-def _quiet():
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", ml.flex.StrainWarning)
-        yield
-
-
 ROUND = [
     dict(d=10),
     dict(d=9.5, wall=2.0, length=40, fit="free", opening_angle=59.7),
@@ -67,7 +59,6 @@ ROUND = [
 
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip(old, kw):
-    same(ml.round_clip(**kw, max_strain=1, fast=False), old.round_clip(**kw))  # 0.23 refuses some: geometry only
     k2 = {k: v for k, v in kw.items() if k != "length"}
     same(ml.round_clip_2d(**k2, max_strain=1), old.round_clip_2d(**k2))
     # 0.24: a gap not given is 60 degrees only within the limit (else the narrowest that is): give 0.22's 60
@@ -106,9 +97,13 @@ def test_knuckle_hinge(old, kw):
     assert {k: v for k, v in a.interface().items() if k in was} == was      # 0.22.1 adds the profile's keys
 
 
-@pytest.mark.parametrize("kw", [{}, dict(d=6, h=12, barb=0.4, release=90, fit="slide")])
-def test_snap_peg_geometry(old, kw):
-    a, b = ml.SnapPeg(**kw), old.SnapPeg(**kw)
+SLIDE = dict(d=6, h=12, barb=0.4, release=90, fit="slide")
+
+
+@pytest.mark.parametrize("kw, old_kw", [(dict(h=9, arm="tip"), {}),            # 0.25: the default h is 12; no grace
+                                         (dict(SLIDE, arm="tip"), SLIDE)])
+def test_snap_peg_geometry(old, kw, old_kw):
+    a, b = ml.SnapPeg(**kw), old.SnapPeg(**old_kw)
     same(a.peg(), b.peg())
     same(a.socket(), b.socket())
 
@@ -127,7 +122,8 @@ def test_flex_tab_and_strip_with_a_nub(old):
     for new, was in ((ml.FlexTab(), old.FlexTab()), (ml.FlexTab(chamfer=1), old.FlexTab(chamfer=1)),
                      (ml.FlexStrip(), old.FlexStrip()), (ml.FlexStrip(nub_up=False, nub=(4, 2, 1)),
                                                          old.FlexStrip(nub_up=False, nub=(4, 2, 1)))):
-        same(new.cutter(fast=False) if isinstance(new, ml.FlexTab) else new.cutter(), was.cutter())
+        if not isinstance(new, ml.FlexTab) or not new.chamfer:        # a chamfer's cones since 0.24
+            same(new.cutter(), was.cutter())
         same(new.nub_solid(), was.nub_solid())
         assert new.strain() == was.strain()
 

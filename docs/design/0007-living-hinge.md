@@ -1,7 +1,7 @@
 # 0007: Living hinges
 
-- **Status:** Proposed
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.25.0
 - **Supersedes:** –
 
 ## 1. Problem
@@ -41,9 +41,14 @@ h.strain()   # 0.45
 - **`.profile()`** is the groove's cross-section (x across the fold, z up), centred on x = 0, running
   `OVERSHOOT` past the top face. **`.groove(length, axis="y")`** is the cutting tool: the profile
   extruded `length` along the fold line, centred on the origin, running `OVERSHOOT` past both ends.
-- **`.pivot`** is where the fold turns, (0, film / 2): the middle of the film under the middle of
-  the land, for laying folded panels out in renders and assembly tests. It is exact for a land of 0,
-  and close otherwise (the film bends round an arc of radius `land / fold`).
+- **`.pivot`** is the groove's root, (0, film), for laying folded panels out in renders and
+  assembly tests: the far side turned about it by `fold` puts its flank on the near one's. It is
+  exact for a land of 0. With a land, the film rolls round an arc of radius `land / fold`, and a turn
+  about the root leaves the flanks `land * cos(fold / 2)` apart.
+
+  *Changed in implementation:* this document first put the pivot at (0, film / 2), the middle of the
+  film. A rigid turn about that point pushes the far flank `film / 2 * sin(fold)` past the near one,
+  so the flanks would overlap before the fold. The groove's root is the point where they meet.
 - **The strain** is the film bent round that arc: `film * fold / (2 * land)` (fold in radians), the
   same as `flex.film_bend(film, land / fold)`. A land of 0 is a fold with no flat bottom: the strain
   is then taken over one film thickness, `land = film`.

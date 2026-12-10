@@ -1,16 +1,16 @@
 """0.24 track R: hardware. Numeric fits (fit.fit_value; recipe parameters whose choices are the fit
 names take a clearance in mm too), ORingGland(kind="face", seat_stretch=), cord_tunnel from
-primitives (fast=False keeps 0.23's), LocLine.socket_body as a 2D difference (fast=False keeps 0.23's)
-and ml.SCREWS live after a fit profile load."""
+primitives, LocLine.socket_body as a 2D difference (0.25: their fast=False switch is gone) and
+ml.SCREWS live after a fit profile load."""
 import json
 
 import pytest
 from solid2 import cube, cylinder, translate
 
 import makerlib as ml
+from makerlib.testing import manifold
 from makerlib import fit, screws
 from makerlib.recipe import Recipe
-from makerlib.testing import sym_diff
 
 
 # ---------------------------------------------------------------- numeric fits
@@ -101,23 +101,22 @@ def test_face_gland_seat_stretch():
 def test_face_gland_stretched_ring_sits_on_its_wall(render):
     g = ml.ORingGland("18x2.5", kind="face", seat_stretch=0.02)
     ring, groove = render(g.ring_solid(), "ring", fn=48), render(g.cutter(), "groove", fn=48)
-    assert (ml.testing.manifold(ring) - ml.testing.manifold(groove)).volume() < 0.5    # inside its groove
+    assert (manifold(ring) - manifold(groove)).volume() < 0.5    # inside its groove
     inner = min(((v[0] ** 2 + v[1] ** 2) ** 0.5 for v in ring.vertices))
     assert inner == pytest.approx(g.groove_id / 2, abs=0.05)                          # on its inside wall
 
 
 # ---------------------------------------------------------------- cord_tunnel from primitives
 @pytest.mark.parametrize("point", ["+z", "-z", None])
-def test_cord_tunnel_fast_is_the_same_channel(render, point):
+def test_cord_tunnel_is_primitives(render, point):
     kw = dict(spacing=12, depth=7, point=point)
     blk = translate([0, 0, -11])(cylinder(d=30, h=12))
     new = ml.cord_tunnel("550", **kw)
     assert "rotate_extrude" in new.as_scad() and "sphere" not in new.as_scad()
-    assert "sphere" in ml.cord_tunnel("550", fast=False, **kw).as_scad()          # 0.23's, still reachable
-    a = render(blk - ml.cord_tunnel("550", fast=False, **kw), "tun-old", fn=24)
     b = render(blk - new, "tun-new", fn=24)
-    assert b.is_watertight and abs(a.volume - b.volume) < 2.0
-    assert sym_diff(a, b) < 5.0                                          # tori for sphere hulls: facets only ($fn 24)
+    assert b.is_watertight and b.volume < render(blk, "blk", fn=24).volume
+    with pytest.raises(TypeError):
+        ml.cord_tunnel("550", fast=False, **kw)
 
 
 def test_cord_tunnel_fast_keeps_its_checks():
@@ -132,19 +131,15 @@ def test_locline_socket_profile_is_the_cutters():
     def flat(o):
         return "".join(o.as_scad().split())
     assert flat(ml.lathe(ll.socket_profile(2.0))) in flat(ll.socket(through=2.0))
-    fast, old = flat(ll.socket_body()), flat(ll.socket_body(fast=False))
-    assert fast != old and flat(ll.socket(through=ml.OVERSHOOT)) in old          # 0.23's: a lathe less socket()
-    assert flat(ll.socket(through=ml.OVERSHOOT)) not in fast
+    assert flat(ll.socket(through=ml.OVERSHOOT)) not in flat(ll.socket_body())   # not 0.23's lathe less socket()
 
 
 @pytest.mark.parametrize("depth", [None, "mid", "seat-bottom"])
-def test_locline_socket_body_fast(render, depth):
+def test_locline_socket_body(render, depth):
     ll = ml.LocLine("1/2")
     d = {None: None, "mid": ll.seat_z + 2, "seat-bottom": ll.sphere_z + ll.sphere_d / 2}[depth]
-    a = render(ll.socket_body(d, fast=False), "ll-old", fn=32)
     b = render(ll.socket_body(d), "ll-new", fn=32)
-    assert b.is_watertight and b.volume == pytest.approx(a.volume, abs=0.01)
-    assert sym_diff(a, b) < 0.01
+    assert b.is_watertight and b.volume > 0
 
 
 # ---------------------------------------------------------------- SCREWS is live

@@ -126,22 +126,17 @@ def rounded_cutout(size, r=0.0, axis: str = "y", corners="all", span=None):
 
 
 def vent_slots(n: int, length: float = 20.0, width: float = 1.5, pitch: float = 3.0,
-               depth: float = 3.0, rounded: bool = False, merge2d: bool = True):
+               depth: float = 3.0, rounded: bool = False):
     """n parallel slots, each `length` along X and `width` along Y, spaced `pitch` along Y,
     cutting from z = -OVERSHOOT up through a plate of thickness `depth`. Corner-anchored at the first slot.
 
     The slots are unioned in 2D and extruded once (since 0.24): the same cut as extruding each
     slot and unioning the solids, and much faster to render with rounded slots (30 rounded
-    80 x 1.5 slots in a plate: 10.6 s -> 1.1 s). OpenSCAD's 2D union puts the round ends'
-    corners on its 1/65536 mm grid, so a part's STL changes in its last digits from 0.23's.
-    merge2d=False builds it the 0.23 way (one solid per slot), for one release.
+    80 x 1.5 slots in a plate: 10.6 s -> 1.1 s).
     """
     prof = stadium_2d(length, width) if rounded else rounded_rect([length, width], 0)
-    if merge2d:
-        flat = union()(*[translate([x, y])(prof) for x, y in line(n, pitch, "y")])
-        return translate([0, 0, -OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(flat))
-    one = translate([0, 0, -OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(prof))
-    return union()(*[translate([x, y, 0])(one) for x, y in line(n, pitch, "y")])
+    flat = union()(*[translate([x, y])(prof) for x, y in line(n, pitch, "y")])
+    return translate([0, 0, -OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(flat))
 
 
 def bore(d: float, length: float, axis: str = "x", fit: str | float | None = None, teardrop: bool = False,
@@ -331,7 +326,7 @@ def ring_slot(r_in: float, r_out: float, a0: float, a1: float, width: float):
 
 def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 3.0, height: float = 0.6,
               style: str = "engraved", ticks: tuple[float, float] | None = None, tick_w: float = 0.6,
-              every: int = 1, fmt: str = "{:g}", font: str = LABEL_FONT, merge2d: bool = True):
+              every: int = 1, fmt: str = "{:g}", font: str = LABEL_FONT):
     """A dial's marks on a top surface at z = 0, every `step` degrees from a0 to a1 (counter-
     clockwise from +x about the origin): a number on every `every`-th mark, the angle itself (fmt
     formats it), centred at radius r and reading outward along its radius (turned over past 90 and
@@ -345,9 +340,7 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
 
     The numbers and ticks are unioned in 2D (label_2d) and extruded once (since 0.24), instead of
     unioning a solid for each: the same marks, about 4x faster to render (2.8 s -> 0.7 s for
-    TiltJoint's scale). OpenSCAD's 2D union puts the turned glyphs' corners on its 1/65536 mm
-    grid, so a part's STL changes in its last digits from 0.23's. merge2d=False builds it the
-    0.23 way (a solid per mark), for one release.
+    TiltJoint's scale).
 
         cheek - arc_scale(12.5, 5, 85, 10, every=2, ticks=(15.25, 16.75)).rotate([90, 0, 0])   # a -y face
     """
@@ -356,32 +349,18 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
     if style not in LABEL_STYLES:
         raise ValueError(f"label style must be one of {', '.join(LABEL_STYLES)}")
     n = int(math.floor((a1 - a0) / step + 1e-9))
-    if merge2d:
-        if height <= 0:
-            raise ValueError("label size and height must be > 0")
-        flat = []
-        for i in range(n + 1):
-            a = a0 + i * step
-            if i % every == 0:
-                turn = a + 180 if 90 < a % 360 < 270 else a
-                flat.append(rotate(a)(translate([r, 0])(rotate(turn - a)(label_2d(fmt.format(a), size, font)))))
-            if ticks:
-                flat.append(rotate(a)(translate([ticks[0], -tick_w / 2])(square([ticks[1] - ticks[0], tick_w]))))
-        z0, h = (-height, height + OVERSHOOT) if style == "engraved" else (-EPS, height + EPS)
-        return translate([0, 0, z0])(linear_extrude(h)(union()(*flat)))
-    marks = []
+    if height <= 0:
+        raise ValueError("label size and height must be > 0")
+    flat = []
     for i in range(n + 1):
         a = a0 + i * step
         if i % every == 0:
             turn = a + 180 if 90 < a % 360 < 270 else a
-            marks.append(rotate([0, 0, a])(translate([r, 0, 0])(rotate([0, 0, turn - a])(
-                label(fmt.format(a), size=size, height=height, style=style, font=font)))))
+            flat.append(rotate(a)(translate([r, 0])(rotate(turn - a)(label_2d(fmt.format(a), size, font)))))
         if ticks:
-            r0, r1 = ticks
-            bar = translate([r0, -tick_w / 2])(square([r1 - r0, tick_w]))
-            z0, h = (-height, height + OVERSHOOT) if style == "engraved" else (-EPS, height + EPS)
-            marks.append(rotate([0, 0, a])(translate([0, 0, z0])(linear_extrude(h)(bar))))
-    return union()(*marks)
+            flat.append(rotate(a)(translate([ticks[0], -tick_w / 2])(square([ticks[1] - ticks[0], tick_w]))))
+    z0, h = (-height, height + OVERSHOOT) if style == "engraved" else (-EPS, height + EPS)
+    return translate([0, 0, z0])(linear_extrude(h)(union()(*flat)))
 
 
 def pull_handle(width: float = 8.0, reach: float = 8.0, root_h: float = 28.0, angle: float = 45.0,

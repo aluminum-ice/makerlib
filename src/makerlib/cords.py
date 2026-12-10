@@ -30,7 +30,7 @@ Shock cord squeezes: a hole for it can be its nominal size ("press") to grip, or
 from __future__ import annotations
 import math
 
-from solid2 import circle, cylinder, hull, linear_extrude, polygon, rotate, rotate_extrude, sphere, square, translate, union
+from solid2 import circle, cylinder, hull, linear_extrude, polygon, rotate, rotate_extrude, square, translate, union
 
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import lathe
@@ -107,19 +107,8 @@ def cord_hole(cord="550", length: float = 10.0, strands: int = 1, fit: str | flo
     return lathe([(0, o), *top, *bot, (0, -L - o)])
 
 
-def _tip_ball(p, r, point):
-    """A sphere at p, hulled with a point r * sqrt(2) beyond it toward `point` ("+z" or "-z"): a
-    3D teardrop, so the tunnel swept through them has a 45 degree roof."""
-    ball = translate(p)(sphere(r=r))
-    if point is None:
-        return ball
-    s = 1 if point == "+z" else -1
-    tip = translate([p[0], p[1], p[2] + s * r * math.sqrt(2)])(cylinder(r=EPS, h=EPS, center=True))
-    return hull()(ball, tip)
-
-
 def _tunnel_prims(r: float, x0: float, h0: float, rb: float, point, low):
-    """cord_tunnel's channel from primitives (fast=True): the legs at x = +-x0 from z = -h0 (EPS
+    """cord_tunnel's channel from primitives: the legs at x = +-x0 from z = -h0 (EPS
     lower, to join) up to OVERSHOOT, a quarter torus of centre-line radius rb at each bend (centres
     (-+(x0 - rb), -h0)), the bottom along z = -h0 - rb (EPS longer each end), and for a pointed
     roof the hulls of 45 degree cones (tangent to the channel's circle, their tips r sqrt 2 from the
@@ -146,7 +135,7 @@ def _tunnel_prims(r: float, x0: float, h0: float, rb: float, point, low):
 
 def cord_tunnel(cord="550", spacing: float = 12.0, depth: float = 6.0, strands: int = 1, fit: str | float = "free",
                 mouth: float = 0.5, bend_r: float | None = None, point: str | None = "+z", roof: float = 0.8,
-                segments: int = 8, *, fast: bool = True):
+                segments: int = 8):
     """The cutting tool for a lanyard tunnel: two holes in a face, `spacing` apart (centres, on
     the x axis), joined under the face by a U-shaped channel, so a cord threads in one hole and
     out of the other (the EDC capsule's cap). depth is how far below the face the channel's
@@ -159,14 +148,10 @@ def cord_tunnel(cord="550", spacing: float = 12.0, depth: float = 6.0, strands: 
     Frame: the face at z = 0, the channel below it in the xz plane, centred on x = 0; the holes run
     OVERSHOOT above the face.
 
-    fast (keyword, default True; makerlib 0.24) builds the channel from primitives: two upright
-    cylinders (the holes), two quarter tori (rotate_extrude, angle 90: the bends) and a cylinder
-    along the bottom, with the pointed roof as a chain of hulls of 45 degree cones under (or over)
-    the bends and the bottom (segments of them per bend). About 20x faster to render (550 cord,
-    spacing 12, depth 7, $fn 48: 26 -> about 1 s) and rounder (the bends are true tori); it differs
-    from the old one by facets only, and the holes stop OVERSHOOT above the face instead of in a
-    ball r higher. fast=False is 0.23's (a union of hulls of spheres along the centre line, segments
-    per bend), kept for one release.
+    The channel is built from primitives (since 0.24): two upright cylinders (the holes), two
+    quarter tori (rotate_extrude, angle 90: the bends) and a cylinder along the bottom, with the
+    pointed roof as a chain of hulls of 45 degree cones under (or over) the bends and the bottom
+    (segments of them per bend).
 
         cap - cord_tunnel("550", spacing=12, depth=7).translate([0, 0, cap_h])
     """
@@ -208,11 +193,7 @@ def cord_tunnel(cord="550", spacing: float = 12.0, depth: float = 6.0, strands: 
     else:
         raise ValueError(f"the channel comes within {left:.2f} of the face between the holes (roof {roof:g}): "
                          "make it deeper, the bends tighter (bend_r) or the holes further apart")
-    if fast:
-        pieces = [_tunnel_prims(r, x0, h0, rb, point, [(x, z) for x, z in path if z < -h0 + 1e-9])]
-    else:
-        balls = [_tip_ball([x, 0, z], r, point if z < -h0 + 1e-9 else None) for x, z in path]
-        pieces = [union()(*[hull()(a, b) for a, b in zip(balls, balls[1:])])]
+    pieces = [_tunnel_prims(r, x0, h0, rb, point, [(x, z) for x, z in path if z < -h0 + 1e-9])]
     if mouth:
         for x in (-x0, x0):
             pieces.append(translate([x, 0, -mouth])(cylinder(r1=r, r2=r + mouth + OVERSHOOT, h=mouth + OVERSHOOT)))

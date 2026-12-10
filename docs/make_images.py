@@ -139,7 +139,7 @@ GALLERIES = {
         ("arc_scale", "a dial's ticks and numbers", "cylinder(d=60, h=3) + arc_scale(24, 0, 180, step=30, size=3.5, style='raised').translate([0, 0, 3])"),
     ]),
     "joints": ("Joints and mechanisms: both halves from one set of numbers", [
-        ("SnapPeg", "a split peg that clicks in and holds", "[(SnapPeg(d=5, h=9).peg(), BLUE, 1), (half(cube([14, 14, 12], center=True).translate([0, 0, 6]) - SnapPeg(d=5, h=9).socket()).translate([18, 0, 0]), ORANGE, 1)]"),
+        ("SnapPeg", "a split peg that clicks in and holds", "[(SnapPeg(d=5, h=12).peg(), BLUE, 1), (half(cube([14, 14, 15], center=True).translate([0, 0, 7.5]) - SnapPeg(d=5, h=12).socket()).translate([18, 0, 0]), ORANGE, 1)]"),
         ("TongueGroove", "a sealed rim: groove, tongue, TPU gasket", "[(half(shell([40, 30, 10], wall=4, floor=2, r=5).translate([-20, -15, 0]) - TongueGroove().groove([36, 26], 3).translate([0, 0, 10])), BLUE, 1), (half(TongueGroove().gasket([36, 26], 3)).translate([0, 0, 12]), GREEN, 1), (half(rounded_box([40, 30, 3], r=5).translate([-20, -15, 0]) + TongueGroove().tongue([36, 26], 3).translate([0, 0, 3])).mirror([0, 0, 1]).translate([0, 0, 22]), ORANGE, 1)]"),
         ("SnapPivot", "a pinless hinge peg and its socket", "[(cube([14, 14, 3]).translate([-7, -7, -3]) + SnapPivot(d=6, length=3, snap=0.4).peg(), BLUE, 1), ((cube([16, 14, 8]).translate([-8, -7, 0]) - SnapPivot(d=6, length=3, snap=0.4).socket(slot='-y', slot_len=8)).mirror([0, 0, 1]).translate([20, 0, 8]), ORANGE, 1)]"),
         ("round_clip", "a C-clip for a round thing", "round_clip(20, wall=2.5, length=12, opening=14)"),
@@ -232,6 +232,12 @@ GALLERIES = {
         ('cord_tunnel', 'a lanyard tunnel: tori and cones, halved', "half(cylinder(d=26, h=10) - cord_tunnel('550', spacing=12, depth=7).translate([0, 0, 10]))"),
         ('FlexTab.cutter()', "the button's slot, chamfered with cones", 'translate([-8, -8, -2])(cube([16, 20, 2])) - FlexTab(chamfer=0.8).cutter() + FlexTab(chamfer=0.8).nub_solid()'),
         ('LocLine.socket_profile()', "the socket's profile, lathed, halved", "half(cylinder(d=24, h=16).translate([0, 0, -16]) - lathe(LocLine('1/2').socket_profile(through=2)))"),
+    ]),
+    "release025": ("0.25: living hinges and battery cells", [
+        ('LivingHinge', 'three fold lines in a TPU sheet, as printed', "cube([64, 24, 2]).translate([-32, -12, 0]) - union()(*[LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24).translate([x, 0, 0]) for x in (-16, 0, 16)])"),
+        ('LivingHinge, folded', 'folded to its stop: the flanks meet', "[(cube([16, 24, 2]).translate([-16, -12, 0]) - LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24), BLUE, 1), ((cube([16, 24, 2]).translate([0, -12, 0]) - LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24)).translate([0, 0, -0.4]).rotate([0, -90, 0]).translate([0, 0, 0.4]), ORANGE, 1)]"),
+        ('cell()', 'four 18650s in their pockets, halved', "[(half(rounded_box([47, 47, 40], 4).translate([-23.5, -12.5, 0]) - union()(*[cylinder(d=hole(cell('18650')['d'], 'free'), h=40).translate([x, y, 2]) for x in (-11, 11) for y in (0, 22)])), GREY, 1), (half(union()(*[cylinder(d=cell('18650')['d'], h=cell('18650')['h']).translate([x, y, 2]) for x in (-11, 11) for y in (0, 22)])), ORANGE, 1)]"),
+        ('CELLS', 'the largest AAA, AA, C, D and 18650', "[(cylinder(d=cell(n)['d'], h=cell(n)['h']).translate([x, 0, 0]), c, 1) for n, x, c in [('AAA', 0, ORANGE), ('AA', 16, BLUE), ('C', 40, ORANGE), ('D', 76, BLUE), ('18650', 106, GREEN)]]"),
     ]),
 }
 
