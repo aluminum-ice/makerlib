@@ -68,3 +68,6 @@ commit lists the docs it implements.
 | 0003 | [Every flexing part checks its strain](0003-strain-checks.md) | Implemented | v0.23.0 | Flexing blocks compute their peak strain with one set of beam models and refuse a strain over the material's limit |
 | 0004 | [Fits are named, total and calibrated](0004-fits.md) | Implemented | v0.24.0 | Clearances are total, named or numeric; a fit profile calibrates them, strain limits and moduli for a printer |
 | 0005 | [Releases that keep output, and releases that change it](0005-output-and-releases.md) | Implemented | v0.24.0 | A release either keeps every STL identical or says it changes them; faster constructions keep an off switch for one release |
+| 0006 | [Battery cell sizes in devices](0006-battery-cells.md) | Proposed | – | One table of cylindrical cells' largest sizes (AAA to D, CR2, CR123A, Li-ion 14500 to 26650, protected too) and cell(name) to look one up |
+| 0007 | [Living hinges](0007-living-hinge.md) | Proposed | – | LivingHinge: a V-groove fold line that stops at its fold angle, checked as elastic in any material or as yielding in PETG, TPU or nylon |
+| 0008 | [v0.25.0 removes what v0.24 kept for one release](0008-remove-what-v0-24-kept.md) | Proposed | – | Drops the fast=False and merge2d=False switches, the flex margin key, SnapPeg's grace and the v0.22.1 strain-warning shims |
