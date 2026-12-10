@@ -1,7 +1,7 @@
 # 0009: Kumiko lattices, fin grips and a 5×3 magnet
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.26.0
 - **Supersedes:** –
 
 ## 1. Problem
@@ -96,7 +96,8 @@ kumiko(outline2d, pattern="asanoha", side=8.0, bar=0.9, angle=0.0, origin="cente
 ### 3.2 `FinGrip` (in `makerlib.flexures`)
 
 ```python
-g = FinGrip(d=(25.5, 31.9), h=20, n=38, depth=3.9, t=0.9, lean=37, material="PETG")
+g = FinGrip(d=(25.5, 31.9), h=20, n=38, depth=3.9, t=0.9, lean=37, interference=0.25,
+            material="PETG")
 ring = cylinder(d=46, h=20) - g.bore()
 g.grips        # (25.5, 32.4): object diameters it takes
 g.strain()     # at g.interference
@@ -144,6 +145,19 @@ standing out from a core (`side="outside"`: a plug that grips inside a tube or h
   - a taper over 45° half-angle (the root surface would overhang past 45°).
   - tips that meet (inside, `d` too small for `depth`).
   - a strain over the limit (§5).
+
+*Changed in implementation:*
+
+- **The lean is measured at mid-depth.** This document didn't say where. A straight fin leans
+  less at its root and more at its tip, because its angle to the radius grows as it moves inward.
+  Measured at the root, the opener's 37° fins lean about 60° at their tips, and their tips come
+  0.36 mm apart, under `min_gap`. Measured at mid-depth, as the analysis measured the opener,
+  they are 0.59 mm apart.
+- **The example above sets `interference=0.25`.** At the default 0.3 mm, the opener's fins bend
+  2.8 %, over PETG's 2.5 %, and are refused (§5).
+- **The "tips that meet" refusal** is the general one: a straight fin leaning `lean` at mid-depth
+  can't come nearer the axis than `r_mid * sin(lean)`. Inside, the tips must lie outside that
+  radius; outside, the roots must.
 
 ### 3.3 The 5×3 magnet
 

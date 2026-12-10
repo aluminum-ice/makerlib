@@ -29,6 +29,7 @@ __all__ = ["MAGNETS", "magnet_size", "magnet_pocket_size", "magnet_pocket", "mag
 MAGNETS = {
     "3x1": dict(d=3.0, t=1.0, src="std"),
     "5x2": dict(d=5.0, t=2.0, src="std"),
+    "5x3": dict(d=5.0, t=3.0, src="std"),
     "6x2": dict(d=6.0, t=2.0, src="yours: zippo display magnet experiment (6.1 x 2.1 pocket)"),
     "6x3": dict(d=6.0, t=3.0, src="std"),
     "8x2": dict(d=8.0, t=2.0, src="std"),

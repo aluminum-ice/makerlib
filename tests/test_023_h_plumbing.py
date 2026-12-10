@@ -274,7 +274,7 @@ def test_all_lists_the_public_names(name):
 
 def test_star_import_unchanged(tmp_path):
     """makerlib's own namespace is the integrator's (__init__); the modules' __all__ change nothing in it:
-    0.23 and 0.24 only add the names their __init__ exports."""
+    0.23 to 0.26 only add the names their __init__ exports."""
     old = old_makerlib(_factory(tmp_path), "v0.22.1")
     new = {n for n, v in vars(ml).items() if not n.startswith("_") and not isinstance(v, type(ml))}
     was = {n for n, v in vars(old).items() if not n.startswith("_") and not isinstance(v, type(ml))}
@@ -284,7 +284,9 @@ def test_star_import_unchanged(tmp_path):
                          "modulus", "fit_value", "cantilever_on_arm", "cantilever_load", "pulled_ring", "radial_solid",
                          "Nesting", "vase_body", "Dovetail",
                          # 0.25
-                         "LivingHinge", "HINGE_MATERIALS", "CELLS", "cell"}
+                         "LivingHinge", "HINGE_MATERIALS", "CELLS", "cell",
+                         # 0.26
+                         "kumiko", "KUMIKO_PATTERNS", "FinGrip"}
     assert was - new == {"StrainWarning"}                 # 0.25: the 0.22.1 shim is gone
 
 

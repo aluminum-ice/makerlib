@@ -1,8 +1,9 @@
 """
 Hole patterns and standoffs: the bolt patterns of boards, drives, fans and printers. And
 perforation: a field of hex, round or slot holes clipped to an outline (grilles, vented lids),
-with its hole count and open area. And solids round the z axis: radial_solid (its section changes
-with height and direction: a cup with a spout) and wrap_pattern (a texture wrapped round one).
+with its hole count and open area; kumiko: a lattice of triangles cut into holes (asanoha), every
+bar the same width. And solids round the z axis: radial_solid (its section changes with height and
+direction: a cup with a spout) and wrap_pattern (a texture wrapped round one).
 
 A pattern is an interface: two parts that share one fit each other. Patterns are centred on
 (0, 0) so they can be dropped anywhere with .at(x, y); .points gives the absolute positions.
@@ -303,6 +304,76 @@ def _field_area(region, hole, keepouts) -> float:
     return max(total, 0.0)
 
 
+def _field(outline2d, border: float, keepouts, keepout_mode, who: str):
+    """The outline as points, the region inside its border, and the keepouts sorted by mode
+    (clip, drop, avoid), checked: what perforation() and kumiko() share."""
+    keepouts = list(keepouts)
+    modes = [keepout_mode] * len(keepouts) if isinstance(keepout_mode, str) else list(keepout_mode)
+    if len(modes) != len(keepouts) or any(m not in KEEPOUT_MODES for m in modes):
+        raise ValueError(f"keepout_mode must be one of {', '.join(KEEPOUT_MODES)}, or a list of them, one per keepout")
+    outline = _outline_points(outline2d)
+    if outline is None:
+        raise ValueError(f"{who} needs the outline as points, a (w, h) size, or polygon() / square() / circle()")
+    region = _inset(outline, border) if border else outline
+    if not region:
+        raise ValueError(f"a border of {border} leaves no room inside the outline")
+    kos, drops, avoids = [], [], []
+    for k, mode in zip(keepouts, modes):
+        kp = _outline_points(k)
+        if kp is not None and mode == "drop":
+            drops.append(_ccw(kp))
+            continue
+        if kp is None or not _is_convex(kp):
+            raise ValueError("each keepout must be a convex outline (points, polygon(), square() or circle()): "
+                             "split a concave one into convex pieces")
+        (kos if mode == "clip" else avoids).append(kp)
+    return outline, region, kos, drops, avoids
+
+
+def _lay_holes(outline, region, border, kos, drops, avoids, min_web, partial, depth, holes, pitch, row_pitch):
+    """Cut a field of holes to the region and the keepouts, count them and build the cutter: the
+    routine perforation() and kumiko() share. `holes` yields, for every candidate hole,
+    (centre, polygon, its full area, core(), solid()): core() is the hole inset by min_web / 2 (a
+    clipped hole stays only if some of its core is left), solid() the 2D shape that cuts it."""
+    core_d = min_web / 2
+    try:
+        core_region = _inset(outline, border + core_d)
+    except ValueError:                       # a concave outline's corner: judge slivers on the field itself
+        core_region = region
+    core_kos = [_inset(k, -core_d) for k in kos]
+    centres, shapes, whole, part, open_area = [], [], 0, 0, 0.0
+    for (cx, cy), h, full, core_of, solid_of in holes:
+        if any(_inside((cx, cy), k) for k in drops) or any(_area(_clip(h, k)) > 1e-12 for k in avoids):
+            continue
+        a = _field_area(region, h, kos)
+        if a <= 1e-9 * full:
+            continue
+        if abs(a - full) <= 1e-7 * full:
+            whole += 1
+        else:
+            if not partial:
+                continue
+            core = core_of()
+            if not core or not core_region or _field_area(core_region, core, core_kos) <= 1e-9:
+                continue
+            part += 1
+        centres.append((cx, cy))
+        shapes.append(solid_of())
+        open_area += a
+
+    if centres:
+        holes2d = union()(*shapes)
+        if part:
+            holes2d = intersection()(holes2d, polygon(region))
+            if kos:
+                holes2d = holes2d - union()(*[polygon(k) for k in kos])
+    else:
+        holes2d = union()()
+    cutter = translate([0, 0, -depth - OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(holes2d))
+    return Perforation(cutter, holes2d, len(centres), whole, part, open_area, abs(_area(outline)),
+                       pitch, row_pitch, tuple(centres), float(depth))
+
+
 def _hole_shape(hole: str, size, size_is: str, segments: int):
     """(polygon centred on 0 for the numbers, 2D solid2 shape for the cutter, pitch, row_pitch
     and row offset) for one hole kind, before the web is added."""
@@ -388,26 +459,7 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
         raise ValueError(f"the web ({web}) must be at least min_web ({min_web}): a thinner web prints badly")
     if border < 0 or depth <= 0:
         raise ValueError("perforation needs border >= 0 and depth > 0")
-    keepouts = list(keepouts)
-    modes = [keepout_mode] * len(keepouts) if isinstance(keepout_mode, str) else list(keepout_mode)
-    if len(modes) != len(keepouts) or any(m not in KEEPOUT_MODES for m in modes):
-        raise ValueError(f"keepout_mode must be one of {', '.join(KEEPOUT_MODES)}, or a list of them, one per keepout")
-    outline = _outline_points(outline2d)
-    if outline is None:
-        raise ValueError("perforation needs the outline as points, a (w, h) size, or polygon() / square() / circle()")
-    region = _inset(outline, border) if border else outline
-    if not region:
-        raise ValueError(f"a border of {border} leaves no room inside the outline")
-    kos, drops, avoids = [], [], []
-    for k, mode in zip(keepouts, modes):
-        kp = _outline_points(k)
-        if kp is not None and mode == "drop":
-            drops.append(_ccw(kp))
-            continue
-        if kp is None or not _is_convex(kp):
-            raise ValueError("each keepout must be a convex outline (points, polygon(), square() or circle()): "
-                             "split a concave one into convex pieces")
-        (kos if mode == "clip" else avoids).append(kp)
+    outline, region, kos, drops, avoids = _field(outline2d, border, keepouts, keepout_mode, "perforation")
 
     tpl, shape, across, slot_len = _hole_shape(hole, size, size_is, 96)
     if slot_len is None:
@@ -429,54 +481,142 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
     j0, j1 = math.floor((v0 - reach) / row_pitch), math.ceil((v1 + reach) / row_pitch)
     if (j1 - j0 + 1) * ((u1 - u0 + 2 * reach) / pitch + 2) > 200_000:
         raise ValueError("over 200 000 holes: check the units of size and web")
-    core_d = min_web / 2
-    core_tpl = _inset(tpl, core_d)
-    try:
-        core_region = _inset(outline, border + core_d)
-    except ValueError:                       # a concave outline's corner: judge slivers on the field itself
-        core_region = region
-    core_kos = [_inset(k, -core_d) for k in kos]
+    core_tpl = _inset(tpl, min_web / 2)
     full = _area(tpl)
     rx0, ry0, rx1, ry1 = _bbox(region)
 
-    centres, whole, part, open_area = [], 0, 0, 0.0
-    for j in range(j0, j1 + 1):
-        off = shift if j % 2 else 0.0
-        i0, i1 = math.floor((u0 - reach - off) / pitch), math.ceil((u1 + reach - off) / pitch)
-        for i in range(i0, i1 + 1):
-            cu, cv = i * pitch + off, j * row_pitch
-            (cx, cy), = _rotated([(ox + cu, oy + cv)], angle, (ox, oy))
-            if cx + reach < rx0 or cx - reach > rx1 or cy + reach < ry0 or cy - reach > ry1:
-                continue
-            h = [(cx + x, cy + y) for x, y in _rotated(tpl, angle)]
-            if any(_inside((cx, cy), k) for k in drops) or any(_area(_clip(h, k)) > 1e-12 for k in avoids):
-                continue
-            a = _field_area(region, h, kos)
-            if a <= 1e-9 * full:
-                continue
-            if abs(a - full) <= 1e-7 * full:
-                whole += 1
-            else:
-                if not partial:
+    def holes():
+        for j in range(j0, j1 + 1):
+            off = shift if j % 2 else 0.0
+            i0, i1 = math.floor((u0 - reach - off) / pitch), math.ceil((u1 + reach - off) / pitch)
+            for i in range(i0, i1 + 1):
+                cu, cv = i * pitch + off, j * row_pitch
+                (cx, cy), = _rotated([(ox + cu, oy + cv)], angle, (ox, oy))
+                if cx + reach < rx0 or cx - reach > rx1 or cy + reach < ry0 or cy - reach > ry1:
                     continue
-                core = [(cx + x, cy + y) for x, y in _rotated(core_tpl, angle)] if core_tpl else []
-                if not core or not core_region or _field_area(core_region, core, core_kos) <= 1e-9:
-                    continue
-                part += 1
-            centres.append((cx, cy))
-            open_area += a
+                h = [(cx + x, cy + y) for x, y in _rotated(tpl, angle)]
+                yield ((cx, cy), h, full,
+                       lambda cx=cx, cy=cy: [(cx + x, cy + y) for x, y in _rotated(core_tpl, angle)] if core_tpl else [],
+                       lambda cx=cx, cy=cy: translate([cx, cy])(rotate(angle)(shape)))
 
-    if centres:
-        holes2d = union()(*[translate([cx, cy])(rotate(angle)(shape)) for cx, cy in centres])
-        if part:
-            holes2d = intersection()(holes2d, polygon(region))
-            if kos:
-                holes2d = holes2d - union()(*[polygon(k) for k in kos])
-    else:
-        holes2d = union()()
-    cutter = translate([0, 0, -depth - OVERSHOOT])(linear_extrude(depth + 2 * OVERSHOOT)(holes2d))
-    return Perforation(cutter, holes2d, len(centres), whole, part, open_area, abs(_area(outline)),
-                       pitch, row_pitch, tuple(centres), float(depth))
+    return _lay_holes(outline, region, border, kos, drops, avoids, min_web, partial, depth, holes(), pitch, row_pitch)
+
+
+# ---------------------------------------------------------------- kumiko
+KUMIKO_PATTERNS = ("asanoha", "triangle")
+_SQ3 = math.sqrt(3)
+
+
+def _kumiko_inradius(pattern: str, side: float) -> float:
+    """The inradius of one of the pattern's holes before the bars are taken off it."""
+    if pattern == "triangle":
+        return side / (2 * _SQ3)
+    return side * _SQ3 / 6 / (1 + 2 / _SQ3)          # asanoha: a 30-30-120 triangle on the side
+
+
+def _kumiko_cells(pattern: str, a, b, c):
+    """The holes one grid triangle a, b, c is cut into, before the bars are taken off."""
+    if pattern == "triangle":
+        return [[a, b, c]]
+    g = ((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3)
+    return [[a, b, g], [b, c, g], [c, a, g]]
+
+
+def kumiko(outline2d, pattern: str = "asanoha", side: float = 8.0, bar: float = 0.9, angle: float = 0.0,
+           origin="center", fit: str | None = None, border: float = 1.0, keepouts=(), keepout_mode: str = "clip",
+           partial: bool = True, min_web: float = 0.6, depth: float = 2.0) -> Perforation:
+    """A kumiko lattice cut through a plate: a grid of equilateral triangles, each cut into holes
+    by the pattern, every bar the same width. Returns a Perforation, like perforation().
+
+    Frame: as perforation(): the outline in the xy plane, the cutter's entry surface at z = 0 going
+    down through `depth`.
+
+    pattern    "asanoha" (hemp leaf: each triangle cut into three 30-30-120 triangles by spokes
+               from its centroid to its corners) or "triangle" (mitsukude: the triangles themselves)
+    side       the grid triangle's side, mm. Rows are side * sqrt(3) / 2 apart
+    bar        the width of every bar, mm: each hole is its piece of the triangle inset by bar / 2,
+               so edges and spokes come out the same. Asanoha's open fraction is
+               ((r - bar / 2) / r)^2 with r = 0.1340 * side (side 8.324, bar 0.916: 0.347)
+    angle      turns the grid counter-clockwise. At 0 one family of grid lines runs along x, the
+               others at +-60; 30 or 90 puts a family upright
+    origin     "center": a grid corner on the centre of the outline's bounding box; or (x, y)
+    fit        None: `side` as given. "x": the side is changed so that whole cells meet the
+               field's edges in x: grid lines (bar centres) (W + bar) / n apart, the outermost half
+               a bar outside the field (W, its width after the border), so their bars merge into
+               the frame and the outermost holes are whole. Needs a family of grid lines running
+               along y (angle 30 or 90, modulo 60). "y": the same in y (angle 0, modulo 60). A fit
+               that would change the side by over 15 % is refused
+    border, keepouts, keepout_mode, partial, min_web, depth: as perforation(). min_web is the
+               thinnest bar, or piece of a clipped hole, the field may leave
+
+    .pitch is the side used (after a fit), .row_pitch the row height, .centres the holes' centroids.
+
+        panel = kumiko(square([100, 105.95]), side=8.3, bar=0.916, angle=90, fit="x", border=0, depth=3)
+        plate = panel.plate(square([100, 105.95]))          # 35 % open
+    """
+    if pattern not in KUMIKO_PATTERNS:
+        raise ValueError(f"pattern must be one of {', '.join(KUMIKO_PATTERNS)}")
+    if side <= 0:
+        raise ValueError("side must be > 0")
+    if min_web <= 0 or bar < min_web:
+        raise ValueError(f"the bar ({bar}) must be at least min_web ({min_web}): a thinner bar prints badly")
+    if border < 0 or depth <= 0:
+        raise ValueError("kumiko needs border >= 0 and depth > 0")
+    if fit not in (None, "x", "y"):
+        raise ValueError("fit must be None, 'x' or 'y'")
+    outline, region, kos, drops, avoids = _field(outline2d, border, keepouts, keepout_mode, "kumiko")
+    x0, y0, x1, y1 = _bbox(outline)
+    ox, oy = ((x0 + x1) / 2, (y0 + y1) / 2) if origin == "center" else map(float, origin)
+
+    if fit is not None:
+        upright = (angle - 30) % 60 if fit == "x" else angle % 60
+        if min(upright, 60 - upright) > 1e-9:
+            raise ValueError(f"fit={fit!r} needs grid lines square to {fit}: angle "
+                             f"{'30 or 90' if fit == 'x' else '0 or 60'} (modulo 60), not {angle}")
+        fx0, fy0, fx1, fy1 = _bbox(region)
+        span = (fx1 - fx0 if fit == "x" else fy1 - fy0) + bar
+        n = max(1, round(span / (side * _SQ3 / 2)))
+        fitted = 2 * span / n / _SQ3
+        if abs(fitted - side) > 0.15 * side:
+            raise ValueError(f"fitting {fit} changes the side from {side} to {fitted:.3f}, over 15 %: "
+                             f"ask for side={fitted:.3f}, or another size of field")
+        side = fitted
+        if fit == "x":
+            ox = fx0 - bar / 2
+        else:
+            oy = fy0 - bar / 2
+    r = _kumiko_inradius(pattern, side)
+    if r - bar / 2 < min_web / 2:
+        raise ValueError(f"a {bar} bar closes the holes of a side-{side:.3f} {pattern}: at most "
+                         f"{2 * r - min_web:.3f}, or a larger side")
+    row = side * _SQ3 / 2
+
+    local = [(x - ox, y - oy) for x, y in _rotated(region, -angle, (ox, oy))]
+    u0, v0, u1, v1 = _bbox(local)
+    j0, j1 = math.floor(v0 / row) - 1, math.ceil(v1 / row) + 1
+    if (j1 - j0 + 1) * ((u1 - u0) / side + 3) * 6 > 200_000:
+        raise ValueError("over 200 000 holes: check the units of side and bar")
+    rx0, ry0, rx1, ry1 = _bbox(region)
+
+    def corner(i, j):
+        return (i * side + j * side / 2, j * row)
+
+    def holes():
+        for j in range(j0, j1):
+            i0 = math.floor((u0 - j * side / 2) / side) - 2
+            i1 = math.ceil((u1 - j * side / 2) / side) + 1
+            for i in range(i0, i1 + 1):
+                for tri in ((corner(i, j), corner(i + 1, j), corner(i, j + 1)),
+                            (corner(i + 1, j), corner(i + 1, j + 1), corner(i, j + 1))):
+                    for cell in _kumiko_cells(pattern, *tri):
+                        h = _inset(_ccw([(ox + x, oy + y) for x, y in _rotated(cell, angle)]), bar / 2)
+                        hx0, hy0, hx1, hy1 = _bbox(h)
+                        if hx1 < rx0 or hx0 > rx1 or hy1 < ry0 or hy0 > ry1:
+                            continue
+                        c = (sum(p[0] for p in h) / 3, sum(p[1] for p in h) / 3)
+                        yield (c, h, _area(h), lambda h=h: _inset(h, min_web / 2), lambda h=h: polygon(h))
+
+    return _lay_holes(outline, region, border, kos, drops, avoids, min_web, partial, depth, holes(), side, row)
 
 
 # ---------------------------------------------------------------- a solid round the z axis
