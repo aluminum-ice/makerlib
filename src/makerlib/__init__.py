@@ -32,7 +32,8 @@ Modules
             (turn a part modelled along +z to another axis)
   patterns  hole_pattern presets (Pi B, Pi Zero, 2.5in drive, fans, Bambu H2 exhaust), standoffs, perforation
             (hex/round/slot hole fields with count and open area, keepout_mode; Perforation.plate), bottle-cage
-            bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in), radial_solid
+            bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in), radial_solid, kumiko
+            (asanoha and triangle lattices with even bars, fit to the field)
   features  port_cutout, window, tube_window, rounded_cutout, vent_slots (2D-first), bore
             (teardrop too), recess, label, label_2d, ring_slot, arc_scale (2D-first),
             pull_handle, support_wedge, PegKnob,
@@ -57,7 +58,8 @@ Modules
   slidekey  SlideKey (T-rail and T-slot, lead-ins, detent; still importable from joints)
   flexures  SnapHook, FlexTab, FlexStrip, DetentBeam, inset_slot, SpringClip, SeamClip, SnapPeg (snap tabs,
             flexure buttons, belt clips, seam clips, snap pegs; each checks its bending strain; still importable
-            from clips, SnapPeg from joints), LivingHinge (a fold line printed flat; HINGE_MATERIALS)
+            from clips, SnapPeg from joints), LivingHinge (a fold line printed flat; HINGE_MATERIALS), FinGrip
+            (leaning fins that grip round things, inside a bore or outside a plug)
   clips     u_clip (round or square), round_clip (gap direction, lead-in lip, eccentric outside, fillets), round_clip_2d,
             clip_interface
   latches   ClipLatch (an over-centre clip latch, a C clip or open hook, its lugs and pins)
@@ -70,7 +72,7 @@ Modules
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance; facets, current_fn (how many sides
             OpenSCAD gives a circle at the part's $fn)
 """
-__version__ = "0.25.0"
+__version__ = "0.26.0"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
                   USES, LAYERS, FIT_NAMES, modulus, fit_value)
@@ -90,7 +92,8 @@ from .screws import (screw_interface, screw_hole, screw_slot, nut_trap, screw, s
                      head_size)
 from .layout import place, corners, grid, line, polar, mirror_copy, row, Row, hex_grid, HexGrid
 from .patterns import (hole_pattern, custom_pattern, standoffs, HolePattern, PRESETS, perforation, Perforation, HOLE_KINDS,
-                       KEEPOUT_MODES, wrap_pattern, WRAP_MOTIFS, BOTTLE_CAGE_SPACING, radial_solid)
+                       KEEPOUT_MODES, wrap_pattern, WRAP_MOTIFS, BOTTLE_CAGE_SPACING, radial_solid, kumiko,
+                       KUMIKO_PATTERNS)
 from .features import (port_cutout, port_size, window, tube_window, rounded_cutout, vent_slots, bore, recess, dome_cutter, label, ring_slot,
                        arc_scale, pull_handle, support_wedge, PORTS,
                        LABEL_FONT, LABEL_STYLES, PegKnob, peg_knob, label_2d)
@@ -115,6 +118,6 @@ from .clips import (u_clip, round_clip, round_clip_2d, clip_interface, opening_f
                     bend_strain, fixed_fixed_strain, SeamClip, seam_clip)
 from .latches import ClipLatch, KnuckleHinge, GRIPS
 from .hinges import SnapPivot, TiltJoint, orient, lug_profile, hinge_pin, pin_hole, PipJoint, pip_clearance, PIP_FIT
-from .flexures import LivingHinge, HINGE_MATERIALS
+from .flexures import LivingHinge, HINGE_MATERIALS, FinGrip
 from .interfaces import check_mate
 from .slices import slice_z, arrange, cut, Slice

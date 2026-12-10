@@ -239,6 +239,12 @@ GALLERIES = {
         ('cell()', 'four 18650s in their pockets, halved', "[(half(rounded_box([47, 47, 40], 4).translate([-23.5, -12.5, 0]) - union()(*[cylinder(d=hole(cell('18650')['d'], 'free'), h=40).translate([x, y, 2]) for x in (-11, 11) for y in (0, 22)])), GREY, 1), (half(union()(*[cylinder(d=cell('18650')['d'], h=cell('18650')['h']).translate([x, y, 2]) for x in (-11, 11) for y in (0, 22)])), ORANGE, 1)]"),
         ('CELLS', 'the largest AAA, AA, C, D and 18650', "[(cylinder(d=cell(n)['d'], h=cell(n)['h']).translate([x, 0, 0]), c, 1) for n, x, c in [('AAA', 0, ORANGE), ('AA', 16, BLUE), ('C', 40, ORANGE), ('D', 76, BLUE), ('18650', 106, GREEN)]]"),
     ]),
+    "release026": ("0.26: kumiko lattices and fin grips", [
+        ('kumiko()', 'an asanoha panel in a frame, fitted across', "kumiko(square([60, 50]), side=8.3, bar=0.916, angle=90, fit='x', border=3, depth=3).plate(square([60, 50]))"),
+        ("kumiko(pattern='triangle')", 'a triangle grid in a round plate', "kumiko(circle(d=50), pattern='triangle', side=9, bar=1.2, border=2, depth=2).plate(circle(d=50))"),
+        ('FinGrip', "a cap opener's ring, halved", "half(cylinder(d=46, h=20) - FinGrip(d=(25.5, 31.9), h=20, n=38, depth=3.9, t=0.9, lean=37, interference=0.25, material='PETG').bore())"),
+        ("FinGrip(side='outside')", 'a tube end plug that grips inside', "cylinder(d=22, h=3) + (cylinder(d1=16, d2=14, h=12) + FinGrip(d=(21, 19), h=12, n=10, depth=2.5, t=0.8, lean=40, side='outside', interference=0.15, material='PETG', use='once').fins()).translate([0, 0, 3])"),
+    ]),
 }
 
 

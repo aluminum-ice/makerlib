@@ -20,6 +20,8 @@ Flexures: parts that spring, cut into a part or standing on it, and clips that h
                makerlib.joints up to 0.22, still imported from there)
   LivingHinge  a fold line in a part printed flat: a V groove leaving a thin film, elastic or (in
                PETG, TPU or nylon) yielding   (Roll Case)
+  FinGrip      a bore lined with leaning fins, or a plug standing in them, that grips round things
+               of a range of sizes, harder one way than the other   (a 2-in-1 bottle opener)
   bend_strain  1.5 * t * deflection / L^2 (flex.cantilever): a cantilever's strain (SnapHook's,
                without a gusset)
   fixed_fixed_strain  12 * t * deflection / L^2 (flex.fixed_beam): a beam held at both ends, pushed
@@ -1263,3 +1265,269 @@ class LivingHinge(flex.Flexing):
         return {"id": id, "type": "living-hinge", "t_mm": self.t, "film_mm": self.film, "land_mm": self.land,
                 "fold_deg": round(self.fold, 4), "angle_deg": round(self.angle, 4), "width_mm": round(self.width, 4),
                 **self.strain_report()}
+
+
+# ---------------------------------------------------------------- fin grip
+def _seg_dist(p, q, a, b) -> float:
+    """The shortest distance between segments pq and ab (2D)."""
+    def pt_seg(x, u, v):
+        dx, dy = v[0] - u[0], v[1] - u[1]
+        L2 = dx * dx + dy * dy
+        k = 0.0 if L2 == 0 else max(0.0, min(1.0, ((x[0] - u[0]) * dx + (x[1] - u[1]) * dy) / L2))
+        return math.hypot(x[0] - u[0] - k * dx, x[1] - u[1] - k * dy)
+
+    def cross(o, a, b):
+        return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])
+    if cross(p, q, a) * cross(p, q, b) < 0 and cross(a, b, p) * cross(a, b, q) < 0:
+        return 0.0
+    return min(pt_seg(p, a, b), pt_seg(q, a, b), pt_seg(a, p, q), pt_seg(b, p, q))
+
+
+@dataclass
+class FinGrip(flex.Flexing):
+    """Thin fins leaning off radial that grip round things across a range of sizes, and grip
+    harder one way than the other: a bore lined with them (side "inside": a cap or jar opener, a
+    pen or tool holder, a cable grommet) or a core standing in them (side "outside": a plug that
+    grips inside a tube or hole: an end cap, a spool hub, a wall plug). Turned against their
+    lean, the fins straighten and dig in; turned with it, they fold flat and slip.
+
+      d            the fins' tip diameter: one value (a straight grip) or (at z = 0, at z = h)
+      h            the length along z (the fins run from z = 0 to h)
+      n            how many fins
+      depth        radial depth, tip to root; the roots run parallel to the tips, 2 * depth across
+                   outside them (inside) or inside them (outside)
+      t            the blade's thickness, square to the blade
+      lean         degrees off radial at mid-depth, 15 to 60 in size: positive puts each tip
+                   counter-clockwise of its root, seen from +z (a straight fin leans less at its
+                   root and more at its tip)
+      curve        the blade's bow, mm at mid-blade; positive bows it the way it leans
+      alternate    every other fin leans the other way: it grips both ways, more weakly
+      side         "inside" or "outside"
+      interference how far past first contact the object pushes a fin tip (radial, mm): the strain
+                   is checked there
+      lead         a 45 degree lead-in cut into the tips at the mouth, mm. The mouth is the end
+                   the object enters: inside, where the tips are widest; outside, narrowest; z = h
+                   for a straight grip
+      min_t, min_gap  the thinnest blade, and the narrowest gap between neighbouring fins
+
+    The fins run straight along z, so they print upright without support at any lean or taper,
+    and bend along the layers. Each is a cantilever from its root (flex.cantilever), taken as
+    depth / cos(lean) long (a little shorter than the blade, so on the safe side; a bow is taken
+    as its chord): an object pushed `interference` past first contact bends it
+    interference / sin(lean), and the strain is 1.5 * t * that / length^2. How hard it grips
+    (torque, friction) depends on the object's surface and is not modelled.
+
+      bore()      inside: the cutter, the root surface running OVERSHOOT past both ends minus the
+                  fins: subtract it from a body and the fins are left standing
+      fins()      the fins alone, from the root surface (EPS into the body or core) to the tips:
+                  outside, union them onto a core of root_d
+      root_d      the roots' diameter (a value or a pair, like d)
+      grips       (smallest, largest) object diameter it takes: inside from the smallest tip
+                  diameter to the largest plus 2 * i_max; outside the mirror image
+      i_max       the interference at the strain limit, mm
+      turn        "ccw", "cw" or "both": the way the part turns on the object to grip (seen from +z)
+
+    A 2-in-1 bottle opener's cap grip (38 fins 0.9 thick, 3.9 deep, leaning 37 degrees, the tips
+    25.5 to 31.9 across): 2.35 % at 0.25 mm of interference; in PETG (2.5 %) i_max is 0.27 mm.
+        g = FinGrip(d=(25.5, 31.9), h=20, n=38, depth=3.9, t=0.9, lean=37, interference=0.25,
+                    material="PETG")
+        ring = cylinder(d=46, h=20) - g.bore()
+    """
+    d: float | tuple = 30.0
+    h: float = 15.0
+    n: int = 24
+    depth: float = 3.0
+    t: float = 1.0
+    lean: float = 35.0
+    curve: float = 0.0
+    alternate: bool = False
+    side: str = "inside"
+    interference: float = 0.3
+    lead: float = 0.5
+    min_t: float = 0.8
+    min_gap: float = 0.4
+    KIND = "fin-grip"
+    WHAT = "the fins"
+    FIX = "thinner or longer fins, more lean or less interference"
+
+    def __post_init__(self):
+        if self.side not in ("inside", "outside"):
+            raise ValueError('side must be "inside" or "outside"')
+        d = (float(self.d), float(self.d)) if isinstance(self.d, (int, float)) else tuple(map(float, self.d))
+        if len(d) != 2 or min(d) <= 0:
+            raise ValueError("d is the tip diameter: one value > 0, or (at z = 0, at z = h)")
+        self._d = d
+        if self.h <= 0 or self.depth <= 0 or int(self.n) != self.n or self.n < 2:
+            raise ValueError("a fin grip needs h > 0, depth > 0 and a whole number of fins n >= 2")
+        if not 15 <= abs(self.lean) <= 60:
+            raise ValueError(f"lean must be 15 to 60 degrees in size, not {self.lean:g}: below 15 a fin can't "
+                             "bend to grip (it crushes), over 60 it folds flat")
+        if self.t < self.min_t:
+            raise ValueError(f"the fins ({self.t:g} thick) must be at least min_t ({self.min_t:g}): a thinner blade "
+                             "prints ragged")
+        if self.interference <= 0:
+            raise ValueError("interference must be > 0: it is how far the fins bend")
+        if not 0 <= self.lead < self.depth:
+            raise ValueError("lead must be >= 0 and less than the fins' depth")
+        taper = math.degrees(math.atan(abs(d[1] - d[0]) / 2 / self.h))
+        if taper > 45:
+            raise ValueError(f"the taper ({taper:.1f} degrees a side) is over 45: the root surface would overhang")
+        if self.side == "outside" and min(self.root_pair) <= 0:
+            raise ValueError(f"the fins ({self.depth:g} deep) leave no core inside d {min(d):g}: less depth")
+        sin_l = math.sin(math.radians(abs(self.lean)))
+        inner = min(d) / 2 if self.side == "inside" else min(self.root_pair) / 2
+        if inner <= self._r_mid * sin_l + 1e-6:
+            raise ValueError(f"fins leaning {abs(self.lean):g} degrees at r {self._r_mid:.2f} can't reach r "
+                             f"{inner:.2f}: less lean, less depth or a larger d")
+        gap = self.gap()
+        if gap < self.min_gap:
+            raise ValueError(f"the fins are {gap:.2f} apart, under min_gap ({self.min_gap:g}): fewer or thinner fins, "
+                             "or a larger diameter")
+        self.check_strain()
+
+    # ---- sizes
+    @property
+    def root_pair(self) -> tuple[float, float]:
+        s = 2 * self.depth if self.side == "inside" else -2 * self.depth
+        return (round(self._d[0] + s, 9), round(self._d[1] + s, 9))
+
+    @property
+    def root_d(self):
+        a, b = self.root_pair
+        return a if a == b else (a, b)
+
+    @property
+    def _r_mid(self) -> float:
+        """The fins' mean mid-depth radius: where the lean is measured."""
+        return (sum(self.root_pair) + sum(self._d)) / 8
+
+    @property
+    def length(self) -> float:
+        """The fin's length in the strain model: depth / cos(lean)."""
+        return self.depth / math.cos(math.radians(self.lean))
+
+    def strain(self) -> float:
+        bend = self.interference / math.sin(math.radians(abs(self.lean)))
+        return flex.cantilever(self.t, bend, self.length)
+
+    @property
+    def i_max(self) -> float:
+        return flex.block_limit(self) * self.length ** 2 * math.sin(math.radians(abs(self.lean))) / (1.5 * self.t)
+
+    @property
+    def grips(self) -> tuple[float, float]:
+        lo, hi = min(self._d), max(self._d)
+        return (lo, hi + 2 * self.i_max) if self.side == "inside" else (lo - 2 * self.i_max, hi)
+
+    @property
+    def turn(self) -> str:
+        return "both" if self.alternate else ("ccw" if self.lean > 0 else "cw")
+
+    # ---- the blades, in 2D
+    def _centreline(self, sign: float = 1.0, steps: int = 12):
+        """The centre line of the fin at angle 0, from outside the shell (into the body or core) to
+        past the tips, as points; sign -1 is its mirror image (an alternate fin). The line crosses
+        the mid-depth circle at (r_mid, 0), `lean` off radial, the tip counter-clockwise of the
+        root; a bow bulges it counter-clockwise too, most at mid-blade."""
+        phi = math.radians(abs(self.lean))
+        R, c, s_ = self._r_mid, math.cos(phi), math.sin(phi)
+        tips, roots = self._d, self.root_pair
+        k = 1.0 if self.side == "inside" else -1.0           # inside the line runs inward (s > 0)
+        ux, uy, px, py = -k * c, s_, k * s_, c
+
+        def at(r):                              # where the line crosses radius r on this side of its closest point
+            return k * (R * c - math.sqrt(max(r * r - (R * s_) ** 2, 0.0)))
+        far_root = max(roots) / 2 + 1.0 if k > 0 else max(min(roots) / 2 - 0.5, R * s_)
+        past_tip = max(min(tips) / 2 - 0.5, R * s_) if k > 0 else max(tips) / 2 + 1.0
+        s_out, s_in = at(far_root), at(past_tip)
+        s_root, s_tip = at(sum(roots) / 4), at(sum(tips) / 4)
+        pts = []
+        for i in range(steps + 1):
+            s = s_out + (s_in - s_out) * i / steps
+            f = (s - s_root) / (s_tip - s_root)
+            bow = self.curve * 4 * f * (1 - f) if 0 < f < 1 else 0.0
+            pts.append((R + s * ux + bow * px, sign * (s * uy + bow * py)))
+        return pts
+
+    def _blade(self, sign: float = 1.0):
+        line = self._centreline(sign)
+        left, right = [], []
+        for i, (x, y) in enumerate(line):
+            a, b = line[max(i - 1, 0)], line[min(i + 1, len(line) - 1)]
+            L = math.hypot(b[0] - a[0], b[1] - a[1])
+            nx, ny = -(b[1] - a[1]) / L, (b[0] - a[0]) / L
+            left.append((x + nx * self.t / 2, y + ny * self.t / 2))
+            right.append((x - nx * self.t / 2, y - ny * self.t / 2))
+        return left + right[::-1]
+
+    def _signs(self):
+        return [(-1.0 if self.alternate and k % 2 else 1.0) * (1.0 if self.lean > 0 else -1.0) for k in range(int(self.n))]
+
+    def gap(self) -> float:
+        """The narrowest gap between neighbouring fins within the shell, mm (square to the blades)."""
+        lo = min(min(self._d), min(self.root_pair)) / 2
+        hi = max(max(self._d), max(self.root_pair)) / 2
+
+        def clipped(sign, k):
+            a = 2 * math.pi * k / self.n
+            ca, sa = math.cos(a), math.sin(a)
+            pts = [(ca * x - sa * y, sa * x + ca * y) for x, y in self._centreline(sign, 48)]
+            return [p for p in pts if lo - 1e-9 <= math.hypot(*p) <= hi + 1e-9]
+        signs = self._signs()
+        best = math.inf
+        for k in ((0, 1), (1, 2)) if self.alternate and self.n > 2 else ((0, 1),):
+            A, B = clipped(signs[k[0]], k[0]), clipped(signs[k[1]], k[1])
+            for i in range(len(A) - 1):
+                for j in range(len(B) - 1):
+                    best = min(best, _seg_dist(A[i], A[i + 1], B[j], B[j + 1]))
+        return best - self.t
+
+    # ---- solids
+    def _mouth_top(self) -> bool:
+        d0, d1 = self._d
+        if d0 == d1:
+            return True
+        return (d1 > d0) if self.side == "inside" else (d1 < d0)
+
+    def _shell(self, grow: float):
+        """The ring between the tip and root surfaces (z = 0 to h), the roots moved out by grow
+        (into the body or core), with the lead-in cut at the mouth."""
+        (t0, t1), (r0, r1) = [v / 2 for v in self._d], [v / 2 for v in self.root_pair]
+        h, ld = self.h, self.lead
+        sgn = 1 if self.side == "inside" else -1                 # the roots lie sgn-ward of the tips
+        r0, r1 = r0 + sgn * grow, r1 + sgn * grow
+
+        def tip(z):
+            return t0 + (t1 - t0) * z / h
+        if ld > 0:
+            if self._mouth_top():
+                tips = [(tip(0), 0.0), (tip(h - ld), h - ld), (tip(h) + sgn * ld, h)]
+            else:
+                tips = [(tip(0) + sgn * ld, 0.0), (tip(ld), ld), (tip(h), h)]
+        else:
+            tips = [(tip(0), 0.0), (tip(h), h)]
+        return lathe(tips + [(r1, h), (r0, 0.0)])
+
+    def fins(self):
+        """The fins, from EPS past the roots to the tips, z = 0 to h."""
+        blades = union()(*[rotate(360 * k / self.n)(polygon(self._blade(s))) for k, s in enumerate(self._signs())])
+        return linear_extrude(self.h)(blades) * self._shell(EPS)
+
+    def bore(self):
+        """Inside: the cutter that leaves the fins standing in a body (the root surface, OVERSHOOT
+        past both ends, minus the fins)."""
+        if self.side != "inside":
+            raise ValueError("bore() is for an inside grip; outside, union fins() onto a core of root_d")
+        r0, r1 = [v / 2 for v in self.root_pair]
+        k = (r1 - r0) / self.h
+        o = OVERSHOOT
+        root = lathe([(0, -o), (r0 - k * o, -o), (r1 + k * o, self.h + o), (0, self.h + o)])
+        return root - self.fins()
+
+    def interface(self, id: str = "fin-grip") -> dict:
+        d, r = self._d, self.root_pair
+        return {"id": id, "type": "fin-grip", "side": self.side, "d_mm": [round(v, 4) for v in d],
+                "root_d_mm": [round(v, 4) for v in r], "h_mm": self.h, "n": int(self.n), "depth_mm": self.depth,
+                "t_mm": self.t, "lean_deg": self.lean, "curve_mm": self.curve, "turn": self.turn,
+                "grips_mm": [round(v, 3) for v in self.grips], "interference_mm": self.interference,
+                "i_max_mm": round(self.i_max, 4), "gap_mm": round(self.gap(), 4), **self.strain_report()}
