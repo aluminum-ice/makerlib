@@ -135,6 +135,12 @@ def _flag(name):
     return "--" + name.replace("_", "-")
 
 
+def _help(text):
+    """argparse %-formats help text (for %(default)s and the like): a recipe's own "2 %" would make
+    --help raise, so every % in it is doubled to stay literal."""
+    return str(text).replace("%", "%%")
+
+
 def _fit_or_raw(v):
     """A fit parameter's value: fit.fit_value's (a name, or a float), or v as given when it is
     neither (check() reports it)."""
@@ -392,13 +398,13 @@ class Recipe:
                     continue
                 d, u = s["default"], s["unit"]
                 rng = f", {s['min']}..{s['max']}" if s["min"] is not None or s["max"] is not None else ""
-                text = f"{s['help']} (default {d}{' ' + u if u else ''}{rng})"
+                text = _help(f"{s['help']} (default {d}{' ' + u if u else ''}{rng})")
                 if isinstance(d, bool):
                     g.add_argument(_flag(n), dest=n, action=argparse.BooleanOptionalAction, default=None, help=text)
                 elif s.get("fit"):
                     names = "|".join(s["choices"] or _fit.FIT_NAMES)
                     g.add_argument(_flag(n), dest=n, type=str, default=None, metavar="{" + names + "}|MM",
-                                   help=f"{s['help']} (default {d}; a fit name or a clearance in mm)")
+                                   help=_help(f"{s['help']} (default {d}; a fit name or a clearance in mm)"))
                 else:
                     g.add_argument(_flag(n), dest=n, type=type(d), default=None, choices=s["choices"],
                                    metavar=None if s["choices"] else (u.upper() or "N"), help=text)
@@ -409,8 +415,8 @@ class Recipe:
         o.add_argument("--fit-profile", metavar="FILE", help="printer/material clearance profile (YAML/JSON)")
         if len(self.parts) > 1:
             o.add_argument("--part", choices=["all", *self.parts], default="all", help="which part to build")
-        o.add_argument("--out", help=f"output base name (default: {self.name})")
-        o.add_argument("--outdir", help=f"output folder; gets scad/ and stl/ (default: {self.project_dir})")
+        o.add_argument("--out", help=_help(f"output base name (default: {self.name})"))
+        o.add_argument("--outdir", help=_help(f"output folder; gets scad/ and stl/ (default: {self.project_dir})"))
         o.add_argument("--stl", action="store_true", help="also render an STL with OpenSCAD")
         o.add_argument("--3mf", dest="tmf", action="store_true", help="also render a 3MF with OpenSCAD")
         o.add_argument("--check", action="store_true", help="validate the rendered mesh (implies --stl)")

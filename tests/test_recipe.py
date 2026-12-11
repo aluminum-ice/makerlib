@@ -244,3 +244,23 @@ def test_part_fn_reaches_the_mesh(tmp_path):
     part = ml.recipe.with_fn(cylinder(d=10, h=1), 12)
     m = render(tmp_path, part, "c", fn=48)
     assert len(m.faces) == 2 * 12 + 2 * (12 - 2)
+
+
+def test_help_with_percent_signs(tmp_path, capsys):
+    # argparse %-formats help text: a bare "%" in a parameter's help, default or the output folder
+    # made --help raise ValueError
+    d = tmp_path / "100% project"
+    d.mkdir()
+    r = ml.Recipe(str(d / "pct.py"), "percent")
+    r.param("strain", 0.02, "", "flex", "the most it may bend (2 %: PLA)", 0.005, 0.06)
+    r.param("fit", "free", "", "fit", "its fit (5 % looser than snug)", choices=list(ml.FIT_NAMES))
+    r.param("note", "50%", "", "text", "a default with a % in it")
+
+    @r.part("a")
+    def a(p):
+        return cube([1, 1, 1])
+    with pytest.raises(SystemExit) as e:
+        r.main(["--help"])
+    assert e.value.code == 0
+    out = " ".join(capsys.readouterr().out.split())          # argparse wraps lines
+    assert "(2 %: PLA)" in out and "(5 % looser" in out and "default 50%" in out and "100% project" in out
