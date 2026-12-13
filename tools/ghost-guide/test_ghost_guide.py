@@ -105,3 +105,26 @@ def test_marker_round_trip():
     page = "<p>Hello</p>"
     stamp = "<!-- makerlib-guide release=v0.26.2 content=%s -->" % ghost_guide.content_hash(page)
     assert ghost_guide.MARKER.search(stamp).groups() == ("v0.26.2", ghost_guide.content_hash(page))
+
+
+def test_figures_at_the_end_of_a_section():
+    figs = [{"key": "a", "place": "after", "after": "what-the-agent-needs", "html": "<figure>A</figure>"},
+            {"key": "b", "place": "end", "after": "what-the-agent-needs", "html": "<figure>B</figure>"},
+            {"key": "c", "place": "end", "after": "what-the-agent-needs", "html": "<figure>C</figure>"},
+            {"key": "d", "place": "end", "after": "rules-1", "html": "<figure>D</figure>"}]
+    page, _ = render.build_page(MD, "docs/agents.md", BASE, {"subtitle": "S"}, figs, "", "")
+    order = [page.index(s) for s in ('id="what-the-agent-needs"', "<figure>A", "Text.",
+                                     "<figure>B", "<figure>C", 'id="rules"')]
+    assert order == sorted(order)
+    assert page.rstrip().endswith("<figure>D</figure>")
+
+
+def test_a_post_figure_takes_its_alt_and_caption_from_the_post():
+    post = ('---\ntitle: "T"\nslug: a-post\n---\n\nText.\n\n'
+            '![Alt (with brackets).](images/one.png "Caption (with them too).")\n\n'
+            '![Second](images/two.png)\n')
+    assert ghost_guide.post_slug(post) == "a-post"
+    assert ghost_guide.post_image_text(post, "one.png") == ("Alt (with brackets).",
+                                                           "Caption (with them too).")
+    assert ghost_guide.post_image_text(post, "two.png") == ("Second", "")
+    assert ghost_guide.post_image_text(post, "hero.png") is None

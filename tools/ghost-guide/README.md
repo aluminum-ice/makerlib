@@ -5,8 +5,13 @@ Rebuilds the blog page "Working with AI agents in makerlib" from `docs/agents.md
 published. Why, and what counts as a release: [docs/design/0010](../../docs/design/0010-forgejo-releases.md).
 This file is the runbook. It runs on a desktop, not in CI.
 
-What the page adds to `docs/agents.md` lives in `guide.toml`: the title, subtitle and figures
-(images from `docs/images/` at the release's tag). Everything else comes from the release. Relative
+What the page adds to `docs/agents.md` lives in `guide.toml`: the title, subtitle and figures.
+Everything else comes from the release.
+
+**Figures** come from two places. Images in this repository are read from the release's tag and
+uploaded once. Figures from the blog's posts reuse the image the post already uploaded, and
+appear only once that post is public, so a scheduled post's figures don't show before it does.
+Each push adds the figures of posts published since; `status` says when there are any. Relative
 links in the guide point at the release's files on Forgejo. The page is never edited in Ghost: the
 next publish would overwrite the edit, so `push` refuses until it is moved into the repo.
 
@@ -29,6 +34,7 @@ repository. The key has full admin rights: keep it out of repos, chats and shell
 ```bash
 cd path/to/makerlib                                # the repository root
 PY=~/.venvs/makerlib-guide/bin/python
+export BLOG_POSTS=path/to/blog-posts               # the blog's posts checkout, for its figures
 ghost_push() { (set -a; . ~/.config/ghost.env; set +a; "$PY" tools/ghost-guide/ghost_guide.py push "$@"); }
 ```
 
@@ -40,7 +46,7 @@ nothing else you run sees it.
 | Command | What it does | Key |
 | --- | --- | --- |
 | `$PY tools/ghost-guide/ghost_guide.py status` | Which release the live page matches, and the latest stable release. | No |
-| `$PY tools/ghost-guide/ghost_guide.py build` | Renders the page into `tools/ghost-guide/out/<tag>/` (`preview.html`, `page.html`, `images/`). `--ref main` renders unreleased work instead, marked as such, to look at. | No |
+| `$PY tools/ghost-guide/ghost_guide.py build` | Renders the page into `tools/ghost-guide/out/<tag>/` (`preview.html`, `page.html`, `images/`), and lists the figures still waiting on their posts. `--ref main` renders unreleased work instead, marked as such; `--all-posts` shows every post's figures, public or not. Both are for looking at, never published. | No |
 | `$PY tools/ghost-guide/ghost_guide.py diff` | The text changes publishing would make to the live page. | No |
 | `ghost_push --preview` | Publishes to a draft page, `makerlib-ai-agents-preview`, to inspect in Ghost Admin. | Yes |
 | `ghost_push --create` | The first time only: makes the page, **as a draft**. You publish it in Ghost Admin. | Yes |
@@ -79,6 +85,17 @@ ghost_push
 ```
 
 A release that doesn't change `docs/agents.md` still moves the notice to the new release.
+
+## 6. After a blog post with figures here goes out
+
+```bash
+$PY tools/ghost-guide/ghost_guide.py diff      # the post's figures, now shown
+ghost_push
+```
+
+To add a figure, add a `[[figure]]` to `guide.toml` (its comments say how), check it with
+`build --all-posts`, and commit it; the next push shows it. An image for the page itself goes in
+`docs/images/`, and waits for the next release.
 
 ## Tests
 

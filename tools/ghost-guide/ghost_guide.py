@@ -43,8 +43,102 @@ def load_config():
     with open(os.path.join(HERE, "guide.toml"), "rb") as handle:
         cfg = tomllib.load(handle)
     for fig in cfg.get("figure", []):
-        fig["place"] = "hero" if fig.get("place") == "hero" else "after"
+        if fig.get("place") not in ("hero", "end"):
+            fig["place"] = "after"
+        if "post" in fig:
+            fig.setdefault("key", "%s-%s" % (fig["post"], fig["image"].rsplit(".", 1)[0]))
     return cfg
+
+
+# -- figures from blog posts -------------------------------------------------------------------
+#
+# A figure can come from a post in the blog-posts checkout (BLOG_POSTS): the image that post
+# uploaded to Ghost, so nothing is uploaded twice. It appears only once the post is public, so
+# a scheduled post's figures aren't shown before the post is.
+
+POST_IMAGE = re.compile(r'!\[([^\]]*)\]\(images/([^\s)]+)(?:\s+"([^"]*)")?\)')
+
+
+def post_image_text(post_md, image):
+    """(alt, caption) of ``images/<image>`` in a post's Markdown, or None if it isn't shown."""
+    for alt, name, caption in POST_IMAGE.findall(post_md):
+        if name == image:
+            return alt, caption or ""
+    return None
+
+
+def post_slug(post_md):
+    match = re.search(r"^slug:\s*(\S+)\s*$", post_md, re.M)
+    return match.group(1) if match else None
+
+
+class PostFigures:
+    """Resolves post figures: ``get(fig)`` gives (url, width, height, alt, caption), or None with
+    the reason in ``waiting``."""
+
+    def __init__(self, cfg, all_posts=False, out=None):
+        """``all_posts`` (`build` only, never published) shows every post's figures from the
+        local files, public or not, to see the page as it will be."""
+        self.all_posts = all_posts
+        self.out = out
+        self.root = os.environ.get("BLOG_POSTS")
+        url = cfg["ghost"]["public_url"]
+        self.site = url[:url.index("/", url.index("//") + 2)]
+        self.public = {}
+        self.waiting = []
+
+    def _public(self, slug):
+        if slug not in self.public:
+            resp = requests.get("%s/%s/" % (self.site, slug), timeout=30)
+            self.public[slug] = resp.status_code == 200
+        return self.public[slug]
+
+    def get(self, fig):
+        import hashlib as _hashlib
+        import json
+
+        from PIL import Image
+
+        if not self.root:
+            die("figure %s comes from a blog post: set BLOG_POSTS to the blog-posts checkout "
+                "(README.md)" % fig["key"])
+        folder = os.path.join(self.root, "posts", fig["post"])
+        try:
+            with open(os.path.join(folder, "post.md"), encoding="utf-8") as handle:
+                post_md = handle.read()
+        except OSError:
+            die("figure %s: no post %r in %s" % (fig["key"], fig["post"], self.root))
+        text = post_image_text(post_md, fig["image"])
+        if text is None:
+            die("figure %s: post %s doesn't show images/%s" % (fig["key"], fig["post"], fig["image"]))
+        path = os.path.join(folder, "images", fig["image"])
+        if self.all_posts:
+            import shutil
+
+            os.makedirs(os.path.join(self.out, "images"), exist_ok=True)
+            shutil.copyfile(path, os.path.join(self.out, "images", fig["key"] + ".png"))
+            with Image.open(path) as im:
+                width, height = im.size
+            return ("images/%s.png" % fig["key"], width, height,
+                    fig.get("alt", text[0]), fig.get("caption", text[1]))
+        slug = post_slug(post_md)
+        if not slug or not self._public(slug):
+            self.waiting.append((fig["key"], "post %s isn't public yet" % fig["post"]))
+            return None
+        with open(path, "rb") as handle:
+            digest = _hashlib.sha256(handle.read()).hexdigest()
+        try:
+            with open(os.path.join(folder, ".uploads.json"), encoding="utf-8") as handle:
+                url = json.load(handle).get(digest)
+        except (OSError, ValueError):
+            url = None
+        if not url:
+            self.waiting.append((fig["key"], "this version of %s/images/%s isn't on Ghost"
+                                 % (fig["post"], fig["image"])))
+            return None
+        with Image.open(path) as im:
+            width, height = im.size
+        return url, width, height, fig.get("alt", text[0]), fig.get("caption", text[1])
 
 
 # -- releases ----------------------------------------------------------------------------------
@@ -107,7 +201,7 @@ def file_at(tag, path):
 class Build:
     """The rendered page for one release, and its figures' image files."""
 
-    def __init__(self, cfg, tag, ref=None):
+    def __init__(self, cfg, tag, ref=None, all_posts=False):
         """``ref`` (a branch or commit, `build`/`diff` only) renders unreleased work to look at:
         its notice says so and its links point at that commit."""
         from PIL import Image
@@ -132,17 +226,30 @@ class Build:
         self.dir = os.path.join(OUT, tag)
         os.makedirs(os.path.join(self.dir, "images"), exist_ok=True)
         self.images = {}
+        self.from_posts = {}
+        posts = PostFigures(cfg, all_posts, self.dir)
         for fig in cfg.get("figure", []):
+            if "post" in fig:
+                found = posts.get(fig)
+                if found:
+                    self.from_posts[fig["key"]] = found
+                continue
             path = os.path.join(self.dir, "images", fig["key"] + ".png")
             with open(path, "wb") as handle:
                 handle.write(file_at(tag, fig["file"]))
             with Image.open(path) as im:
                 self.images[fig["key"]] = (path, im.width, im.height)
+        self.waiting = posts.waiting
 
     def page_html(self, srcs=None):
         """The page, each figure's ``src`` from ``srcs`` (``{key: url}``), else the local file."""
         figs = []
         for fig in self.cfg.get("figure", []):
+            if "post" in fig:
+                if fig["key"] in self.from_posts:
+                    url, width, height, alt, caption = self.from_posts[fig["key"]]
+                    figs.append(dict(fig, html=render.figure_html(url, width, height, alt, caption)))
+                continue
             _path, width, height = self.images[fig["key"]]
             src = (srcs or {}).get(fig["key"], "images/%s.png" % fig["key"])
             figs.append(dict(fig, html=render.figure_html(
@@ -256,13 +363,30 @@ def cmd_status(args, cfg):
     print("latest stable release: %s" % latest)
     if marker is None or marker[0] != latest:
         print("-> run: ghost_guide.py diff, then push")
+    elif content is not None:
+        shown = set(render.image_sources(content).values())
+        posts = PostFigures(cfg)
+        new = []
+        for fig in cfg.get("figure", []):
+            found = posts.get(fig) if "post" in fig else None
+            if found and found[0] not in shown:
+                new.append(fig["key"])
+        if new:
+            print("figures from posts published since the last push: %s\n-> run: ghost_guide.py "
+                  "diff, then push" % ", ".join(new))
+
+
+def report_figures(build):
+    print("figures: %d from the release, %d from blog posts"
+          % (len(build.images), len(build.from_posts)))
+    for key, reason in build.waiting:
+        print("  waiting: %s (%s)" % (key, reason))
 
 
 def cmd_build(args, cfg):
-    build = Build(cfg, None if args.ref else _tag(args), ref=args.ref)
+    build = Build(cfg, None if args.ref else _tag(args), ref=args.ref, all_posts=args.all_posts)
     print("wrote %s" % build.write_local())
-    for key, (path, width, height) in sorted(build.images.items()):
-        print("  %s  %dx%d" % (path, width, height))
+    report_figures(build)
 
 
 def cmd_diff(args, cfg):
@@ -270,6 +394,7 @@ def cmd_diff(args, cfg):
     build.write_local()
     content, _marker = public_content(cfg)
     show_diff(content or "", build.page_html(), "live page", "release " + build.tag)
+    report_figures(build)
 
 
 def _stamp(ghost, page, tag):
@@ -313,6 +438,8 @@ def cmd_push(args, cfg):
                       for p in (live, preview_page) if p is not None]
         srcs = {}
         for fig in cfg.get("figure", []):
+            if "post" in fig:
+                continue
             local = build.images[fig["key"]][0]
             for found in candidates:
                 current = found.get(fig["key"])
@@ -347,6 +474,7 @@ def cmd_push(args, cfg):
                 return
             result = _stamp(ghost, ghost.update_page(live, html=page), build.tag)
             print("published %s to %s" % (build.tag, cfg["ghost"]["public_url"]))
+        report_figures(build)
     except GhostError as exc:
         die(str(exc))
 
@@ -368,6 +496,9 @@ def main(argv=None):
         p.add_argument("--tag", help="a stable release tag, vX.Y.Z (default: the latest)")
         if name in ("build", "diff"):
             p.add_argument("--ref", help="render a branch or commit instead, unreleased (to look at)")
+        if name == "build":
+            p.add_argument("--all-posts", action="store_true",
+                           help="include figures from posts that aren't public yet (to look at)")
         if name == "push":
             how = p.add_mutually_exclusive_group()
             how.add_argument("--preview", action="store_true",

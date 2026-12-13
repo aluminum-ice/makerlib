@@ -150,20 +150,25 @@ def build_page(md_text: str, source: str, base: str, page_cfg: dict, figures: li
                notice: str, footer: str):
     """Assemble the page HTML.
 
-    ``figures``: dicts with ``place`` ("hero" or "after"), ``after`` (a heading slug) and
-    ``html``. Figures after one heading keep their order. A figure whose heading is gone is an
-    error, so a renamed section can't silently drop its figure."""
+    ``figures``: dicts with ``place`` ("hero", "after" or "end"), ``after`` (a heading slug)
+    and ``html``. "after" puts a figure under its heading, "end" at the end of that heading's
+    section (before the next heading). Figures in one place keep their order. A figure whose
+    heading is gone is an error, so a renamed section can't silently drop its figure."""
     body, headings = render_body(md_text, source, base)
-    after: dict = {}
+    groups: dict = {}
     for fig in figures:
-        if fig["place"] == "after":
-            after.setdefault(fig["after"], []).append(fig)
-    for slug, figs in after.items():
+        if fig["place"] in ("after", "end"):
+            groups.setdefault((fig["after"], fig["place"]), []).append(fig)
+    for (slug, place), figs in groups.items():
         match = re.search(r'<h([23]) id="%s">.*?</h\1>' % re.escape(slug), body)
         if match is None:
             raise ValueError("figure %s: no heading with id %r in this release's guide"
                              % (figs[0]["key"], slug))
-        body = body[:match.end()] + "".join(f["html"] for f in figs) + body[match.end():]
+        at = match.end()
+        if place == "end":
+            following = re.compile(r"<h[23] ").search(body, at)
+            at = following.start() if following else len(body)
+        body = body[:at] + "".join(f["html"] for f in figs) + body[at:]
 
     parts = ["<p><em>%s</em></p>" % html.escape(page_cfg["subtitle"]), notice]
     parts += [fig["html"] for fig in figures if fig["place"] == "hero"]
