@@ -16,8 +16,8 @@ repo = "aluminum-ice/makerlib"
 source = "docs/agents.md"
 subtitle = "A how-to guide: rebuild a downloaded 3MF or STL, adapt and improve a design, make parts that mate and sizes that follow, and supervise agents, one at a time or several in parallel."
 
-# Figures, in page order. This page's figures are its own (drawn for it in the blog-posts repository's
-# pages/makerlib-ai-agents/make_images.py); it reuses no blog post's images. Each comes from:
+# Figures, in page order. This page's figures are its own, drawn for it by docs/agents/make_images.py
+# (docs/agents/README.md); it reuses no blog post's images. Each comes from:
 #   file = "docs/images/x.png"      an image in this repository, read from the release's tag;
 #                                   `key` names it on Ghost (Ghost may add a -N suffix).
 #   post = "<folder>", image = "x.png"
