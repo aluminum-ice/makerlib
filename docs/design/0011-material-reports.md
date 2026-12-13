@@ -4,10 +4,13 @@
 - **Implemented:** –
 - **Supersedes:** –
 
-> **Draft, not reviewed.** Saved so it isn't lost. Its tables still need filling from the sourced
-> research in [research/0011](research/0011/), which also expands the materials to filled and
-> engineering filaments and finds the nylon and PETG across-the-layers limits in `fit` too high.
-> Every source that research consulted is linked in §10; §3.6 is how they reach makerlib.
+> **Draft, not reviewed.** §3.4's tables are filled from the sourced research in
+> [research/0011](research/0011/), and every source it consulted is linked in §10 (§3.6 is how they
+> reach makerlib). The research also finds three of `fit`'s printed limits too high for the
+> data: nylon and PETG across the layers (0.6 × once is above the across-layer break strain of
+> several makers' nylon and PETG), and ABS/ASA once (3 %, above Bayer's 1.8 to 2.5 % for moulded ABS
+> and at or above the resin's yield). Changing `fit` is a separate change, and it would change
+> builds. The examples here use `fit` as it stands.
 
 ## 1. Problem
 
@@ -27,9 +30,9 @@ falls.
 - **A car-seat latch guide rebuilt from a scan** needed this analysis by hand: the strain per mm of
   its wings, the furthest they can be pushed in each plastic along and across the layers, and the
   same for the moulded plastics it was likely made from ([BASF-SNAP](https://productdesignonline.com/wp-content/uploads/2019/08/Snap-Fit-Design-Manual.pdf), [MS4](https://fab.cba.mit.edu/classes/S62.12/people/vernelle.noel/Plastic_Snap_fit_design.pdf)). Printed nylon across the layers allows
-  8.3 mm once and 5.0 mm repeatedly. Moulded acetal allows 19.4 mm and 11.7 mm, and moulded
-  nylon 6 22.2 mm and 13.3 mm. The comparison explained why the printed part needs care that the
-  original didn't. Every number came from makerlib's own tables plus the moulded limits in §3.4.
+  8.3 mm once and 5.0 mm repeatedly. By BASF's limits, moulded acetal allows 19.4 mm and 11.7 mm,
+  and moulded nylon 6 22.2 mm and 13.3 mm. The comparison explained why the printed part needs care that the
+  original didn't. Every number came from makerlib's own tables plus BASF's moulded limits. Under the sourced table in §3.4, which takes the lowest of several guides, the moulded figures fall to 16.7 mm and 10.0 mm for acetal, and 11.1 mm and 6.7 mm for dry nylon 6 (§5).
 - **Two nylon prints of that guide failed** for reasons outside the strain model: a wet spool, and
   a heated chamber that softened the filament in the extruder. Environment and handling matter as
   much as geometry.
@@ -116,37 +119,139 @@ r.service(part="spring", environment="indoors")       # one part elsewhere
 ### 3.4 The tables
 
 All new data lives in `makerlib.materials`, next to `fit`'s strain and modulus tables, and **every
-value carries its source**, as `fit`'s do. The implementation PR fills each value from the cited
-source. Values with no source stay out.
+value carries its source**, as `fit`'s do. The IDs below are §10's. A value seen only in a search
+snippet or a mirror's text extraction stays out, and so does a value no source gives. A cell says
+"not stated" rather than guess.
 
-- **Moulded strain limits.** BASF, [*Snap-Fit Design Manual*](https://productdesignonline.com/wp-content/uploads/2019/08/Snap-Fit-Design-Manual.pdf) (2003; a copy hosted by
-  productdesignonline.com), Table IV-I "Allowable Strain Value", unfilled grades: acetal 7 % (70 % of tensile yield strain), nylon 6 8 % (dry as
-  moulded), ABS 6 to 7 %, PC 4 to 9.2 %. Where the table gives a range, the low end is used: ABS
-  6 %, PC 4 % (the figure Bayer's guide gives too).
-  - `repeated` is 60 % of `once`, from Bayer MaterialScience, *Snap-Fit Joints for Plastics*
-    ([Covestro](https://solutions.covestro.com/-/media/covestro/solution-center/brands/downloads/imported/1557220896.pdf?rev=eddddfe557c345aabdc870fa52b1bf30&hash=F236CDB9DE8DD815F4843BAE86A083CE), [MIT-hosted copy](https://fab.cba.mit.edu/classes/S62.12/people/vernelle.noel/Plastic_Snap_fit_design.pdf)), Table 2's caption.
-  - The guides disagree on ABS: Bayer gives 2.5 % ([MS2](https://www.slideshare.net/slideshow/bayer-snap-joints/66789292))
-    and 1.8 % for Lustran ([MS3](https://kompozit.org.tr/wp-content/uploads/2021/11/A_Design_Guide_Part_and_Mold_Design_Engi.pdf)),
-    BASF 6 to 7 %. The table cites all three and uses the lowest from a read source.
-  - `across` is 1: moulded parts have no layers.
-  - Polypropylene: Bayer's ATI 1119 gives 6 %, but only in mirror text ([MS2](https://www.slideshare.net/slideshow/bayer-snap-joints/66789292));
-    it ships only once confirmed in a read copy.
-- **Material behaviour**, one row per printed material:
-  - softening temperature: heat deflection at 0.45 MPa (ISO 75 method B) from filament datasheets
-    (§10.2, §10.3);
-  - UV resistance: good, fair or poor;
-  - water uptake: low, medium or high;
-  - creep under sustained strain: low, medium or high;
-  - lowest service temperature before it turns brittle.
+#### Moulded strain limits
 
-  The ratings are defined by thresholds written into the table's docstring, so a value can be
-  checked against its source.
-- **Environments.** Their temperatures and exposures, each with a source (for example, a published
-  measurement of cabin temperatures in parked cars). A material is flagged when the environment's
-  maximum temperature is within 10 °C of its softening temperature (car interior: 80 to 85 °C
-  measured on dashboards, [ENV-CAR1](https://pmc.ncbi.nlm.nih.gov/articles/PMC6204985); §10.4 for the rest), or below its brittle
-  temperature, or is wet and the material's water uptake is high, or is in sun and its UV
-  resistance is poor.
+Rule: `once` is the lowest value a read primary source gives for an unfilled, general-purpose
+grade. Where a source gives a range, its low end counts. `repeated` is 60 % of `once`: Bayer's
+caption on its Table 2 ([MS4](https://fab.cba.mit.edu/classes/S62.12/people/vernelle.noel/Plastic_Snap_fit_design.pdf), [MS3](https://kompozit.org.tr/wp-content/uploads/2021/11/A_Design_Guide_Part_and_Mold_Design_Engi.pdf)). Celanese's PBT manual (57 %, [MS6](https://www.celanese.com/-/media/Engineered-Materials/Files/Product-Technical-Guides/PBT-010_CelanesePolyesterTechTG_AM_0613.pdf)) and GE
+(67 to 75 %, [MS9](https://www.controlplastics.com/technical-resources/Structural%20Foam,%20GE%20Design%20Guide.pdf)) are close to that. DuPont ([MS1](https://academic.sun.ac.za/mad/catalogs/dfmguidelines/dupontgeneraldesignprinciples.pdf)) and Solvay ([MS8](https://www.nevicolor.it/prodotti/ricerca-polimero/solvay/ketaspire-peek/documenti/snap-fit-latch-design-en.pdf)) are stricter, at 25 to 50 % and
+50 %. The report says so beside every moulded `repeated` value. `across` is 1, since moulded
+parts have no layers.
+
+| `moulded_as` | Once | Repeated | Sources: the value used first, then the others |
+| --- | --- | --- | --- |
+| acetal | 6 % | 3.6 % | MS1 Delrin 500 6 % (Delrin 100 8 %); MS5 Celcon 6 % (barbed leg); BASF-SNAP 7 % |
+| nylon 6, dry | 4 % | 2.4 % | MS3 Durethan PA dry 4 %; MS1 Zytel 101 (PA66) dry 4 %; BASF-SNAP 8 % (dry as moulded) |
+| nylon 6, conditioned | 6 % | 3.6 % | MS3 Durethan PA conditioned 6 %; MS1 Zytel 101 at 50 % RH 6 % |
+| ABS | 1.8 % | 1.08 % | MS3 Lustran 1.8 %; BASF-SNAP 6 to 7 % |
+| ASA | 1.9 % | 1.14 % | MS3 Centrex 1.9 % |
+| PC/ABS | 2.5 % | 1.5 % | MS3 and MS4 Bayblend 2.5 % |
+| PC | 4 % | 2.4 % | MS3 and MS4 Makrolon 4 %; BASF-SNAP 4 to 9.2 % |
+
+- **The guides disagree**, most of all on ABS (1.8 % from Bayer against 6 to 7 % from BASF) and
+  on nylon (4 % from Bayer and DuPont against 8 % from BASF). The lowest value is used, and the
+  report names the spread. BASF's Table IV-I (BASF-SNAP) was this doc's first source; the
+  latch guide's figures in §2 come from it, and they move under this table (§5).
+- **Mirror text only**, so these stay out until a read copy confirms them: Bayer's ATI 1119
+  ([MS2](https://www.slideshare.net/slideshow/bayer-snap-joints/66789292)): PP 6 %, PE 8 %, POM 6 %,
+  PBT 5 %, ABS 2.5 %. Polypropylene stays deferred (§7). The resin makers found give only
+  living-hinge guidance for it (MS10, MS11).
+- **Left out for now:** glass-filled moulded grades (MS1, MS3, MS4 have them, at 0.8 to 2.2 %)
+  and Hytrel (MS1, 20 %).
+
+#### Printed material behaviour
+
+One row per printed material in `fit`. ABS and ASA share `fit`'s strain limits but get separate
+rows here, because their UV behaviour differs. Each column has a defined rule, so any cell can be
+checked against its source:
+
+- **Softening:** heat deflection at 0.45 MPa (ISO 75 method B), the lowest value among the
+  filament makers' datasheets. The other makers' values are listed too.
+- **UV:** *good* if a maker says it is suitable for long-term outdoor use; *poor* if a maker says
+  it is unsuitable, or a study measured a large loss of strength. When the makers disagree, the
+  worse rating is used. If no maker says either, the cell reads *not stated*.
+- **Water uptake:** equilibrium moisture at 23 to 25 °C and 50 to 70 % RH, the higher of
+  Polymaker's (70 % RH) and Bambu's (55 % RH) figures. *Low* is under 1 %, *medium* 1 to 2 %,
+  *high* over 2 %. Prusament's 24-hour, 22 % RH figures use a different method and are left out.
+- **Creep:** a ranking from the one comparative study of printed specimens
+  ([L1](https://doi.org/10.5545/sv-jme.2022.191)), plus resin creep moduli where it has no data.
+  *High* means it ranked worst or crept most; *medium*, it ruptured at 60 °C but ranked above PLA;
+  *low*, it didn't rupture at 60 °C.
+- **Cold:** notched impact at −30 °C (−40 °C for PETG) as a share of its 23 °C value. *Keeps*
+  means 50 % or more, or at least 20 kJ/m² at −30 °C; *loses* means less. No filament maker gives a brittleness
+  temperature or a minimum service temperature, so this replaces that column; most of the figures are resin data.
+
+| Material | Softening, °C | UV | Water | Creep | Cold |
+| --- | --- | --- | --- | --- | --- |
+| PLA | 55 (R1; B1 57, U1 58.8, P1 60) | poor (U1, R9) | low, 0.51 % (P1; B1 0.43 %) | high (L1, L2) | not stated |
+| PETG | 68 (R2; B2 69, U2 76.2, P3 78) | poor (U6, E2, L3; R9 says outdoor use is fine) | low, 0.54 % (P3; B2 0.40 %) | medium (L1; L3 lost more bolt preload than PLA) | keeps, 68 % at −40 °C (E1, resin) |
+| ABS | 86.6 (U3; B3 87, P4 100) | poor (U3; B3 claims UV resistance) | low, 0.65 % (B3; P4 0.35 %) | medium (L1) | loses, 36 % (S1, resin) |
+| ASA | 93 (R3; B4 100, P5 103) | good (P5, B4, R9, S2) | low, 0.45 % (B4; P5 0.40 %) | medium (S2, resin: 61 % of its modulus at 1000 h) | loses, 24 % (S2, resin) |
+| nylon | 89 (U4; P6 111, F1 113) | not stated | high, 2.82 % (P6; BA1 resin 2.7 to 3.2 %) | high (L1: largest creep strain) | loses, 47 % (P6b, printed, dry) |
+| PC | 104.5 (U5; P7 111, B5 112, P8 114) | not stated | low, 0.25 % (P7, B5) | low (L1; C1 resin: 79 % at 1000 h) | loses, 23 % (C1, resin) |
+| TPU 95A | 50 (U7 50.3) | poor (U7; P10 claims UV resistance for its HF grade) | medium, 1.16 % (B7; P9 0.82 %) | not stated | keeps, 128 kJ/m² at −30 °C (F2) |
+
+Notes the report repeats:
+- Nylon's 0.45 MPa figure overstates how stiff it stays when warm. Its glass transition is at
+  49 to 66 °C (F1, P6, U4), and its 1.8 MPa figures are 57 to 70 °C.
+- TPU's figure belongs to a material that is meant to flex: read it as where TPU gets softer still.
+- Makers prepare specimens differently (annealed, dried or conditioned). That is one reason the
+  lowest value is used.
+
+#### Filled and engineering filaments
+
+These rows appear in reports beside the moulded ones. A recipe can't name them yet: adding them
+to `fit`, so that a build checks against them, is a follow-up. The rule is the one Bayer gives for
+filled plastics with no yield point: `once` is half the lowest credible elongation at break in
+that direction (BY1, p. 11). `repeated` is 60 % of that. All are starting points, and every value
+comes from [filled_engineering.md](research/0011/filled_engineering.md) §6.
+
+| Material | Once along | Once across | Softening, °C | Water | Notes and sources |
+| --- | --- | --- | --- | --- | --- |
+| PLA-CF | 1 % | 0.45 % | 54 (PM-PLACF; BBL 55) | low | brittle (PM-WIKI); across from PM-PLACF 0.9 % |
+| PETG-CF | 1 % | 1 % | 68 (PM-PETGCF; BBL 74) | low | KIMYA-PETGC 1.9 % along; BBL's 10.4 % is an outlier |
+| PET-CF | 0.75 % | 0.25 % | 74 (FAM-PETCF) | low | 147 to 205 °C once annealed (PM, BBL, 3DX); no flexing across the layers |
+| ABS-GF | 3 % (one source) | 1.2 % | 99 (BBL-ABSGF) | low | one maker only |
+| ASA-CF | 1.5 % | 1.5 % | 97 (3DX-ASACF; BBL 110) | low | UV good (BBL-ASACF); across capped at along |
+| PA6-CF, dry | 1 % | 0.95 % | 186 (BBL-PA6CF; PM 215) | high | conditioned ~3.5 % (PM-PA6CF), but 3× less stiff |
+| PA6-GF, dry | 1.1 % | 0.4 % | 110 (FAM-PA6GF; BBL 182, PM 191) | high | conditioned ~1.6 / 1 % (FAM-PA6GF) |
+| PAHT-CF, dry | 0.9 % | 0.25 % | 128 (FAM-PAHT, conditioned; BBL 194) | low | conditioned ~1.5 % along (FAM-PAHT) |
+| PC-CF | 1 % | not stated | 114 (PR-PCCF; 3DX 135) | low | 3DX-PCCF 2 % at break |
+| PP-GF | 2 % | 0.4 % | 127 (FAM-PPGF; PR 138) | low | UV good (FAM-PPGF) |
+| PPA-CF | 1.5 % | 0.45 % | 227 (BBL-PPACF) | medium | |
+| PPS-CF | 0.6 % | 0.35 % | 252 (PM-PPSCF; BBL 264) | low | too brittle for flexing features |
+
+High-temperature grades (PEI, PEEK, PEKK) and unfilled PP have data in the same notes. They are
+left out until a maker's printer can print them; unfilled PP waits with moulded PP (§7).
+
+#### Environments
+
+| `environment` | Max °C | Min °C | Wet | Sun | Sources |
+| --- | --- | --- | --- | --- | --- |
+| indoors (default) | not sourced | not sourced | no | no | ASHRAE 55 (ENV-IN1) only as a scan; no flags |
+| car interior | 85 | −20 | no | through glass | 85 °C dashboard, 1 h in sun (ENV-CAR1); cabin air 52 to 65 °C (ENV-CAR1, ENV-CAR3); test set points 85 to 102 °C (ENV-CAR4); interior weathering tests (ENV-CAR5); min as outdoors |
+| outdoors | 81 | −20 | yes | yes | dark backed panel in Arizona 81 °C, open 61 °C (ENV-OUT1); IEC class 4K26, −20 to +50 °C air, condensation and rain (ENV-OUT3) |
+| dishwasher | 77 | room | yes | no | normal cycle 60 °C, high-end sanitize "upwards of 170 °F" (ENV-DW4); NSF 184 sanitize 150 °F, 65.6 °C (ENV-DW2) |
+| bathroom | not sourced | room | yes | no | shower limits of 49 °C are snippet only (ENV-BATH1): no heat flag until read |
+| freezer | room | −18 | no | no | 0 °F (ENV-FRZ1); three-star ≤ −18 °C (ENV-FRZ3) |
+
+A sunlit window sill is left out: its only sources are snippets (ENV-IN2, ENV-IN3).
+
+**Flags.** Each flag has a rule:
+- *heat*: the environment's maximum is within 10 °C of the softening temperature, or above it;
+- *cold*: the minimum is below 0 °C and the material *loses*. Where cold data is *not stated*,
+  the report says "no cold data", without a flag;
+- *water*: the environment is wet and water uptake is *high*;
+- *UV*: the part is in sun and UV is *poor*. Where UV is *not stated*, the report says
+  "UV not stated";
+- *creep*: the block is `held` and creep is *high*. It holds in every environment, and it is
+  marked as heat-made-worse where the heat flag is also set.
+
+From the tables, as a test fixture:
+
+| Material | car interior | outdoors | dishwasher | bathroom | freezer |
+| --- | --- | --- | --- | --- | --- |
+| PLA | heat, UV (no cold data) | heat, UV (no cold data) | heat | | (no cold data) |
+| PETG | heat, UV | heat, UV | heat | | |
+| ABS | heat, UV, cold | heat, UV, cold | heat | | cold |
+| ASA | heat, cold | cold | | | cold |
+| nylon | heat, cold | heat, water, cold | water | water | cold |
+| PC | cold | cold | | | cold |
+| TPU 95A | heat, UV | heat, UV | heat | | |
 
 ### 3.5 Where the reports go
 
@@ -167,14 +272,18 @@ and checked as repeated, along the layers, at a strain of 1.58 %:
 | ABS/ASA | 21 % | fatigues | starting point |
 | nylon | 47 % | 12 % | starting point |
 | PC | 37 % | fatigues | starting point |
-| moulded acetal | 62 % (no layers) | | BASF / Bayer |
-| moulded nylon 6 | 67 % (no layers) | | BASF / Bayer |
-| moulded ABS | 56 % (no layers) | | BASF / Bayer |
-| moulded PC | 34 % (no layers) | | BASF / Bayer |
+| moulded acetal | 56 % (no layers) | | MS1, MS5 |
+| moulded nylon 6, dry | 34 % (no layers) | | MS3, MS1 |
+| moulded nylon 6, conditioned | 56 % (no layers) | | MS3, MS1 |
+| moulded ABS | fatigues (no layers) | | MS3 |
+| moulded ASA | fatigues (no layers) | | MS3 |
+| moulded PC/ABS | fatigues (no layers) | | MS3, MS4 |
+| moulded PC | 34 % (no layers) | | MS3, MS4 |
 
 Recommendation: nylon, then PETG or PC; PLA and ABS/ASA pass with 21 %. All of them only if
 printed so the loops bend along the layers: across the layers, every printed plastic except
-nylon fatigues.
+nylon fatigues. The printed rows use `fit`'s limits as they stand. Moulded ABS, ASA and PC/ABS
+fatigue here, because their makers' limits are below `fit`'s printed ABS/ASA limit (below).
 
 ### 3.6 Sources: in the code, the records and the docs
 
@@ -224,9 +333,10 @@ Tools that read build records ignore keys they don't know.
   proportional to motion, so safe motion = motion × limit / strain. This is the latch guide's
   calculation. At its 0.0036 per mm:
   - nylon across the layers: 0.05 × 0.6 / 0.0036 = 8.3 mm once, 5.0 mm repeated;
-  - moulded acetal: 0.07 / 0.0036 = 19.4 mm once, 0.042 / 0.0036 = 11.7 mm repeated.
+  - moulded acetal: 0.06 / 0.0036 = 16.7 mm once, 0.036 / 0.0036 = 10.0 mm repeated;
+  - moulded nylon 6, dry: 0.04 / 0.0036 = 11.1 mm once, 0.024 / 0.0036 = 6.7 mm repeated.
 
-  These are the numbers worked out by hand in §2.
+  The hand analysis in §2 used BASF's 7 % and 8 %, which gave 19.4 / 11.7 mm and 22.2 / 13.3 mm.
 - **Load-driven:** strain = g(geometry, load) / E. Swapping the material scales it by
   E_built / E_material, as long as the deflection stays small enough for the same formula to
   hold. The report marks those rows "load-driven: scaled by stiffness".
@@ -265,7 +375,7 @@ Tools that read build records ignore keys they don't know.
 
 - `report()` on the `sprung` record reproduces the table in §3.5.
 - The latch guide's numbers in §5 reproduced from a flex entry with `motion` (8.3 / 5.0 mm printed
-  nylon across the layers, 19.4 / 11.7 mm moulded acetal).
+  nylon across the layers, 16.7 / 10.0 mm moulded acetal).
 - A load-driven entry scales by the modulus ratio. A record with no `driven`, `motion` or `held`
   still reports headroom.
 - `LivingHinge` in its yielding regime is reported by suitability. TPU rows carry their note.
