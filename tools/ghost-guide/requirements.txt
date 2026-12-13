@@ -1,0 +1,5 @@
+# The Ghost page publisher (tools/ghost-guide), run on a desktop, not in CI.
+markdown-it-py==3.0.0
+Pillow
+pytest
+requests
