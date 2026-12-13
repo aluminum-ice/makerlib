@@ -31,6 +31,7 @@ import render
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out")
 STABLE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+FEATURE = "<feature image>"   # stands for the page's feature image among the figures' keys
 MARKER = re.compile(r"<!-- makerlib-guide release=(\S+) content=(\w+) -->")
 
 
@@ -41,13 +42,27 @@ def die(message):
 
 def load_config():
     with open(os.path.join(HERE, "guide.toml"), "rb") as handle:
-        cfg = tomllib.load(handle)
+        return check_figures(tomllib.load(handle))
+
+
+def check_figures(cfg):
+    """guide.toml's figures, each given its ``place`` (and a post figure its ``key``)."""
     for fig in cfg.get("figure", []):
-        if fig.get("place") not in ("hero", "end"):
+        if fig.get("place") not in ("hero", "end", "feature"):
             fig["place"] = "after"
         if "post" in fig:
             fig.setdefault("key", "%s-%s" % (fig["post"], fig["image"].rsplit(".", 1)[0]))
+    features = [fig for fig in cfg.get("figure", []) if fig["place"] == "feature"]
+    if len(features) > 1:
+        die("guide.toml: only one figure can be the feature image")
+    if features and "file" not in features[0]:
+        die("guide.toml: the feature image must be a file in this repository, not a post's figure")
     return cfg
+
+
+def feature_figure(cfg):
+    """The figure that is the page's feature image (``place = "feature"``), or None."""
+    return next((fig for fig in cfg.get("figure", []) if fig["place"] == "feature"), None)
 
 
 # -- figures from blog posts -------------------------------------------------------------------
@@ -245,6 +260,8 @@ class Build:
         """The page, each figure's ``src`` from ``srcs`` (``{key: url}``), else the local file."""
         figs = []
         for fig in self.cfg.get("figure", []):
+            if fig["place"] == "feature":
+                continue    # Ghost's feature image, set on the page beside the body
             if "post" in fig:
                 if fig["key"] in self.from_posts:
                     url, width, height, alt, caption = self.from_posts[fig["key"]]
@@ -261,6 +278,23 @@ class Build:
                                             figs, notice, footer)
         return page
 
+    def feature_fields(self, src):
+        """Ghost's feature-image fields for the page, the image at ``src``; {} without one."""
+        fig = feature_figure(self.cfg)
+        if fig is None:
+            return {}
+        return {"feature_image": src, "feature_image_alt": fig["alt"],
+                "feature_image_caption": fig.get("caption", "")}
+
+    def feature_html(self):
+        """The feature image for the local preview (the theme shows it above the page)."""
+        fig = feature_figure(self.cfg)
+        if fig is None:
+            return ""
+        _path, width, height = self.images[fig["key"]]
+        return render.figure_html("images/%s.png" % fig["key"], width, height, fig["alt"],
+                                  fig.get("caption", ""))
+
     def write_local(self):
         page = self.page_html()
         with open(os.path.join(self.dir, "page.html"), "w", encoding="utf-8") as handle:
@@ -274,7 +308,7 @@ class Build:
                    'color:#444}table{border-collapse:collapse}td,th{border:1px solid #ccc;'
                    'padding:.3em}.kg-callout-card{display:flex;gap:.6em;background:#e8f0fe;'
                    'padding:1em;border-radius:6px}figcaption{text-align:center;color:#666}'
-                   '</style><h1>' + self.cfg["ghost"]["title"] + '</h1>' + page)
+                   '</style><h1>' + self.cfg["ghost"]["title"] + '</h1>' + self.feature_html() + page)
         path = os.path.join(self.dir, "preview.html")
         with open(path, "w", encoding="utf-8") as handle:
             handle.write(preview)
@@ -397,10 +431,15 @@ def cmd_diff(args, cfg):
     report_figures(build)
 
 
-def _stamp(ghost, page, tag):
+def _stamp(ghost, page, tag, **fields):
     foot = MARKER.sub("", page.get("codeinjection_foot") or "").rstrip()
     stamp = "<!-- makerlib-guide release=%s content=%s -->" % (tag, content_hash(page["html"]))
-    return ghost.update_page(page, codeinjection_foot=(foot + "\n" + stamp).lstrip())
+    return ghost.update_page(page, codeinjection_foot=(foot + "\n" + stamp).lstrip(), **fields)
+
+
+def same_fields(page, fields):
+    """True when ``page`` already has ``fields`` (Ghost gives an empty caption as None)."""
+    return all((page.get(name) or "") == (value or "") for name, value in fields.items())
 
 
 def cmd_push(args, cfg):
@@ -434,15 +473,18 @@ def cmd_push(args, cfg):
         # --preview) whose pixels are unchanged; upload the rest.
         preview_slug = slug + "-preview"
         preview_page = ghost.page_by_slug(preview_slug)
-        candidates = [render.image_sources(p["html"] or "")
+        candidates = [dict(render.image_sources(p["html"] or ""),
+                           **{FEATURE: p.get("feature_image")})
                       for p in (live, preview_page) if p is not None]
         srcs = {}
         for fig in cfg.get("figure", []):
             if "post" in fig:
                 continue
             local = build.images[fig["key"]][0]
-            for found in candidates:
-                current = found.get(fig["key"])
+            # The feature image is matched against the pages' feature images first, then against
+            # the figure of the same key in their bodies (where it may have been before).
+            names = (FEATURE, fig["key"]) if fig["place"] == "feature" else (fig["key"],)
+            for current in [found.get(name) for found in candidates for name in names]:
                 if not current:
                     continue
                 resp = requests.get(current, timeout=60)
@@ -453,26 +495,29 @@ def cmd_push(args, cfg):
                 srcs[fig["key"]] = ghost.upload_image(local, fig["key"] + ".png")
                 print("uploaded %s -> %s" % (fig["key"], srcs[fig["key"]]))
         page = build.page_html(srcs)
+        feature = feature_figure(cfg)
+        fields = build.feature_fields(srcs[feature["key"]]) if feature else {}
 
         if args.preview:
             if preview_page is None:
                 result = ghost.create_draft_page(cfg["ghost"]["title"] + " (preview)",
-                                                 preview_slug, page)
+                                                 preview_slug, page, **fields)
             else:
-                result = ghost.update_page(preview_page, html=page)
+                result = ghost.update_page(preview_page, html=page, **fields)
             print("draft preview updated: %s/ghost/#/editor/page/%s" % (url.rstrip("/"), result["id"]))
         elif args.create:
-            result = _stamp(ghost, ghost.create_draft_page(cfg["ghost"]["title"], slug, page),
-                            build.tag)
+            result = _stamp(ghost, ghost.create_draft_page(cfg["ghost"]["title"], slug, page,
+                                                           **fields), build.tag)
             print("created the page as a DRAFT with %s: review it, then publish it in Ghost "
                   "Admin: %s/ghost/#/editor/page/%s" % (build.tag, url.rstrip("/"), result["id"]))
         else:
             if (marker and marker.group(1) == build.tag
                     and render.blocks(page) == render.blocks(live["html"])
-                    and render.links(page) == render.links(live["html"])):
+                    and render.links(page) == render.links(live["html"])
+                    and same_fields(live, fields)):
                 print("the page already matches %s; nothing to publish" % build.tag)
                 return
-            result = _stamp(ghost, ghost.update_page(live, html=page), build.tag)
+            result = _stamp(ghost, ghost.update_page(live, html=page, **fields), build.tag)
             print("published %s to %s" % (build.tag, cfg["ghost"]["public_url"]))
         report_figures(build)
     except GhostError as exc:

@@ -87,10 +87,11 @@ class Ghost:
                              json={"pages": [body]})
         return data["pages"][0]
 
-    def create_draft_page(self, title, slug, html):
+    def create_draft_page(self, title, slug, html, **fields):
+        """A new draft page; ``fields`` adds others, such as ``feature_image``."""
         data = self._request("POST", "/pages/?source=html&formats=html",
-                             json={"pages": [{"title": title, "slug": slug,
-                                              "status": "draft", "html": html}]})
+                             json={"pages": [dict(fields, title=title, slug=slug,
+                                                  status="draft", html=html)]})
         return data["pages"][0]
 
     def upload_image(self, path, name):

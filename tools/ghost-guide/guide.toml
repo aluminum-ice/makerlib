@@ -24,12 +24,14 @@ subtitle = "A how-to guide: rebuild a downloaded 3MF or STL, adapt and improve a
 #                                   a figure a blog post already uploaded (BLOG_POSTS, README.md),
 #                                   shown only once that post is public. alt and caption default
 #                                   to the post's own; set them to override.
-# `place = "hero"` puts a figure under the notice; otherwise `after` names a heading's slug, and
-# the figure goes under the heading, or at the end of its section with `place = "end"`.
+# `place = "feature"` makes a figure the page's feature image (Ghost's, shown by the theme above
+# the page and in link previews; one at most, a file, not a post's). `place = "hero"` puts a
+# figure under the notice; otherwise `after` names a heading's slug, and the figure goes under the
+# heading, or at the end of its section with `place = "end"`.
 
 [[figure]]
 key = "makerlib-agents-hero"
-place = "hero"
+place = "feature"
 file = "docs/images/agents-hero.png"
 alt = "Four renders: a rugged case open, two laser jigs for AirPods Pro 2 and Pro 3, a twist container cut in half with its threads colliding in red, and the case at three sizes"
 caption = "Four of the jobs in this guide, each a real design rendered from its makerlib recipe."

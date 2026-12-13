@@ -128,3 +128,40 @@ def test_a_post_figure_takes_its_alt_and_caption_from_the_post():
                                                            "Caption (with them too).")
     assert ghost_guide.post_image_text(post, "two.png") == ("Second", "")
     assert ghost_guide.post_image_text(post, "hero.png") is None
+
+
+def _feature_cfg(*figs):
+    return ghost_guide.check_figures({"figure": [dict(f) for f in figs]})
+
+
+def test_one_feature_image_from_a_file():
+    cfg = _feature_cfg({"key": "hero", "place": "feature", "file": "docs/images/h.png", "alt": "H"},
+                       {"key": "f", "after": "workflows", "file": "docs/images/f.png", "alt": "F"})
+    assert ghost_guide.feature_figure(cfg)["key"] == "hero"
+    assert cfg["figure"][1]["place"] == "after"
+    assert ghost_guide.feature_figure(_feature_cfg({"key": "f", "place": "hero", "file": "x"})) is None
+    with pytest.raises(SystemExit):
+        _feature_cfg({"key": "a", "place": "feature", "file": "a.png"},
+                     {"key": "b", "place": "feature", "file": "b.png"})
+    with pytest.raises(SystemExit):
+        _feature_cfg({"post": "p", "image": "hero.png", "place": "feature"})
+
+
+def test_the_feature_image_is_set_on_the_page_not_in_its_body():
+    cfg = _feature_cfg({"key": "hero", "place": "feature", "file": "h.png", "alt": "Hero",
+                        "caption": "Cap"},
+                       {"key": "f", "after": "workflows", "file": "f.png", "alt": "F"})
+    cfg["page"] = {"subtitle": "Sub"}
+    build = object.__new__(ghost_guide.Build)
+    build.__dict__.update(cfg=cfg, from_posts={}, unreleased=False, tag="v0.26.2",
+                          published="13 December 2026", release_url=BASE, source="docs/agents.md",
+                          base=BASE, md=MD, images={"hero": ("h.png", 20, 10), "f": ("f.png", 10, 10)})
+    page = build.page_html({"hero": "https://x/hero.png", "f": "https://x/f.png"})
+    assert 'alt="F"' in page and "Hero" not in page and "hero.png" not in page
+    fields = build.feature_fields("https://x/hero.png")
+    assert fields == {"feature_image": "https://x/hero.png", "feature_image_alt": "Hero",
+                      "feature_image_caption": "Cap"}
+    assert ghost_guide.same_fields(dict(fields, feature_image_caption="Cap"), fields)
+    assert ghost_guide.same_fields({"feature_image": "u", "feature_image_caption": None},
+                                   {"feature_image": "u", "feature_image_caption": ""})
+    assert not ghost_guide.same_fields({"feature_image": None}, fields)

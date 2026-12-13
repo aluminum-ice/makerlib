@@ -5,7 +5,7 @@ Rebuilds the blog page "Working with AI agents in makerlib" from `docs/agents.md
 published. Why, and what counts as a release: [docs/design/0010](../../docs/design/0010-forgejo-releases.md).
 This file is the runbook. It runs on a desktop, not in CI.
 
-What the page adds to `docs/agents.md` lives in `guide.toml`: the title, subtitle and figures.
+What the page adds to `docs/agents.md` lives in `guide.toml`: the title, subtitle, feature image and figures.
 Everything else comes from the release.
 
 **Figures** come from two places. Images in this repository are read from the release's tag and
