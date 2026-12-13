@@ -649,7 +649,7 @@ is released.
 #   1. the version, in two places: pyproject.toml (version) and src/makerlib/__init__.py (__version__)
 #   2. README.md: the install lines, and the module table for anything new
 make lint && make test
-git commit -am "makerlib 0.26.2: what's new"      # the subject must start "makerlib X.Y.Z:"
+git commit -a -F release.txt   # subject "makerlib X.Y.Z: what's new"; the body is the release notes (0012)
 git tag -a v0.26.2 -m "makerlib 0.26.2: what's new"
 git push origin main v0.26.2
 make forgejo-release TAG=v0.26.2                  # the Forgejo release, its notes from the commit
@@ -658,7 +658,8 @@ make forgejo-release TAG=v0.26.2                  # the Forgejo release, its not
 Every version gets a Forgejo release; a beta (`v0.27.0-beta.1`) is marked pre-release, and
 whatever follows releases skips it ([0010](docs/design/0010-forgejo-releases.md)). Changes go
 through pull requests, so the tag usually goes on `main` after the merge; the release notes still
-come from the release commit. Forgejo's CI lints and tests every push (`.forgejo/workflows/`),
+come from the release commit, whose body is written for the people who upgrade: a summary, an
+upgrade box saying whether STLs change, and sections by topic ([0012](docs/design/0012-release-notes.md)). Forgejo's CI lints and tests every push (`.forgejo/workflows/`),
 and the GitHub mirror follows within minutes. Then move each design to the new tag. With many designs in one repository, script it: change
 the tag in every `pyproject.toml`, reinstall each design's environment, rebuild and run its tests.
 
