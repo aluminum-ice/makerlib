@@ -68,11 +68,11 @@ caption = "Why the rules say rebuild after any change: one comment added after t
 
 # A new design from a description
 [[figure]]
-key = "makerlib-bracket-steps"
+key = "makerlib-agents-pi5-rack"
 after = "a-new-design-from-a-description"
-file = "docs/images/bracket-steps.png"
-alt = "A rod bracket built from four blocks, step by step"
-caption = "A recipe built from blocks: a plate, a ridge, two countersunk screw holes and a teardrop bore."
+file = "docs/images/agents-pi5-rack.png"
+alt = "A screwless tower of four Raspberry Pi 5 cases on a PoE switch, assembled and exploded, with its numbers: no screws, 2 to 5 Pis, one cable each, the snap pegs at 1.2 % strain and the switch latch at 2.1 %"
+caption = "A design from a description: a screwless tower for a Raspberry Pi 5 cluster, on the PoE switch that powers it. Every flexing part's strain is in its build record."
 
 [[figure]]
 key = "makerlib-gallery-features"
@@ -84,11 +84,9 @@ caption = "Blocks an agent builds from: the features and fasteners a recipe cuts
 
 # Rebuild a downloaded STL or 3MF
 [[figure]]
-key = "makerlib-latch-guide-match"
+post = "makerlib-3mf"
+image = "parts.png"
 after = "rebuild-a-downloaded-stl-or-3mf"
-file = "docs/images/latch-guide-match.png"
-alt = "The scan and the rebuild cut by the same three planes, with the median distance by region"
-caption = "Proof, not looks: the scan (grey) and the rebuild (blue) cut by the same planes, and how far apart they are, region by region."
 
 [[figure]]
 post = "makerlib-3mf"
@@ -108,6 +106,14 @@ post = "makerlib-3mf"
 image = "compare.png"
 after = "rebuild-a-downloaded-stl-or-3mf"
 place = "end"
+
+[[figure]]
+key = "makerlib-latch-guide-match"
+after = "rebuild-a-downloaded-stl-or-3mf"
+place = "end"
+file = "docs/images/latch-guide-match.png"
+alt = "The scan and the rebuild cut by the same three planes, with the median distance by region"
+caption = "The same proof from a 3D scan: the latch guide's scan (grey) and rebuild (blue) cut by the same planes, and how far apart they are, region by region."
 
 # A batch of downloads
 [[figure]]
@@ -130,6 +136,14 @@ caption = "Twelve of the first thirteen rebuilds, as the library renders them fo
 
 # Several downloads of the same idea
 [[figure]]
+key = "makerlib-agents-cup-drain"
+after = "several-downloads-of-the-same-idea"
+place = "end"
+file = "docs/images/agents-cup-drain.png"
+alt = "The cup drain as printed and cut in half on a jug's neck, with its numbers: four projects into one recipe, five brand presets, no supports under the collar, 46 % less plastic"
+caption = "Four downloaded cup drains, one recipe from the best of each (CC BY-SA 4.0, its designers credited in its README)."
+
+[[figure]]
 post = "designs-at-scale"
 image = "shared.png"
 after = "several-downloads-of-the-same-idea"
@@ -149,6 +163,13 @@ after = "a-new-size-of-an-existing-design"
 place = "end"
 
 # A build refused for strain
+[[figure]]
+key = "makerlib-agents-refusal"
+after = "a-build-refused-for-strain"
+file = "docs/images/agents-refusal.png"
+alt = "Two terminals: the aquarium cover's build with the download's 2.7 mm tab, refused with what to change, and with the rebuilt 1.5 mm tab, built, its build record's flex entry showing 1.87 % strain against a 2 % limit"
+caption = "What the agent gets back: a refusal that says what to change, and once fixed, the strain on record."
+
 [[figure]]
 post = "flaws-found"
 image = "tab.png"

@@ -8,12 +8,14 @@ slice, fit a circle, guess the block, build, subtract, fix, build again. An agen
 that tirelessly, and makerlib keeps it honest:
 
 - **A size that won't work is refused, with what to change.** Rules (`r.rule`) and strain checks
-  stop the build with a message that says what to change ("the hook would bend 2.4 % (over
-  2.0 %: PLA, flexed again and again, along the layers): make the hook smaller, or a tougher
-  material ..."). An agent can act on that, where a silently wrong STL would teach it nothing.
+  stop the build with a message that says what to change. An aquarium inlet cover's downloaded
+  snap tabs, 2.7 mm thick, get "the snap tabs would bend too far or their shape doesn't work: a
+  thinner tab, a smaller hook or a shorter gusset (--gusset-h), or a tougher material's
+  --max-strain". An agent can act on that, where a silently wrong STL would teach it nothing.
 - **A rebuild is proven by subtraction, not by looks.** [`examples/reverse/compare.py`](../examples/reverse) lines the
   rebuild up with the original and measures the difference by height. "Looks right" doesn't
-  converge; 0.03 % does.
+  converge; a number does. A car-seat latch guide rebuilt from a 3D scan came within 0.13 mm of
+  the scan (median), region by region.
 - **Every STL has a record.** The build record says exactly which parameters, library version,
   clearances and strains made it, so you can check an agent's claims rather than trust them.
 - **Recipes are small and declarative.** Named parameters with units and ranges, `--schema` for
@@ -71,26 +73,34 @@ better the brief, the fewer rounds.
 
 ### A new design from a description
 
-> Design a wall bracket for a 16 mm rod, using makerlib. Two countersunk #8 screws into a wall,
-> the rod 18 mm from the wall, printable flat without supports. Start from
-> examples/rod_bracket. Make the rod diameter, the wall distance and the wall thickness
-> parameters, with ranges, and write a rule for every size that would break the part. Add a test
-> that a rod of the given size fits and one 1 mm bigger doesn't. Build it with `--stl`, show me
-> the render and the build record's numbers.
+> Design a screwless tower for a Kubernetes cluster of 2 to 5 Raspberry Pi 5s, using makerlib.
+> Each Pi stays in its existing case (../raspberry_pi_5, unmodified), one per tray. The tower
+> stands on a cradle that holds the TP-Link TL-SG1005P PoE switch powering them (99.8 × 98 × 25
+> mm on its spec sheet: measure mine), its ports facing the Pis' Ethernet so each Pi needs one
+> short cable. Trays snap onto each other on split pegs; the switch slides in and is held by a
+> spring latch, no screws or tools anywhere. Leave every port of the Pis and the switch open, vent
+> the switch, and clip the cables down the back. Make the number of trays and the switch's size
+> parameters, with ranges, and write a rule for every size that would break it. Check every
+> flexing part's strain for PLA. Build it with `--stl`, show me renders of the tower assembled and
+> exploded, and the build record's numbers.
 
 ### Rebuild a downloaded STL or 3MF
 
-> Rebuild download/holder.3mf as a makerlib recipe. Follow the five steps in makerlib's README
-> ("Working backward from an STL or 3MF"): measure it with examples/reverse/analyze.py, slice it
-> where its profile changes, name each feature as a makerlib block with the designer's likely
-> numbers (screw sizes, round millimetres), write the recipe, and prove it with compare.py
-> (change its rebuild() to build this recipe).
-> Report the difference by height after each pass, and stop when what's left is facet residue,
-> not a shape. Its licence is CC BY 4.0: credit the designer in the README.
+> Rebuild download/rugged_box.3mf, a hard case from MakerWorld, as a makerlib recipe you size
+> from the space inside. It's a base and a lid on a pinned hinge, two over-centre clip latches, a
+> handle and six printed pins. Follow the five steps in makerlib's README ("Working backward from
+> an STL or 3MF"): find every object in the 3MF and say what it's for, measure it with
+> examples/reverse/analyze.py, slice it where its profile changes, name each feature as a
+> makerlib block with the designer's likely numbers, write the recipe, and prove it with
+> compare.py (change its rebuild() to build this recipe). Report the difference by height after
+> each pass, and stop when what's left is facet residue, not a shape. Then render the closed box
+> and check the latches work the way a case's latches do, not just that the volumes match. Its
+> licence is MakerWorld's Standard Digital File License: personal use, so keep the rebuild
+> private and credit the designer.
 
 ### A batch of downloads
 
-> download/ holds 14 designs I want as makerlib recipes. Don't rebuild anything yet. First
+> download/ holds 22 designs I want as makerlib recipes. Don't rebuild anything yet. First
 > analyse all of them: what each is, its licence, the blocks it would need, and which blocks
 > makerlib lacks. Group the ones that are the same idea. Then propose which library additions
 > would serve several designs at once, and the order to rebuild in. Show me a contact sheet of
@@ -98,30 +108,40 @@ better the brief, the fewer rounds.
 
 ### Several downloads of the same idea
 
-> These three designs are all drain cups for the same detergent bottles, with nine brand
-> variants between them. Don't rebuild each one. Compare them (mount, fit, printability,
-> strength), then write one recipe that takes the best idea from each, with a params/*.yaml per
-> brand. Say which idea came from which design, and credit all three.
+> These four downloads are all cup drains for laundry-detergent jugs: each screws onto the
+> jug's neck and holds the measuring cup upside down so it drips back in. Don't rebuild each
+> one. Compare them (the thread, the plug in the neck, how the cup sits, printability), then
+> write one recipe that takes the best idea from each: the jug's thread as parameters, and a
+> params/*.yaml for each brand family (Tide, Gain and Downy; Persil, Purex and Xtra; Era;
+> Kirkland; Sun and All). Say which idea came from which design, credit all four, and check
+> their licences: a share-alike licence decides the recipe's.
 
 ### A new size of an existing design
 
-> Add a variant of this case for a phone 2 mm wider and 1 mm thicker. Read the recipe and
-> `--schema` first, put the sizes in params/wide.yaml, build `--all --stl`, and show me the
-> render next to the original's. Don't change the default variant.
+> Add a variant of the AirPods Pro 2 laser jig for the AirPods Pro 3. Read the recipe and
+> `--schema` first. Take the Pro 3 case's size from Apple's spec page and check the model exists
+> before you start. Put the sizes in params/airpods/airpods_pro_3.yaml, let the collar, seats and laser
+> focus heights follow from them, build `--all --stl`, and show me the two jigs side by side and
+> the focus heights from the build record. Don't change the Pro 2 variant.
 
 ### A build refused for strain
 
-> The build fails: "the latch's hook would bend 2.6 % (over 2.0 %: PLA, flexed again and again,
-> along the layers)". Don't raise the limit. Show me the latch's geometry and the strain formula it uses, then propose two or three
-> changes (longer arm, thinner root, smaller hook, a printing orientation that bends it along the
-> layers) with the strain each gives, and what each costs the design.
+> The aquarium inlet cover's build fails with the downloaded tab's 2.7 mm thickness: "the snap
+> tabs would bend too far or their shape doesn't work". Don't raise the limit. Work out the
+> tab's strain as the hook passes the inlet's edge, by the formula and by beam theory along the
+> arm with its root gusset, then propose two or three changes (a thinner tab, a smaller hook, a
+> longer arm, a smaller gusset) with the strain each gives and what each costs. Keep everything
+> the inlet touches where it is, so the cover still fits. Show me the build record's flex entry
+> for the one you pick.
 
 ### Parts that mate
 
-> The lid has to snap onto the box. Declare each part's interface (r.interface), check them
-> against each other with makerlib.check_mate, and add a test with makerlib.testing.overlaps
-> that the closed lid doesn't collide with the box except at the snap. The snap must engage by
-> at least 0.8 mm.
+> The rugged box's latches hang from pins through the lid's lugs and clip over a pin through the
+> base's. Declare each part's interface (r.interface), check them against each other with
+> makerlib.check_mate, and add tests with makerlib.testing.overlaps: the closed lid and latches
+> collide with the base only where the clip grips its pin, and a latch swung open meets the pin
+> only between the angles where it should snap. Make each test fail first on a latch hung upside
+> down, so we know it can.
 
 ### Calibrate fits and strain for a printer
 
