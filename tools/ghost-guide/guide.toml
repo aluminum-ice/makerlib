@@ -16,16 +16,24 @@ repo = "aluminum-ice/makerlib"
 source = "docs/agents.md"
 subtitle = "How to drive makerlib with an AI coding agent: what the agent needs, project instructions to start from, sample prompts for new designs, rebuilds of downloads, strain refusals, mating parts and reviews, and how to supervise it."
 
-# Figures are images already in the repository, read from the release's tag. `key` is the image
+# Figures are images in the repository, read from the release's tag. The latch-guide images are
+# the "scan to code" blog post's figures (a car-seat part, scanned and rebuilt with makerlib). `key` is the image
 # name on Ghost (it may gain a -N suffix there); `file` its path in the repo. `place = "hero"`
 # puts it under the notice; `after` names the heading slug it follows.
 
 [[figure]]
-key = "makerlib-reverse-pass2"
+key = "makerlib-latch-guide-hero"
 place = "hero"
-file = "docs/images/reverse-pass2.png"
-alt = "A rebuilt bracket overlaid on the downloaded original, 0.03 % different"
-caption = "A rebuild proven by subtraction: 0.03 % different from the download, all of it facet slivers."
+file = "docs/images/latch-guide-hero.png"
+alt = "A car-seat latch guide: the 3D scan and its makerlib rebuild side by side"
+caption = "A car-seat latch guide, scanned and rebuilt as a makerlib recipe: within 0.13 mm of the scan (median), then made stronger and easier to print."
+
+[[figure]]
+key = "makerlib-latch-guide-match"
+after = "rebuild-a-downloaded-stl-or-3mf"
+file = "docs/images/latch-guide-match.png"
+alt = "The scan and the rebuild cut by the same three planes, with the median distance by region"
+caption = "Proof, not looks: the scan (grey) and the rebuild (blue) cut by the same planes, and how far apart they are, region by region."
 
 [[figure]]
 key = "makerlib-bracket-steps"
