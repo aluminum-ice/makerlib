@@ -221,6 +221,12 @@ class ClipLatch(flex.Flexing):
         opening = self.jaw_spread() * (2 if self.hook == "closed" else 1)
         return flex.c_ring(t, opening, r, self.mouth_deg(), arcs=arcs, load_r=self.clip_hole / 2)
 
+    def motion(self) -> dict | None:
+        """The jaws opened going over the pin (both jaws, for a closed hook)."""
+        if not self.bend_arcs():
+            return None
+        return flex.motion(self.jaw_spread() * (2 if self.hook == "closed" else 1), "jaws opened")
+
     def _strain_0220(self) -> float:
         """makerlib 0.22.0's strain, for comparison (nothing checks it): a straight cantilever a
         quarter of the ring long, pushed jaw_spread(): 1.5 t spread / (pi r_mean / 2)^2."""

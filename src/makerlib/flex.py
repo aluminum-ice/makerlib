@@ -44,6 +44,13 @@ A flexing block is a Flexing (a dataclass base with the limit's fields, max_stra
 and layers, and its check and report); a recipe checks a strain of its own with check_strain().
 Every strain over its limit is refused.
 
+For the material reports (makerlib.plastics, docs/design/0011) each check also records how its
+strain arose: `motion`, the deflection, opening or twist it was worked out from (a block's
+motion()), whether it is load-driven (the load-taking formulas return a Loaded strain, which
+carries the modulus it used: another material strains in proportion to 1 / E) and whether the
+block stays bent in use (held=True: a clip clamped on a rod, a spring under preload). None of it
+changes a check.
+
     eps = cantilever(t=1.5, deflection=1.45, length=13.15)        # 0.0189
     check("the tab", eps, strain_limit("PLA", "repeated"), "make the hook smaller")
 """
@@ -61,7 +68,30 @@ __all__ = ["cantilever", "tapered_cantilever", "taper_factor", "cantilever_secti
            "cantilever_on_arm", "cantilever_load", "pulled_ring",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
            "film_bend", "deflection_for", "check", "check_block", "check_strain", "block_limit", "Flexing",
-           "report", "record", "recording", "strain_limit", "USES", "LAYERS"]
+           "report", "record", "recording", "strain_limit", "USES", "LAYERS", "Loaded", "motion"]
+
+
+class Loaded(float):
+    """A strain worked out from a load (cantilever_load, pulled_ring, torsion(torque=)): a float,
+    with the Young's modulus (MPa) it was divided by. A check made with one records it as
+    load-driven (driven "load", modulus_mpa), so a material report can scale it by
+    E_built / E_material for another material. Arithmetic on it gives a plain float."""
+    modulus: float
+
+    def __new__(cls, value: float, modulus: float):
+        obj = super().__new__(cls, value)
+        obj.modulus = float(modulus)
+        return obj
+
+    def __reduce__(self):
+        return (Loaded, (float(self), self.modulus))
+
+
+def motion(value: float, what: str, unit: str = "mm") -> dict:
+    """A block's motion for its flex entry: what its strain was worked out from, in its own terms
+    ({"value": 3.0, "unit": "mm", "what": "tip push"}). The strain is taken as proportional to it
+    (small deflections), so a material report gives how far it may safely go: value x limit / strain."""
+    return {"value": round(float(value), 4), "unit": unit, "what": what}
 
 
 def _positive(**kw):
@@ -242,7 +272,8 @@ def cantilever_load(force: float, length: float, t: float, w: float, modulus: fl
         cantilever_load(force=5, length=10, t=1.5, w=6)       # 0.0063: 5 N on a PLA tab
     """
     _positive(length=length, t=t, w=w)
-    return 6 * force * length / (w * t * t) / _stiffness(modulus, material)
+    E = _stiffness(modulus, material)
+    return Loaded(6 * force * length / (w * t * t) / E, E)
 
 
 # ---------------------------------------------------------------- strips held at both ends
@@ -449,7 +480,7 @@ def pulled_ring(load: float, t: float, b: float, r: float, modulus: float | None
         n, m = s_th / 2, m0 - r / 2 * s_th
         for rho in (ri, ro):
             peak = max(peak, abs(n / A + m * (rho - rn) / (A * e * rho)))
-    return abs(load) * peak / E
+    return Loaded(abs(load) * peak / E, E)
 
 
 # ---------------------------------------------------------------- plates
@@ -553,7 +584,8 @@ def torsion(twist: float | None = None, length: float | None = None, d: float | 
         if twist is not None or length is not None:
             raise ValueError("torsion takes a twist and its length, or a torque, not both")
         _torsion_section(d, d_in, b, t)
-        return math.sqrt(3) * abs(torque) / torsion_torque(1.0, d, d_in, b, t) / _stiffness(modulus, material)
+        E = _stiffness(modulus, material)
+        return Loaded(math.sqrt(3) * abs(torque) / torsion_torque(1.0, d, d_in, b, t) / E, E)
     if twist is None or length is None:
         raise ValueError("torsion needs twist (degrees) and length (mm), or torque= (N mm)")
     if modulus is not None or material is not None:
@@ -692,22 +724,44 @@ def _key(block, kind: str) -> str:
     return f"{kind}:{type(block).__name__}{fields!r}"
 
 
-def record(block, kind: str, what: str, strain: float) -> None:
+def _how(block, strain, motion=None) -> dict:
+    """How a strain arose, for its flex entry (0011): driven "load" and the modulus for a Loaded
+    strain (or a block whose DRIVEN is "load"), its motion, held=True for a block that stays bent.
+    Only what differs from the defaults (deflection-driven, no motion, not held)."""
+    out = {}
+    if isinstance(strain, Loaded):
+        out["driven"], out["modulus_mpa"] = "load", round(strain.modulus, 3)
+    elif getattr(block, "DRIVEN", "deflection") == "load":
+        out["driven"] = "load"
+        out["modulus_mpa"] = round(_modulus(None if getattr(block, "material", None) is None else block.material), 3)
+    if motion is None and callable(getattr(block, "motion", None)):
+        motion = block.motion()
+    if motion is not None:
+        out["motion"] = dict(motion)
+    if getattr(block, "held", False):
+        out["held"] = True
+    return out
+
+
+def record(block, kind: str, what: str, strain: float, motion: dict | None = None) -> None:
     """Note a block's strain and limit in every open recording() (the build record's flex
-    section). check_block() does it; a block with its own check (Tambour.check) calls it."""
+    section). check_block() does it; a block with its own check (Tambour.check) calls it.
+    motion: what the strain was worked out from (flex.motion(); default the block's motion())."""
     _note(block, what=what)
     if _records:
-        entry = {"block": kind, "what": what, "strain": round(strain, 4), **report(block, strain)}
+        entry = {"block": kind, "what": what, "strain": round(strain, 4), **report(block, strain),
+                 **_how(block, strain, motion)}
         entry["limit"] = entry.pop("strain_limit")
         entry["key"] = _key(block, kind)
         for log in _records:
             log.append(dict(entry))
 
 
-def check_block(block, kind: str, what: str, strain: float, fix: str) -> None:
+def check_block(block, kind: str, what: str, strain: float, fix: str, motion: dict | None = None) -> None:
     """A block's strain check: its limit (block_limit), recorded for the build record, refused
-    with check() when over. kind is the block's interface type ("snap-hook")."""
-    record(block, kind, what, strain)
+    with check() when over. kind is the block's interface type ("snap-hook"); motion: what the
+    strain was worked out from (default the block's motion(), if it has one)."""
+    record(block, kind, what, strain, motion)
     check(what, strain, block_limit(block), fix, getattr(block, "material", None), getattr(block, "use", "repeated"),
           getattr(block, "layers", "along"), getattr(block, "max_strain", None) is not None)
 
@@ -730,19 +784,25 @@ def report(block, strain: float | None) -> dict:
 
 
 def check_strain(kind: str, what: str, strain: float, fix: str, material: str | None = None, use: str = "repeated",
-                 layers: str = "along", max_strain: float | None = None) -> dict:
+                 layers: str = "along", max_strain: float | None = None, motion: dict | None = None,
+                 held: bool = False) -> dict:
     """The check a flexing block makes, for a strain a recipe works out itself (a part that bends
     where no block does): against the limit for material, use and layers (makerlib.fit.strain_limit,
     calibrated by a fit profile) or max_strain outright; recorded for the build record's flex
     section (kind: its entry's block type) when it is made while a part is built; refused over the
     limit with check(), the message naming what bends (`what`) and what to change (`fix`).
-    Returns report()'s fields, to put in an interface record.
+    Returns report()'s fields, to put in an interface record (the flex entry the build records
+    has motion, driven and held besides). For the material reports (0011):
+    motion, what the strain was worked out from (flex.motion(0.4, "finger push")); held=True for a
+    part that stays bent in use. A strain from a load-taking formula (a Loaded one) is recorded as
+    load-driven by itself.
 
         rec = flex.check_strain("hole-cap", "the cap's snap ring", flex.cantilever(1.2, 0.4, 6),
-                                "a smaller snap or a longer finger", use="once")
+                                "a smaller snap or a longer finger", use="once",
+                                motion=flex.motion(0.4, "finger push"))
     """
-    blk = _Strain(max_strain=max_strain, material=material, use=use, layers=layers, kind=kind, what=what)
-    check_block(blk, kind, what, strain, fix)
+    blk = _Strain(max_strain=max_strain, material=material, use=use, layers=layers, held=held, kind=kind, what=what)
+    check_block(blk, kind, what, strain, fix, motion)
     return report(blk, strain)
 
 
@@ -758,10 +818,13 @@ class Flexing:
       material    None (the default material, PLA), "PETG", "nylon", ... (fit.materials())
       use         "repeated" (flexed again and again) or "once" (assembled and left)
       layers      "along" (it bends along the printed layers) or "across" (bending them apart)
+      held        True for a block that stays bent in use (a clip clamped on a rod, a spring
+                  under preload): the material report adds creep to it (0011); no check changes
 
     They are keyword-only, after the block's own fields. A block sets KIND (its interface type,
     "snap-hook"), WHAT (what bends, for the message and the record) and FIX (what to change when
-    it bends too far), defines strain(), calls check_strain() at the end of its __post_init__
+    it bends too far), defines strain() (and motion(): what the strain is worked out from, for the
+    material report), calls check_strain() at the end of its __post_init__
     (recorded for the build record, refused over the limit) and puts strain_report() in its
     interface(). A block whose limit has other defaults declares them again, keyword-only:
 
@@ -776,13 +839,20 @@ class Flexing:
     material: str | None = None
     use: str = "repeated"
     layers: str = "along"
+    held: bool = False
     KIND: ClassVar[str] = ""
+    DRIVEN: ClassVar[str] = "deflection"
     WHAT: ClassVar[str] = ""
     FIX: ClassVar[str] = ""
 
     def strain(self) -> float:
         """The block's peak bending strain (a fraction)."""
         raise NotImplementedError
+
+    def motion(self) -> dict | None:
+        """What strain() is worked out from, as flex.motion(value, what, unit), or None (the
+        material report then leaves out how far it may safely go)."""
+        return None
 
     def check_strain(self, strain: float | None = None) -> None:
         """Record the block's strain (strain(), or the one given) against its limit and refuse it

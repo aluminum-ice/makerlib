@@ -148,7 +148,8 @@ def test_recipe_build_and_flex_keys(old, tmp_path):
     new, was = make(ml), make(old)
     for k, v in new.build().items():
         same(v, was.build()[k])
-    added = {"parts", "headroom", "what"}            # 0.22.1: an interface's entry says what bends
+    added = {"parts", "headroom", "what",            # 0.22.1: an interface's entry says what bends
+             "motion", "driven", "modulus_mpa", "held"}  # 0011: how its strain arose
     for n, o in zip(new.flex_report(), was.flex_report()):
         assert {k: v for k, v in n.items() if k not in added} == {k: v for k, v in o.items() if k not in ("what", "margin")}
         assert n["what"]

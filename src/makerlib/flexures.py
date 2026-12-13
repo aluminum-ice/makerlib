@@ -147,6 +147,10 @@ class SnapHook(flex.Flexing):
         or with a gusset wherever along the arm it peaks (flex.gusset_cantilever)."""
         return flex.gusset_cantilever(self.thickness, self.hook, self.catch_at, self.gusset)[0]
 
+    def motion(self) -> dict | None:
+        """The hook pushed back as it passes the edge (`hook`)."""
+        return flex.motion(self.hook, "hook pushed back")
+
     def lead_angle(self) -> float:
         """The lead-in ramp, degrees from the tab's axis."""
         return math.degrees(math.atan2(self.thickness + self.hook - self.tip, self.length - self.catch_at - self.land))
@@ -286,6 +290,10 @@ class FlexTab(flex.Flexing):
 
     def strain(self) -> float:
         return flex.cantilever(self.plate_t, self.travel, self.length)
+
+    def motion(self) -> dict | None:
+        """The tab's travel."""
+        return flex.motion(self.travel, "tab travel")
 
     def _parts(self):
         """The tongue as convex pieces: the pad and the neck (run past the root, cut off later)."""
@@ -471,6 +479,10 @@ class FlexStrip(flex.Flexing):
     def strain(self) -> float:
         return fixed_fixed_strain(self.t, self.travel, self.span)
 
+    def motion(self) -> dict | None:
+        """The strip pushed in at its middle (`travel`)."""
+        return flex.motion(self.travel, "strip pushed in")
+
     def slot_2d(self):
         """The slots' outline, in the plate's plane."""
         one = translate([-self.span / 2, self.width / 2])(square([self.span, self.slot]))
@@ -596,6 +608,10 @@ class DetentBeam(flex.Flexing):
 
     def strain(self) -> float:
         return fixed_fixed_strain(self.t, self.bump, self.length)
+
+    def motion(self) -> dict | None:
+        """The beam pushed in by its bump."""
+        return flex.motion(self.bump, "beam pushed in by the bump")
 
     def _section(self, grow: float = 0.0):
         """The bump's section, x across and y standing for z (the wall at x = c/2)."""
@@ -772,6 +788,10 @@ class SpringClip(flex.Flexing):
         MOLLE clip's 3 mm floor under a 2 mm arm: 0.96 %, not 0.87 %). Without floor_t, as
         before: 1.5 * arm_t * (holds - gap) / (contact - arm_t / 2)^2."""
         return flex.cantilever(self.arm_t, self.holds - self.gap, self.contact - self.arm_t / 2 - (self._floor() - self.arm_t))
+
+    def motion(self) -> dict | None:
+        """The arm pushed open: what it holds less the gap."""
+        return flex.motion(self.holds - self.gap, "arm pushed open")
 
     def profile(self):
         t = self.arm_t
@@ -978,6 +998,10 @@ class SeamClip(flex.Flexing):
         L, a = self.lever()
         return flex.cantilever_on_arm(self.flange_t, self.plate_t, self.barb, L, a)
 
+    def motion(self) -> dict | None:
+        """The flange pushed back by its barb."""
+        return flex.motion(self.barb, "flange pushed back")
+
     def section(self):
         """The clip's section (see the class for its frame)."""
         c, tp, tf = self._c, self.plate_t, self.flange_t
@@ -1114,6 +1138,10 @@ class SnapPeg(flex.Flexing):
         / 2 thick: 1.5x too far and 17 % too thin at the defaults. See arm."""
         return self._strain(self._arm())
 
+    def motion(self) -> dict | None:
+        """Each prong pushed in where the neck touches it (travel())."""
+        return flex.motion(self.travel(), "prong pushed in")
+
     def _rise(self) -> float:
         return 0.0 if self.release >= 90 else self.barb / math.tan(math.radians(self.release))
 
@@ -1220,6 +1248,10 @@ class LivingHinge(flex.Flexing):
 
     def strain(self) -> float:
         return flex.film_bend(self.film, (self.land or self.film) / math.radians(self.fold))
+
+    def motion(self) -> dict | None:
+        """The fold, in degrees (the film's strain grows with it)."""
+        return flex.motion(self.fold, "fold", "°")
 
     def elastic_land(self) -> float:
         """The land that keeps the film within its limit (an elastic hinge), mm."""
@@ -1409,6 +1441,10 @@ class FinGrip(flex.Flexing):
     def strain(self) -> float:
         bend = self.interference / math.sin(math.radians(abs(self.lean)))
         return flex.cantilever(self.t, bend, self.length)
+
+    def motion(self) -> dict | None:
+        """The fins pushed in by the interference."""
+        return flex.motion(self.interference, "interference")
 
     @property
     def i_max(self) -> float:

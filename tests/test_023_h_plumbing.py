@@ -96,10 +96,14 @@ def _strip(rec):
     rec = json.loads(json.dumps(rec, default=str))
     for k in ("built", "library", "clearances"):
         rec.pop(k)
+    for k in ("service", "materials", "sources"):  # 0011: the material report's sections
+        rec.pop(k, None)
     for o in rec["outputs"]:
         o.pop("stl_sha256", None)                # OpenSCAD orders the triangles differently every run
     for e in rec.get("flex", []):
         e.pop("margin", None)                    # 0.25: headroom's deprecated copy is gone
+        for k in ("motion", "driven", "modulus_mpa", "held"):   # 0011: how the strain arose
+            e.pop(k, None)
     return rec
 
 
