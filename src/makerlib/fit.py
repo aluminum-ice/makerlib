@@ -32,7 +32,7 @@ import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
            "materials", "strain_limit", "modulus", "clearance", "hole", "slot", "pocket", "fits",
-           "fit_value", "load_profile", "profile_info"]
+           "fit_value", "load_profile", "profile_info", "strain_overrides"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
 OVERSHOOT = 1.0     # how far a cutting tool runs past the surface it cuts through
@@ -93,12 +93,78 @@ _MATERIALS = {
 # moulded-bar figure: the numbers are the filament datasheets' printed (XY) values where they
 # give one.
 _MODULUS = {
-    "PLA": (3500.0, "filament datasheets give 3-3.6 GPa (NatureWorks 4043D: 3.6); the paracord tensioner's 3500"),
-    "PETG": (2000.0, "filament datasheets give 1.9-2.1 GPa (Eastman Eastar 6763: 2.1)"),
-    "ABS/ASA": (2100.0, "filament datasheets give 1.8-2.4 GPa"),
-    "nylon": (1500.0, "conditioned (printed nylon takes up water): PA12 1.5-1.8 GPa, PA6 about 1 GPa wet, 2.5 dry"),
-    "PC": (2300.0, "filament datasheets give 2.2-2.4 GPa"),
-    "TPU": (26.0, "95A TPU: datasheets give 20-30 MPa (Ultimaker TPU 95A: 26); the beam formulas are rough this soft"),
+    "PLA": (3500.0, "filament datasheets give 2.6-3.4 GPa printed, NatureWorks 4043D 3.6 as resin; the paracord "
+                    "tensioner's 3500"),
+    "PETG": (2000.0, "filament datasheets give 1.8-2.1 GPa (Eastman Eastar 6763: 2.1)"),
+    "ABS/ASA": (2100.0, "filament datasheets give 2.0-2.5 GPa"),
+    "nylon": (1500.0, "below the printed sheets' dry 2.3-2.7 GPa (UltiMaker, Polymaker, Forward AM), for the water "
+                      "printed nylon takes up and the stiffness it loses with it; no sheet read gives a conditioned value"),
+    "PC": (2300.0, "filament datasheets give 2.1-2.5 GPa"),
+    "TPU": (26.0, "95A TPU: the sheets read give 9.2 (Bambu) to 67 MPa (UltiMaker v2.01); the beam formulas are "
+                  "rough this soft"),
+}
+# name: {value: ((source slug, where in it), ...)}: the documents each number above was checked
+# against (makerlib.sources; docs/design/0011 §3.6, docs/materials.md). Where they don't give the
+# number itself, the note says how far off they are: the numbers stay starting points.
+_CITES = {
+    "PLA": {
+        "once": (("prusament-pla", "XY yield 2.9 %"), ("ultimaker-pla", "XY yield 3.4 %, p. 2")),
+        "repeated": (("makerlib-pla-prints", "established"),),
+        "across": (("ultimaker-pla", "Z break 2.0 %; Z/XY strength 0.63"),
+                   ("polymaker-polylite-pla", "Z break 1.8 %; Z/XY strength 0.77")),
+        "modulus": (("polymaker-polylite-pla", "Young's modulus X-Y 3427 MPa"),
+                    ("ultimaker-pla", "tensile modulus XY 3250 MPa"),
+                    ("bambu-pla-basic", "Young's modulus X-Y 2580 MPa"),
+                    ("natureworks-ingeo-4043d", "tensile modulus 3.6 GPa (D882, resin)")),
+    },
+    "PETG": {
+        "once": (("prusament-petg", "XY yield 5.1 %"), ("ultimaker-petg", "XY yield 5.9 %"),
+                 ("ultimaker-cpe", "XY yield 5.3 %"), ("eastman-eastar-6763", "resin yield 4 %")),
+        "repeated": (("bayer-snap-fit-2005", "Table 2: about 60 % of once"),),
+        "across": (("ultimaker-petg", "Z break 1.8 %; Z/XY strength 0.41"),
+                   ("polymaker-polylite-petg", "Z break 3.3 %; Z/XY strength 0.84"),
+                   ("bambu-petg-hf", "Z break 5.1 %; Z/XY strength 0.68")),
+        "modulus": (("polymaker-polylite-petg", "Young's modulus X-Y 2117 MPa"),
+                    ("ultimaker-petg", "tensile modulus XY 1939 MPa"),
+                    ("bambu-petg-hf", "Young's modulus X-Y 1810 MPa"),
+                    ("eastman-eastar-6763", "tensile modulus 2100 MPa (resin)")),
+    },
+    "ABS/ASA": {
+        "once": (("ultimaker-abs", "ABS XY yield 4.1 %"), ("prusament-asa", "ASA XY yield 3.4 %"),
+                 ("ineos-terluran-gp-22", "ABS resin yield 2.6 %"), ("ineos-luran-s-777k", "ASA resin yield 3.3 %")),
+        "repeated": (("makerlib-pla-prints", "level with PLA's"), ("bayer-snap-fit-2005", "Table 2: about 60 % of once")),
+        "across": (("ultimaker-abs", "Z break 2.0 %; Z/XY strength 0.50"), ("polymaker-polylite-asa", "Z break 1.65 %")),
+        "modulus": (("ultimaker-abs", "tensile modulus XY 1962 MPa"), ("polymaker-polylite-abs", "Young's modulus X-Y 2247 MPa"),
+                    ("bambu-abs", "Young's modulus X-Y 2200 MPa"), ("bambu-asa", "Young's modulus X-Y 2450 MPa")),
+    },
+    "nylon": {
+        "once": (("ultimaker-nylon", "XY yield 6.1 %"), ("prusament-pa11", "PA11 XY yield 5.6 %"),
+                 ("bayer-part-mold-design-2005", "moulded PA 4 % dry, 6 % conditioned"),
+                 ("dupont-design-principles-2001", "moulded PA66 4 % dry, 6 % at 50 % RH")),
+        "repeated": (("bayer-snap-fit-2005", "Table 2: about 60 % of once"),),
+        "across": (("polymaker-polymide-copa", "dry Z/XY strength 0.59; Z break 1.3 %"),
+                   ("ultimaker-nylon", "Z/XY strength 0.36; Z break 1.7 %"),
+                   ("forward-am-ultrafuse-pa", "dry Z/XY strength 0.27; Z break 0.8 %")),
+        "modulus": (("ultimaker-nylon", "tensile modulus XY 2331 MPa"),
+                    ("polymaker-polymide-copa", "Young's modulus X-Y 2703 MPa, dry"),
+                    ("forward-am-ultrafuse-pa", "Young's modulus XY 2419 MPa, dry")),
+    },
+    "PC": {
+        "once": (("bayer-snap-fit-2005", "Table 2: Makrolon 4 %"), ("ultimaker-pc", "XY yield 6.1 %"),
+                 ("covestro-makrolon-2405", "resin yield 6.0 %")),
+        "repeated": (("bayer-snap-fit-2005", "Table 2: about 60 % of once"),),
+        "across": (("ultimaker-pc", "Z break 2.0 %; Z/XY strength 0.47"), ("polymaker-polylite-pc", "Z break 2.7 %"),
+                   ("bambu-pc", "Z break 2.1 %")),
+        "modulus": (("ultimaker-pc", "tensile modulus XY 2394 MPa"), ("polymaker-polylite-pc", "Young's modulus X-Y 2497 MPa"),
+                    ("bambu-pc", "Young's modulus X-Y 2110 MPa")),
+    },
+    "TPU": {
+        "once": (("ultimaker-tpu-95a", "no yield; XY break over 560 %"),),
+        "repeated": (("ultimaker-tpu-95a", "no yield; XY break over 560 %"),),
+        "across": (("ultimaker-tpu-95a", "Z break 82.3 %"), ("forward-am-ultrafuse-tpu-95a", "Z break 192 %"),
+                   ("bambu-tpu-95a", "Z/XY strength 0.78")),
+        "modulus": (("bambu-tpu-95a", "Young's modulus X-Y 9.2 MPa"), ("ultimaker-tpu-95a", "tensile modulus XY 67 MPa")),
+    },
 }
 _ALIASES = {"PLA+": "PLA", "ABS": "ABS/ASA", "ASA": "ABS/ASA", "PA": "nylon", "PA6": "nylon",
             "PA12": "nylon", "NYLON": "nylon", "PCTG": "PETG", "TPE": "TPU"}
@@ -126,7 +192,14 @@ def material_name(name: str | None) -> str:
 
 def _strain_profile() -> dict:
     """The profile's strain section, by table name: {"material": name or None, NAME: {once, repeated, across}}."""
-    s = _profile.get("strain") or {}
+    return strain_overrides(_profile.get("strain"))
+
+
+def strain_overrides(section: dict | None) -> dict:
+    """A fit profile's strain section (as loaded, or as a build record's fit_profile keeps it) by
+    table name: {"material": name or None, NAME: {once, repeated, across, modulus}}, the values it
+    sets for each material (makerlib.plastics marks those limits "calibrated")."""
+    s = section or {}
     out: dict = {"material": None}
     if s.get("material") is not None:
         out["material"] = material_name(s["material"])
@@ -177,7 +250,12 @@ def _check_strain_section(s, where) -> None:
 
 
 def materials() -> dict:
-    """The strain-limit table in effect (after any profile), for build records and --schema."""
+    """The strain-limit table in effect (after any profile), for build records and --schema.
+
+    Each material's once, repeated and across limits, its Young's modulus, the notes on where they
+    come from (source, modulus_source), and `sources`: for each value, the documents it was checked
+    against, [{"slug", "where"}] (makerlib.sources; [] where the fit profile sets it). All of it,
+    with the links, is in docs/materials.md."""
     over = _strain_profile()
     out = {}
     for k, (once, rep, across, src) in _MATERIALS.items():
@@ -186,7 +264,9 @@ def materials() -> dict:
                   "across": float(o.get("across", across)),
                   "source": "fit profile" if set(o) - {"modulus"} else src,
                   "modulus_mpa": float(o.get("modulus", _MODULUS[k][0])),
-                  "modulus_source": "fit profile" if "modulus" in o else _MODULUS[k][1]}
+                  "modulus_source": "fit profile" if "modulus" in o else _MODULUS[k][1],
+                  "sources": {v: [] if v in o else [{"slug": slug, "where": where} for slug, where in _CITES[k][v]]
+                              for v in _STRAIN_KEYS}}
     return out
 
 

@@ -7,6 +7,9 @@ Modules
   fit       clearances (EPS, clearance(), hole(), slot(), pocket(), fit profiles; FIT_NAMES, "press" to "pip"),
             strain limits by material (strain_limit, materials: once / repeated, along / across the layers),
             modulus (by material, profile-settable), fit_value (a fit name or mm)
+  plastics  material reports (docs/design/0011): report(record), each part's flexing features in every printed,
+            moulded and filled plastic, service-environment flags and a recommendation; python -m makerlib.plastics
+  sources   where every material number comes from (makerlib.sources.SOURCES, by slug); docs/materials.md
   flex      beam strain formulas (cantilever, tapered_cantilever, cantilever_sections, gusset_cantilever,
             fixed_beam, c_ring, film_bend, deflection_for, ring_ovalize, ring_stretch, clamped_plate, torsion
             (torque=), pulled_ring, cantilever_load, cantilever_on_arm), the

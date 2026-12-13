@@ -1,6 +1,6 @@
 # 0011: Material reports: how each part fares in each plastic, printed and moulded
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Implemented:** –
 - **Supersedes:** –
 
@@ -63,7 +63,9 @@ For each part:
    stay bent (`held`, §3.2).
 3. **Recommendation.** The printed materials that pass every flexing feature as designed and raise
    no environment flag, ordered by their smallest headroom. If none passes, it says so and names
-   the nearest, with what fails.
+   the nearest, with what fails. TPU is left out of the order and named after it when it passes:
+   its limits say where the beam formulas stop, and a part about 100 times softer is rarely the
+   part that was designed.
 4. **Against moulded.** If the recipe names the likely moulded original, the best printed choice's
    safe motion as a fraction of the original's, e.g. "printed nylon: 71 % of moulded acetal's
    repeated push along the layers, 43 % across". Otherwise the comparison covers every moulded material.
@@ -72,18 +74,21 @@ For each part:
    estimates, and points to `examples/strain_coupon` for calibrating them.
 
 A part with no flexing blocks and no declared environment gets a short report saying so. It also
-says that makerlib doesn't model strength under load (§7).
+says that makerlib doesn't model strength under load (§7). A part with a `held` block gets
+environment rows even with no environment declared, because creep holds everywhere.
 
 ### 3.2 What the flex entries gain
 
 Three optional fields on each `flex` entry. Older records without them still produce a report,
 with less in it:
 
-- **`driven`**: `"deflection"` (the default) or `"load"`. A deflection-driven strain (a snap pushed
+- **`driven`**: `"deflection"` (the default, and then left out of the entry) or `"load"`, with
+  `modulus_mpa`, the modulus the strain was worked out with, so the record holds E_built itself. A deflection-driven strain (a snap pushed
   over a lip, a ring opened by a set amount) depends only on the geometry, so the report keeps the
   strain and swaps the limit. A load-driven strain (`cantilever_load`, `pulled_ring`,
   `torsion(torque=)`) scales as 1/E, so the report uses strain × E_built / E_material, with E from
-  the modulus table (0004). The flex functions that take a load set it. A `Flexing` block that uses
+  the modulus table (0004). The flex functions that take a load set it: they return a `flex.Loaded` strain, a float that
+  carries its modulus, and a check made with one records it as load-driven. A `Flexing` block that uses
   one sets `driven = "load"`.
 - **`motion`**: `{"value": 3.0, "unit": "mm", "what": "tip push"}`, the deflection, opening or twist
   the strain was computed from, in the block's own terms. Blocks pass it to `check_block`, and
@@ -107,7 +112,7 @@ r.service(environment="car interior", moulded_as="acetal")
 r.service(part="spring", environment="indoors")       # one part elsewhere
 ```
 
-- **`environment`**: one name from a small table in `makerlib.materials`, each with a maximum and a
+- **`environment`**: one name from a small table in `makerlib.plastics`, each with a maximum and a
   minimum temperature and whether it is wet or in sunlight. The proposed names are "indoors" (the
   default), "car interior", "outdoors", "bathroom", "dishwasher" and "freezer". An unknown name is
   refused with the list of known ones.
@@ -118,7 +123,7 @@ r.service(part="spring", environment="indoors")       # one part elsewhere
 
 ### 3.4 The tables
 
-All new data lives in `makerlib.materials`, next to `fit`'s strain and modulus tables, and **every
+All new data lives in `makerlib.plastics`, next to `fit`'s strain and modulus tables, and **every
 value carries its source**, as `fit`'s do. The IDs below are §10's. A value seen only in a search
 snippet or a mirror's text extraction stays out, and so does a value no source gives. A cell says
 "not stated" rather than guess.
@@ -259,7 +264,7 @@ From the tables, as a test fixture:
   `stl/<out>.materials.md` for a single-part build. It is written with the build record, and
   `--no-materials-report` turns it off.
 - **A `materials` section in the build record**, with the same rows as data, for tools and figures.
-- **`makerlib.materials.report(record) -> dict`** and **`python -m makerlib.materials
+- **`makerlib.plastics.report(record) -> dict`** and **`python -m makerlib.plastics
   <build.json>...`** to regenerate reports for builds that already exist.
 
 Example: the spring of the magnets design's `sprung` variant. It is pressed flat (deflection-driven)
@@ -291,24 +296,25 @@ Every number makerlib ships about a material carries a link to where it came fro
 what a reader sees.
 
 - **`makerlib.sources`**, a registry: one entry per document, keyed by a stable slug (§10's IDs
-  become slugs: `basf-snap-fit-1`, `bayer-snap-fit-2005`, ...). Each entry holds the title, the
+  become slugs: `basf-snap-fit-2003`, `bayer-snap-fit-2005`, ...). Each entry holds the title, the
   issuer, the edition or date, the URL of the copy that was read, the issuer's own URL when the copy
   is hosted by someone else, an archived URL (web.archive.org) where one exists, and the date it was
   read. Documents behind a paywall or a login keep their public page's URL (a DOI, a standard's
   store page).
-- **Every value cites.** Each value in `makerlib.materials`' tables, and in `fit`'s strain and
+- **Every value cites.** Each value in `makerlib.plastics`' tables, and in `fit`'s strain and
   modulus tables, names one or more source slugs and where in each (a table, a page). The free-text
   notes stay, for the reasoning ("repeated 60 % of once"). `fit`'s "the guides" and "filament
-  datasheets" become slugs; PLA's established 2 % cites the prints it came from: a registry entry of its
+  datasheets" become slugs (the moduli from the datasheets' own Young's modulus rows; nylon's
+  1500 MPa and TPU's 26 MPa are no sheet's figure, and their notes give the range the sheets do); PLA's established 2 % cites the prints it came from: a registry entry of its
   own, linking the designs whose snaps were printed and tested, with `examples/strain_coupon` for
   anyone checking it on their printer. A value seen only in a search snippet, in a document not
   read, or only in mirror text, doesn't ship.
 - **Build records.** The `materials` section names each row's slugs, and a `sources` section lists
   every slug the record uses with its title and links, so a record explains itself without makerlib
   installed.
-- **Reports.** Each value in a `.materials.md` report has a footnote, and the report ends with
-  its sources as links.
-- **Documentation.** `docs/materials.md`, generated from the tables (`python -m makerlib.materials
+- **Reports.** Each row of values in a `.materials.md` report has footnotes for the sources its
+  values come from, and the report ends with its sources as links.
+- **Documentation.** `docs/materials.md`, generated from the tables (`python -m makerlib.plastics
   --doc`), lists every material, every value and its source links, and every source with what it
   backs. `make lint` checks that the committed file matches the code, the way
   `tools/design_index_check.py` checks the design index. The README's module table links to it,
@@ -348,9 +354,13 @@ Tools that read build records ignore keys they don't know.
 
 - **Rebuild once per material.** The geometry doesn't change with the material, so every rebuild
   would give the same mesh. It would also take N times as long and still need the moulded table.
-- **Another module name.** `makerlib.materials` sits beside the existing `fit.materials()`,
-  which returns the strain table. `makerlib.report` was considered, but it is too general for a
-  library that also reports strains and fits. The name is open until this doc is accepted.
+- **Another module name.** The draft proposed `makerlib.materials`, beside the existing
+  `fit.materials()`. But makerlib re-exports `fit.materials()` as `makerlib.materials`, and
+  designs call it (`from makerlib import materials`, `choices=list(materials())`): a submodule of
+  that name would replace the function the moment anything imported it. So the module is
+  `makerlib.plastics`, decided on acceptance. `makerlib.report` was considered, but it is too
+  general for a library that also reports strains and fits. The files keep the draft's names
+  (`.materials.md`, `docs/materials.md`).
 - **A separate tool outside makerlib.** It would need makerlib's tables and models anyway, and the
   report would drift from the checks it explains. `report(record)` already gives the separable
   part.
@@ -381,9 +391,9 @@ Tools that read build records ignore keys they don't know.
 - `LivingHinge` in its yielding regime is reported by suitability. TPU rows carry their note.
 - Environment flags at each threshold, just inside and just outside. Unknown `environment` and
   `moulded_as` names are refused with the known list.
-- Every table value, in `makerlib.materials` and in `fit`, cites at least one slug that exists in
+- Every table value, in `makerlib.plastics` and in `fit`, cites at least one slug that exists in
   `makerlib.sources`, and every source has an https URL and a read date (offline: no fetching).
-- `docs/materials.md` matches `python -m makerlib.materials --doc`; a changed value without a
+- `docs/materials.md` matches `python -m makerlib.plastics --doc`; a changed value without a
   regenerated doc fails `make lint`.
 - A build record's `sources` holds exactly the slugs its rows use, with their links, and a report
   ends with the same list.
@@ -394,7 +404,7 @@ Tools that read build records ignore keys they don't know.
 ## 9. Migration
 
 Nothing to change in existing designs: their next build writes reports, and
-`python -m makerlib.materials stl/*.build.json` writes them for builds that already exist. `fit`'s
+`python -m makerlib.plastics stl/*.build.json` writes them for builds that already exist. `fit`'s
 source notes gain slugs in the same release; what `fit.materials()` returns gains a `sources` key
 and keeps its `source` text. Blocks
 gain `motion` and `driven` in the implementation. Until a block passes `motion`, its rows show

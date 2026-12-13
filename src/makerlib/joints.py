@@ -299,6 +299,10 @@ class LipJoint(_flex.Flexing):
         t = self.ring_t if self.swap is None else max(self.ring_t, self.wall - self.recess_t)
         return self._bead_strain(t)
 
+    def motion(self) -> dict | None:
+        """The bead pushed past the lip, less half the fit (None with no bead)."""
+        return _flex.motion(self.bead - clearance(self.fit) / 2, "bead pushed past the lip") if self.bead else None
+
     def _bead_strain(self, t: float) -> float:
         flex = self.flex if self.flex is not None else self.gap + self.lip_h / 2
         return _flex.cantilever(t, self.bead - clearance(self.fit) / 2, flex)

@@ -37,6 +37,12 @@ can still be watertight, just wrong. So a build fails on any "ERROR:" line OpenS
 OpenSCADError that lists the lines, and the file OpenSCAD wrote is removed.
 Recipe(..., allow_openscad_errors=True) or --allow-openscad-errors keeps the file instead, and
 lists the lines in its build record (outputs[].openscad_errors).
+Material reports (docs/design/0011): every build also writes <dir>/stl/<stem>.materials.md per part,
+named like the part's STL, saying how its flexing features and declared service (r.service:
+environment, moulded_as) would fare in other plastics; the build record gets the same rows as data
+(`materials`), the documents they come from (`sources`) and the declaration (`service`).
+--no-materials-report writes no .materials.md files. See makerlib.plastics.
+
 Recipes are importable too: r.build(wall=2) returns {part: solid2 object} without touching the CLI,
 each part wrapped in let($fn = ...) with its own resolution (nothing global is set).
 """
@@ -116,10 +122,17 @@ def facets(r: float, fn: int | None = None, fa: float = 12.0, fs: float = 2.0) -
 # the built-in command-line options' names and dests: a parameter can't take them (its flag or its
 # dest would clash with the option's, which argparse only finds when the command line is parsed)
 RESERVED = frozenset({"params", "all", "all_variants", "fit_profile", "part", "out", "outdir", "stl", "tmf",
-                      "check", "allow_openscad_errors", "schema", "help"})
+                      "check", "allow_openscad_errors", "schema", "help", "no_materials_report"})
 
 
-_ADOPT = object()           # Recipe._flex: an interface's entry, not yet matched to a block built
+def _plastics():
+    """makerlib.plastics, imported when first used (so `python -m makerlib.plastics` finds it unloaded)."""
+    from . import plastics
+    return plastics
+
+
+_ADOPT = object()
+_HOW = ("driven", "modulus_mpa", "motion", "held")   # a flex entry's optional fields (makerlib.flex._how)           # Recipe._flex: an interface's entry, not yet matched to a block built
 
 
 class Params(dict):
@@ -192,6 +205,7 @@ class Recipe:
         self.part_when: dict[str, object] = {}
         self._interfaces: list = []
         self._interface_parts: list = []
+        self._service: dict = {"environment": None, "moulded_as": None, "parts": {}}
         self.param("fn", fn, "", "render", "circle resolution ($fn)", 8, 512)
 
     @property
@@ -258,6 +272,49 @@ class Recipe:
         self._interfaces.append(fn_or_dict)
         self._interface_parts.append(part)
         return fn_or_dict
+
+    def service(self, environment: str | None = None, moulded_as: str | None = None, part: str | None = None):
+        """Where the parts will be used, for their material reports (docs/design/0011): a service
+        environment (makerlib.plastics.ENVIRONMENT_NAMES: "indoors", "car interior", "outdoors",
+        "bathroom", "dishwasher", "freezer"), and the moulded plastic the original was likely made of
+        (makerlib.plastics.MOULDED_NAMES: "acetal", "nylon 6, dry", "ABS", "PC", ...), for the whole
+        recipe or, with part=, for one part. Unknown names are refused with the known ones. It
+        changes no check and no geometry: the report advises, the recipe's material decides.
+
+            r.service(environment="car interior", moulded_as="acetal")
+            r.service(part="spring", environment="indoors")      # one part elsewhere
+        """
+        decl = {}
+        if environment is not None:
+            decl["environment"] = _plastics().environment(environment)
+        if moulded_as is not None:
+            decl["moulded_as"] = _plastics().moulded(moulded_as)
+        if part is None:
+            self._service.update(decl)
+        else:
+            self._service["parts"].setdefault(part, {}).update(decl)
+        return self
+
+    def service_info(self) -> dict:
+        """The service declared (r.service), as the build record's `service` section stores it:
+        {"environment", "moulded_as", "parts": {part: {...}}}. A part named that the recipe doesn't
+        have is refused."""
+        unknown = sorted(set(self._service["parts"]) - set(self.parts))
+        if unknown:
+            raise ValueError(f"r.service(part=...): no part {', '.join(map(repr, unknown))} in this recipe "
+                             f"(its parts: {', '.join(self.parts)})")
+        return {"environment": self._service["environment"], "moulded_as": self._service["moulded_as"],
+                "parts": {k: dict(v) for k, v in self._service["parts"].items()}}
+
+    def material_report(self, parts=None, **overrides) -> dict:
+        """The material report a build with these parameters would give (makerlib.plastics.report
+        of its record, with the flex section flex_report() gives), without writing anything."""
+        p = self.resolve(**overrides)
+        record = self._record(p, None)
+        record["flex"] = self.flex_report(parts, **overrides)
+        names = self.active_parts(p) if parts in (None, "all") else [parts] if isinstance(parts, str) else parts
+        record["outputs"] = [{"part": n} for n in names]
+        return _plastics().report(record)
 
     def part(self, name: str = "main", fn: int | None = None, when=None):
         """Register a part. fn = this part's default $fn when --fn is not given (ported parts keep
@@ -385,7 +442,9 @@ class Recipe:
                 "version": self.version, "library": f"makerlib {__version__}", "parts": list(self.parts),
                 "params": self.spec, "rules": [m for _, m in self.rules],
                 "interfaces_at_defaults": self.interfaces(self.defaults()), "fits": _fit.fits(),
-                "materials": _fit.materials(), "default_material": _fit.material_name(None)}
+                "materials": _fit.materials(), "default_material": _fit.material_name(None),
+                "service": {**self.service_info(), "environments": list(_plastics().ENVIRONMENT_NAMES),
+                            "moulded": list(_plastics().MOULDED_NAMES)}}
 
     # ---------- command line ----------
     def _parser(self):
@@ -422,6 +481,8 @@ class Recipe:
         o.add_argument("--check", action="store_true", help="validate the rendered mesh (implies --stl)")
         o.add_argument("--allow-openscad-errors", action="store_true",
                        help="keep a part OpenSCAD printed ERROR lines for (listed in the build record) instead of failing")
+        o.add_argument("--no-materials-report", action="store_true",
+                       help="write no <part>.materials.md reports (the build record keeps its materials section)")
         o.add_argument("--schema", action="store_true", help="print the parameter schema as JSON and exit")
         return ap
 
@@ -500,8 +561,13 @@ class Recipe:
                 _write_record(rec_path, record)
                 sys.exit(2)
             record["outputs"].append(out)
+        rep = _plastics().report(record)
+        record["materials"], record["sources"] = rep["parts"], rep["sources"]
         _write_record(rec_path, record)
         print(rec_path)
+        if not getattr(a, "no_materials_report", False):
+            for f in _plastics().write_reports(record, stl_dir, rep):
+                print(f)
         return record
 
     def _record(self, p, pfile, records=None) -> dict:
@@ -519,7 +585,7 @@ class Recipe:
             "strain_limits": {k: {u: v[u] for u in ("once", "repeated", "across")} for k, v in _fit.materials().items()},
             "default_material": _fit.material_name(None),
             "interfaces": [rec for _, rec in records], "flex": _flex_entries(records, {}), "license": self.license,
-            "lineage": self.lineage, "outputs": [],
+            "lineage": self.lineage, "service": self.service_info(), "outputs": [],
         }
 
 
@@ -565,13 +631,16 @@ def _flex_entries(records, logs: dict) -> list[dict]:
     {part: [flex.recording() entries]}). See Recipe._flex for the entries."""
     out, keys = [], []
 
-    def add(part, block, id, what, strain, limit, material, use, layers, key, regime=None):
+    def add(part, block, id, what, strain, limit, material, use, layers, key, regime=None, src=None):
         headroom = round(1 - strain / limit, 3) if limit else None
         o = {"part": part, "parts": [] if part is None else [part], "block": block, "id": id,
              "what": what, "strain": strain, "limit": limit, "headroom": headroom,
              "material": material, "use": use, "layers": layers}
         if regime is not None:
             o["regime"] = regime
+        for k in _HOW:                                 # how the strain arose (0011), where recorded
+            if src and k in src:
+                o[k] = src[k]
         out.append(o)
         keys.append(key)
 
@@ -590,7 +659,7 @@ def _flex_entries(records, logs: dict) -> list[dict]:
                     used_by(o, part)
                 continue
             add(part, rec.get("type"), rec.get("id"), rec.get("what"), rec["strain"], rec["strain_limit"],
-                rec.get("material"), rec.get("use"), rec.get("layers"), _ADOPT, rec.get("regime"))
+                rec.get("material"), rec.get("use"), rec.get("layers"), _ADOPT, rec.get("regime"), rec)
     for part, log in logs.items():
         for e in log:
             k = e.get("key")
@@ -604,9 +673,12 @@ def _flex_entries(records, logs: dict) -> list[dict]:
                         keys[i] = k                    # an interface's block: this one, from now on
                     used_by(o, part)
                     o["what"] = o["what"] or e["what"]
+                    for h in _HOW:
+                        if h in e and h not in o:
+                            o[h] = e[h]
                 continue
             add(part, e["block"], None, e["what"], e["strain"], e["limit"], e["material"], e["use"], e["layers"], k,
-                e.get("regime"))
+                e.get("regime"), e)
     return out
 
 

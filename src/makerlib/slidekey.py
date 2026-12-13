@@ -244,6 +244,10 @@ class SlideKey(_flex.Flexing):
             return 0.0
         return _flex.fixed_beam(self.detent_t, self.detent, self.detent_l, "fixed")
 
+    def motion(self) -> dict | None:
+        """The detent strip pushed in by the bump (None without a detent)."""
+        return _flex.motion(self.detent, "detent strip pushed in") if self.detent else None
+
     # -- sections
     def _male_pts(self, base: float = 0.0):
         a, h, H1, H, k = self.neck_w / 2, self.head_w / 2, self.neck_l, self.height, self.corner
