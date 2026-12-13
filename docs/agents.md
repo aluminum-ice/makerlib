@@ -1,48 +1,32 @@
 # Working with an AI agent
 
-makerlib works by hand: a recipe is a short Python file, and the command line, the strain checks
-and the build records are there whoever writes it. But it was shaped by designs built with an AI
-coding agent, and that's where it pays off most. Rebuilding a download takes measurement and
-iteration ([working backward from an STL or 3MF](../README.md#working-backward-from-an-stl-or-3mf)):
-slice, fit a circle, guess the block, build, subtract, fix, build again. An agent does
-that tirelessly, and makerlib keeps it honest:
+This guide shows how to use makerlib with an AI coding agent: what to set up, what to ask for, and
+how to check what comes back, for eight jobs: rebuilding a download, adapting it, improving it,
+making parts that mate, making sizes parametric, designing something new, supervising an agent,
+and running several at once.
 
-- **A size that won't work is refused, with what to change.** Rules (`r.rule`) and strain checks
-  stop the build with a message that says what to change. An aquarium inlet cover's downloaded
-  snap tabs, 2.7 mm thick, get "the snap tabs would bend too far or their shape doesn't work: a
-  thinner tab, a smaller hook or a shorter gusset (--gusset-h), or a tougher material's
-  --max-strain". An agent can act on that, where a silently wrong STL would teach it nothing.
-- **A rebuild is proven by subtraction, not by looks.** [`examples/reverse/compare.py`](../examples/reverse) lines the
-  rebuild up with the original and measures the difference by height. "Looks right" doesn't
-  converge; a number does. A car-seat latch guide rebuilt from a 3D scan came within 0.13 mm of
-  the scan (median), region by region.
-- **Every STL has a record.** The build record says exactly which parameters, library version,
-  clearances and strains made it, so you can check an agent's claims rather than trust them.
-- **Recipes are small and declarative.** Named parameters with units and ranges, `--schema` for
-  the whole interface as JSON, and tests through `makerlib.testing`: an agent can read a design
-  before changing it.
+Each section gives the steps, a sample prompt and what to ask for back. The examples are real
+designs built on makerlib with Claude Code; nothing here depends on one agent.
 
-The agent does the measuring and the typing. You decide what the part is for, look at the
-renders, and print it. Nothing here replaces the print: a part that passes every check can still
-fit badly on the real thing.
+makerlib also works without an agent. Its parts that matter most here are the ones that let you
+check an agent's work: rules and strain checks that refuse a bad size with the reason, a
+comparison by subtraction, tests that intersect parts, and a build record next to every STL.
 
-## What the agent needs
+## Before you start
+
+### What the agent needs
 
 - **A shell in the design's folder**, able to run Python and OpenSCAD (`openscad --version`), with
   makerlib installed in the design's virtual environment ([README, "Setting up"](../README.md#setting-up)).
-  With the `mesh` extra for rebuilds: [`examples/reverse`](../examples/reverse) needs trimesh and
+  For rebuilds, the `mesh` extra: [`examples/reverse`](../examples/reverse) needs trimesh and
   manifold3d.
-- **A way to see images.** Renders and comparison plots catch what numbers miss (a feature on the
-  wrong face, a mirrored part). Agents that can read PNGs should be asked to look at every render
-  they make.
-- **The original files**, for a rebuild: the STL or 3MF, and the designer's page for its
-  licence.
-- **Project instructions** the agent reads at the start of every session: an `AGENTS.md` (or
-  `CLAUDE.md` for Claude Code) at the root of the design's repository. A starting point is below.
+- **A way to see images.** Renders catch what numbers miss: a feature on the wrong face, a
+  mirrored part. If the agent can read PNGs, ask it to look at every render it makes.
+- **The original files**, for a rebuild: the STL or 3MF, and the designer's page for its licence.
+- **Project instructions** it reads at the start of every session: an `AGENTS.md` (or `CLAUDE.md`
+  for Claude Code) at the root of the design's repository.
 
-This guide was written from designs built with Claude Code. Nothing in it depends on one agent.
-
-## Project instructions
+### Project instructions
 
 Put this in the design repository's `AGENTS.md` / `CLAUDE.md` and adjust it:
 
@@ -66,108 +50,293 @@ README before writing one, and `python <recipe>.py --schema` before changing one
 - Never commit, push or publish without being asked.
 ```
 
-## Workflows and sample prompts
+## 1. Rebuild a downloaded 3MF or STL
 
-Each prompt is a starting point: name the real part, the real sizes and what matters. The
-better the brief, the fewer rounds.
+A download is a finished object: triangles, with no dimensions and no intent. A rebuild turns it
+into a recipe, with every size a parameter, checked against the original. A 3MF is the better
+start: it keeps each object separate, where an STL is one mesh.
 
-### A new design from a description
+The steps, as the README's ["Working backward from an STL or
+3MF"](../README.md#working-backward-from-an-stl-or-3mf) describes them:
 
-> Design a screwless tower for a Kubernetes cluster of 2 to 5 Raspberry Pi 5s, using makerlib.
-> Each Pi stays in its existing case (../raspberry_pi_5, unmodified), one per tray. The tower
-> stands on a cradle that holds the TP-Link TL-SG1005P PoE switch powering them (99.8 × 98 × 25
-> mm on its spec sheet: measure mine), its ports facing the Pis' Ethernet so each Pi needs one
-> short cable. Trays snap onto each other on split pegs; the switch slides in and is held by a
-> spring latch, no screws or tools anywhere. Leave every port of the Pis and the switch open, vent
-> the switch, and clip the cables down the back. Make the number of trays and the switch's size
-> parameters, with ranges, and write a rule for every size that would break it. Check every
-> flexing part's strain for PLA. Build it with `--stl`, show me renders of the tower assembled and
-> exploded, and the build record's numbers.
+1. **Open it and find the parts.** A 3MF is a zip: list its objects, render each, and say what it
+   is. Many hold empty slivers from the export; a part's real body is its biggest. An STL is one
+   mesh: split it into connected bodies first.
+2. **Measure.** `examples/reverse/analyze.py` gives the size, the cross-section area by height
+   (where the profile is steady, changing or steps) and the outlines at any slice, named: circle,
+   rectangle, rounded rectangle, teardrop.
+3. **Name the blocks.** Each feature as a makerlib block, with the numbers the designer probably
+   typed: 12 mm, not 11.97.
+4. **Write the recipe.** Parameters with units and ranges, rules for sizes that can't work.
+   `--stl` writes the parts and their build record.
+5. **Subtract.** `examples/reverse/compare.py` lines the rebuild up with the original and
+   measures what's only in each, by height. Fix the band with the most, and repeat. Stop when
+   what's left is a few mm³ spread evenly: that's facets, not a shape.
+6. **Check it works.** Matching volumes isn't the same as working. Render it, and test the parts
+   against each other (section 4): a lid that swings, a latch that snaps.
 
-### Rebuild a downloaded STL or 3MF
+**Sample prompt.**
 
 > Rebuild download/rugged_box.3mf, a hard case from MakerWorld, as a makerlib recipe you size
-> from the space inside. It's a base and a lid on a pinned hinge, two over-centre clip latches, a
-> handle and six printed pins. Follow the five steps in makerlib's README ("Working backward from
-> an STL or 3MF"): find every object in the 3MF and say what it's for, measure it with
-> examples/reverse/analyze.py, slice it where its profile changes, name each feature as a
-> makerlib block with the designer's likely numbers, write the recipe, and prove it with
-> compare.py (change its rebuild() to build this recipe). Report the difference by height after
-> each pass, and stop when what's left is facet residue, not a shape. Then render the closed box
-> and check the latches work the way a case's latches do, not just that the volumes match. Its
-> licence is MakerWorld's Standard Digital File License: personal use, so keep the rebuild
-> private and credit the designer.
+> from the space inside. Follow makerlib's README, "Working backward from an STL or 3MF": list
+> every object in the 3MF and say what it's for, measure each with examples/reverse/analyze.py,
+> name each feature as a makerlib block with the designer's likely numbers, write the recipe, and
+> prove it with compare.py (change its rebuild() to build this recipe). Report the difference by
+> height after each pass, and stop when what's left is facet residue. Then render the box open
+> and closed, and test that the lid swings and the latches snap over their pins. Its licence is
+> MakerWorld's Standard Digital File License, personal use only: keep the rebuild private and
+> credit the designer.
 
-### A batch of downloads
+**Ask for back:** the list of objects and what each is; the difference after each pass, with the
+table by height; renders; the build record; the fit tests. A rugged case from MakerWorld came
+back in 45 minutes as a recipe whose base differs from the original by 0.96 % of its volume and
+whose lid by 3.1 %: a bigger padlock tab, and no logo on the lid.
 
-> download/ holds 22 designs I want as makerlib recipes. Don't rebuild anything yet. First
-> analyse all of them: what each is, its licence, the blocks it would need, and which blocks
-> makerlib lacks. Group the ones that are the same idea. Then propose which library additions
-> would serve several designs at once, and the order to rebuild in. Show me a contact sheet of
-> renders of the originals.
+## 2. Modify a rebuild for something it wasn't made for
 
-### Several downloads of the same idea
+Once a design is a recipe, adapting it is a change to its inputs, not to a mesh. A laser
+engraver jig that holds an AirPods Pro 2 case became one for the AirPods Pro 3:
 
-> These four downloads are all cup drains for laundry-detergent jugs: each screws onto the
-> jug's neck and holds the measuring cup upside down so it drips back in. Don't rebuild each
-> one. Compare them (the thread, the plug in the neck, how the cup sits, printability), then
-> write one recipe that takes the best idea from each: the jug's thread as parameters, and a
-> params/*.yaml for each brand family (Tide, Gain and Downy; Persil, Purex and Xtra; Era;
-> Kirkland; Sun and All). Say which idea came from which design, credit all four, and check
-> their licences: a share-alike licence decides the recipe's.
+1. **Read the interface first:** `python <recipe>.py --schema` lists every parameter with its
+   unit, default and range. The jig's pocket, collar and laser focus heights all follow from one
+   input, the case's size.
+2. **Add the new thing as sourced data**, not as numbers in the code: one entry in the recipe's
+   table of cases, with where the size came from (Apple's spec page).
+3. **Add a preset**, a `params/*.yaml` that names the case. The old presets stay as they were.
+4. **Build everything** (`--all --stl`) and compare the build records: what moved, and by how
+   much. Here, the three focus heights.
 
-### A new size of an existing design
+**Sample prompt.**
 
 > Add a variant of the AirPods Pro 2 laser jig for the AirPods Pro 3. Read the recipe and
-> `--schema` first. Take the Pro 3 case's size from Apple's spec page and check the model exists
-> before you start. Put the sizes in params/airpods/airpods_pro_3.yaml, let the collar, seats and laser
-> focus heights follow from them, build `--all --stl`, and show me the two jigs side by side and
-> the focus heights from the build record. Don't change the Pro 2 variant.
+> `--schema` first. Take the Pro 3 case's size from Apple's spec page, check the model exists,
+> and add it to the recipe's table of cases with its source. Put the preset in
+> params/airpods/airpods_pro_3.yaml and let the collar, pocket and focus heights follow from it.
+> Build `--all --stl`, show me the two jigs side by side, and the focus heights from both build
+> records. Don't change the Pro 2 preset.
 
-### A build refused for strain
+**Ask for back:** the source of every new number, both jigs rendered together, and the build
+records' differences.
+
+## 3. Improve a design: weak spots and wasted plastic
+
+A rebuild is a chance to fix what the original got wrong. Two kinds of improvement go well with an
+agent: finding parts that will break, and doing the same job with less.
+
+### Find the weak spots
+
+Every flexing part makerlib builds (snap tabs, latches, clips, springs, living hinges) has its
+bending strain worked out and checked against its material's limit. The build record's `flex`
+section lists each one with its headroom. Read it before anything else: the parts that run
+closest to their limit are where a print fails first.
+
+When a size would bend a part past its limit, the build is refused with what to change. That
+message is a finding, not an obstacle: don't let the agent raise the limit to get past it.
+
+**Sample prompt.**
 
 > The aquarium inlet cover's build fails with the downloaded tab's 2.7 mm thickness: "the snap
-> tabs would bend too far or their shape doesn't work". Don't raise the limit. Work out the
-> tab's strain as the hook passes the inlet's edge, by the formula and by beam theory along the
-> arm with its root gusset, then propose two or three changes (a thinner tab, a smaller hook, a
-> longer arm, a smaller gusset) with the strain each gives and what each costs. Keep everything
-> the inlet touches where it is, so the cover still fits. Show me the build record's flex entry
-> for the one you pick.
+> tabs would bend too far". Don't raise the limit. Work out the tab's strain as the hook passes the
+> inlet's edge, then propose two or three changes (a thinner tab, a smaller hook, a longer arm, a
+> smaller gusset) with the strain each gives and what each costs. Keep everything the inlet
+> touches where it is, so the cover still fits. Show me the build record's flex entry for the one
+> you pick.
 
-### Parts that mate
+To review a design that builds, ask for the flex section ranked by headroom, walls thinner than
+two lines of the nozzle, overhangs past 45° and fits that depend on an unstated clearance, ranked
+by what fails first. A check that's missing counts too: a part that flexes but has no `flex`
+entry hasn't been checked at all.
 
-> The rugged box's latches hang from pins through the lid's lugs and clip over a pin through the
-> base's. Declare each part's interface (r.interface), check them against each other with
-> makerlib.check_mate, and add tests with makerlib.testing.overlaps: the closed lid and latches
-> collide with the base only where the clip grips its pin, and a latch swung open meets the pin
-> only between the angles where it should snap. Make each test fail first on a latch hung upside
-> down, so we know it can.
+Limits come from your printer and filament. Print [`examples/strain_coupon`](../examples/strain_coupon)
+both ways round, and write the last tab that survived into a fit profile (README,
+["Fit profiles"](../README.md#fit-profiles)); then rebuild with `--fit-profile` and see which
+parts' headroom changed.
 
-### Calibrate fits and strain for a printer
+### Use less plastic, cover more cases
 
-> I've printed examples/strain_coupon in PETG, both orientations. Along, the 4 % tab whitened;
-> across, the 2.5 % tab cracked. Write a fit profile with those strain limits (the last tab that
-> survived, not the one that failed), and rebuild every design that has flexing parts with it.
-> List each flexing part whose headroom changed by more than 10 points.
+Several downloads of one idea are a chance to write one recipe from the best of each, rather
+than one rebuild each. Four cup drains for laundry-detergent jugs became one recipe: the jug's
+thread as parameters, a preset per brand family, a collar that prints without supports, and a
+holder of 40.1 cm³ where the original's was 74.2.
 
-### Review a design for flaws
+**Sample prompt.**
 
-> Review this recipe the way a mechanical engineer would before it's printed in quantity:
-> strains and their headroom (the build record's flex section), walls thinner than two lines of
-> a 0.4 mm nozzle, overhangs past 45° that need supports, fits that depend on an unstated
-> clearance, and features that fight the print orientation. Measure, don't guess, and rank what
-> you find by what fails first.
+> These four downloads are all cup drains for laundry-detergent jugs. Don't rebuild each one.
+> Compare them (the thread, the plug in the neck, how the cup sits, printability, how much plastic
+> each uses), then write one recipe that takes the best idea from each: the jug's thread as
+> parameters, and a params/*.yaml for each brand family. Say which idea came from which design,
+> credit all four, and check their licences: a share-alike licence decides the recipe's.
 
-## Supervising agents
+## 4. Make parts that mate
+
+Parts that go together are where a design most often fails on the first print. makerlib makes both
+sides of a joint from one definition, records each part's interface, and tests the fit by
+intersecting the parts.
+
+- **One definition, both sides.** A `Thread` makes the rod and the hole it screws into, the fit's
+  clearance added to the hole: `t.rod()` and `t.bore()` always match. Hinges, latches, seals and
+  sliding keys work the same way.
+- **Interfaces.** `r.interface(...)` records what a part offers another: a thread's diameter,
+  pitch, starts and the angles a cap comes to rest at; a hinge's knuckles; a case's inside. They go
+  in the build record, and `makerlib.check_mate` checks that two parts' records agree.
+- **Intersection tests.** `makerlib.testing.overlaps` renders an assembly and returns the volume
+  each pair of parts shares. Zero where they shouldn't touch; more than zero where they should
+  (a screw gripping its hole, a latch passing its pin).
+- **Make each test fail once.** A test that can't fail proves nothing. Turn the cap 15° off its
+  stop, or build the thread with no clearance, and the same test must report a collision.
+
+A twist container's six-start thread shares 0 mm³ at each of its six rest angles, 489 mm³ turned
+15° off, and 2 mm³ with no clearance. A Flipper Zero case's latch, swung 5°, rides over the base's
+screw by 4.4 mm³ (the snap) and is free by 15°.
+
+**Sample prompt.**
+
+> The case's latches hang on screws through the lid's lugs and clip over a screw through the
+> base's. Declare each part's interface (r.interface), and add tests with makerlib.testing.overlaps:
+> closed, the lid, latches and screws share nothing except where the screws grip their holes; the
+> lid open 90° and 180° touches nothing; a latch swung 5° touches only the base's screw, and at
+> 15° nothing. Make each test fail first on a latch hung upside down, so we know it can.
+
+**Ask for back:** the tests, each shown failing once, and renders of the parts together, cut in
+half where the joint is hidden.
+
+## 5. Make sizes parametric
+
+A recipe is worth most when it makes the next size without new work. Size it from what goes
+inside, and let everything else follow.
+
+1. **Choose the inputs a user knows**: the space inside, the device it holds, the number of
+   trays. Everything else (walls, ribs, hinge positions, how many latches) is worked out from
+   them.
+2. **Give each parameter a unit, a default and a range.** They become the `--help`, the
+   `--schema` and the build record.
+3. **Write a rule for every size that can't work**, with the reason and what to change:
+   `r.rule(test, message)`. An agent can act on "each half must be at least 16 mm tall outside",
+   where a broken STL teaches it nothing.
+4. **Ship presets** (`params/*.yaml`) for the common sizes, and test a few extremes.
+
+A rugged case from one recipe: 100 × 60, 170 × 85 and 220 × 120 mm inside, with one hinge and
+latch on the small box and two on the larger ones. A Raspberry Pi 5 tower: 2 to 5 trays, each
+holding one Pi, on the PoE switch that powers them.
+
+**Sample prompt.**
+
+> Make the rugged box's size its inside: width, length, and the base's and lid's depths, with a
+> unit, default and range for each. Work out everything else from them, including how many
+> hinges and latches it needs by width. Write a rule, with the reason and what to change, for
+> every size that would break it (a half too shallow for the latch lugs, stations too close
+> together). Add presets for small, the original's size and large, build them with `--all --stl`,
+> and show me the three rendered side by side to scale.
+
+## 6. Design something new
+
+A rebuild starts from someone else's mesh. A new design starts from a problem described in words,
+and the agent has two things to draw on: makerlib's blocks and checks, and every design it has
+already rebuilt or written. Those are recipes it can read, with measured parts, tested joints and
+strains that have been checked.
+
+A Raspberry Pi 5 rack began as a description: a screwless tower for a cluster of Pi 5s, in the
+cases from another project in the same repository, one per tray. Nothing was downloaded. What it
+drew on:
+
+- **The designs beside it.** The tests read the Pi 5 case's port and screw positions from that
+  case's own project, so a change to the case fails the rack's tests rather than its print. A
+  later level for two Pi 4s takes its sizes from an older case's STLs, assembled and measured.
+- **makerlib's blocks:** `round_clip` for the cable clips and `FlexStrip` for the latch that holds
+  the switch. One block was missing: the split snap peg the trays stand on. It went into makerlib
+  as `SnapPeg`, because a peg and its socket are an interface other designs need too.
+- **The checks, as design input.** The first cable clip bent 8.2 %, against PLA's 2 %, and was
+  redesigned to 1.8 %. When makerlib began measuring the pegs' bend at the barb, they came out at
+  2.3 %, and were lengthened from 9 to 12 mm to bring them down to 1.15 %.
+- **The description, revised.** The first tower stood on a base. Then the real need came out: move
+  the whole cluster as one. The base became a cradle that holds the PoE switch powering the Pis.
+  With it came rules: more Pis than PoE ports is refused, and so is a tower that would tip under
+  20°, worked out from measured weights (32° with four Pis).
+
+The steps:
+
+1. **Describe the problem, not the shape:** what it holds, where it goes, how it's used, moved and
+   printed, and what you already have (a switch's model, measured weights).
+2. **Ask what already exists before anything is drawn:** which designs in the repository solve
+   part of it (a case it holds, a joint, a clip), which makerlib blocks fit, and what's missing.
+3. **Get a plan back before code:** the parts, how they join, what flexes and how far, the rules
+   and the tests.
+4. **Build it like any recipe:** render, test and read the `flex` section. A refusal is the
+   design pushing back, so change the design, not the limit.
+5. **Change the description when use shows what it should have said**, and let the plan follow.
+6. **Add a block to makerlib only** when a second design needs it or it's a standard interface.
+   Otherwise it stays in the recipe.
+
+**Sample prompt.**
+
+> I want a screwless tower for a cluster of four Raspberry Pi 5s, in the cases from
+> ../raspberry_pi_5 (assembled, unmodified), standing on the TP-Link TL-SG1005P PoE switch that
+> powers them, so the cluster moves as one. Don't write anything yet. Read makerlib's README and
+> blocks, and the designs in this repository, and tell me which of them already solve a piece of
+> this (the case, joints, clips, latches) and what makerlib lacks. Then propose the parts, how
+> they join, what flexes and its strain, the rules and the tests, and wait for my go-ahead. Take
+> the case's port and screw positions from its project, not from a new measurement. A Pi in its
+> case weighs 0.12 kg and the switch 0.28 kg: check the tower can't tip over.
+
+**Ask for back:** what it reused and from where; the plan, before any code; the `flex` section;
+every rule with its message; tests that keep a path clear out of every port; renders of the
+tower, assembled and exploded.
+
+## 7. Supervise an agent
+
+An agent's report comes back as confident when it's wrong as when it's right. Supervising one is
+less about reading what it says than about checking what it built.
 
 - **Brief like a colleague.** What the part is for, what's been ruled out, the files to read, and
-  what done looks like (the numbers, renders and tests you want back).
-- **One agent per design.** Agents working in parallel get separate folders, and are told to stay
-  in them. Changes to makerlib itself go through one agent and one [design doc](design/README.md).
-- **Ask for evidence, not conclusions.** A comparison's numbers, a render, a passing test. An
-  agent's report comes back as confident when it's wrong as when it's right.
-- **Test the checks too.** A checker that compares nothing passes everything. When an agent adds
-  a check, ask it to show the check failing on something that should fail.
-- **Watch for scope creep.** A tidy-up of a neighbouring folder, a loosened rule, a rewritten
-  test: the agent should ask first, and you should read the diff.
+  what done looks like: the numbers, renders and tests you want back.
+- **Ask for evidence, not conclusions**: the comparison's table, the render, the passing test,
+  the build record. The record says which library and parameters built each STL, the fits and
+  strains assumed, and a geometry fingerprint that shows whether a later change moved it.
+- **Read what's missing.** A part that flexes with no `flex` entry, a joint with no fit test, a
+  size with no rule.
+- **Test the checks.** A checker that compares nothing passes, or fails, everything. When a result
+  looks too good or too bad, run a case you already know the answer to.
+- **Watch the scope.** A tidy-up of a neighbouring folder, a loosened rule, a rewritten test: the
+  agent should ask first, and you should read the diff.
 - **You publish, not the agent.** Commits, releases and anything shared go out when you say so.
+
+What caught the mistakes in one large batch of rebuilds was never the agent's own report: a
+repository check that flagged a file in the wrong folder, a second measurement that corrected an
+analysis, a control run that exposed a checker comparing nothing, a permission rule that stopped
+a commit nobody had asked for, and CI.
+
+## 8. Rebuild many designs in parallel
+
+A folder of downloads is faster to rebuild with several agents, but only with a team's
+scaffolding: a brief per agent, separate files, and one review before anything is committed.
+
+1. **Analyse everything before rebuilding anything.** One agent per family of designs, read-only.
+   Each reports the measurements with their evidence (which section each number came from, or
+   "guess"), the designer's intent, and the blocks makerlib lacks. Read together, the reports
+   show what designs share: four boxes with one sliding shutter, three MOLLE parts with one strap
+   slot.
+2. **Grow the library once.** A feature becomes a block when a second design needs it, or when
+   it's a standard interface. Agents working on makerlib each own separate modules, in their own
+   git worktree; one party integrates the shared files. Existing blocks must give identical
+   output with their defaults: rebuild earlier designs and check their fingerprints before
+   releasing.
+3. **Rebuild on that release**, one agent per project, all from one written brief: the project
+   layout, tests, credits, and comparison with the original by subtraction. Each stays in its own
+   folder.
+4. **Review before committing.** Rerun the tests, comparisons and lint yourself (or have one
+   agent do it); don't take a hand-back's word for them.
+5. **Collect what the library lacked.** Rebuild agents report where makerlib fell short; that
+   list is the next release.
+
+**Sample prompts.**
+
+> download/ holds 22 designs I want as makerlib recipes. Don't rebuild anything yet. Group them
+> into families and analyse each family separately: what each design is, its licence, its
+> measurements with the evidence for each, and the blocks makerlib lacks. Then propose which
+> library additions would serve several designs at once, and the order to rebuild in.
+
+> Rebuild the storage family as one project in storage/, on the makerlib release we just made.
+> Follow the shared brief: one recipe per design, presets for the originals' sizes, tests,
+> credits with licences, every part compared with its original by subtraction with the numbers in
+> the README. Never copy the originals into the repository. Don't commit: hand back the
+> comparison table, renders, the test run, and anything makerlib couldn't do.

@@ -14,9 +14,10 @@ repo = "aluminum-ice/makerlib"
 
 [page]
 source = "docs/agents.md"
-subtitle = "How to drive makerlib with an AI coding agent: what the agent needs, project instructions to start from, sample prompts for new designs, rebuilds of downloads, strain refusals, mating parts and reviews, and how to supervise it."
+subtitle = "A how-to guide: rebuild a downloaded 3MF or STL, adapt and improve a design, make parts that mate and sizes that follow, and supervise agents, one at a time or several in parallel."
 
-# Figures, in page order. Each comes from the release or from a blog post:
+# Figures, in page order. This page's figures are its own, drawn for it by docs/agents/make_images.py
+# (docs/agents/README.md); it reuses no blog post's images. Each comes from:
 #   file = "docs/images/x.png"      an image in this repository, read from the release's tag;
 #                                   `key` names it on Ghost (Ghost may add a -N suffix).
 #   post = "<folder>", image = "x.png"
@@ -27,231 +28,123 @@ subtitle = "How to drive makerlib with an AI coding agent: what the agent needs,
 # the figure goes under the heading, or at the end of its section with `place = "end"`.
 
 [[figure]]
-key = "makerlib-latch-guide-hero"
+key = "makerlib-agents-hero"
 place = "hero"
-file = "docs/images/latch-guide-hero.png"
-alt = "A car-seat latch guide: the 3D scan and its makerlib rebuild side by side"
-caption = "A car-seat latch guide, scanned and rebuilt as a makerlib recipe: within 0.13 mm of the scan (median), then made stronger and easier to print."
-
-# What the agent needs
-[[figure]]
-post = "makerlib-rebuilt"
-image = "split.png"
-after = "what-the-agent-needs"
+file = "docs/images/agents-hero.png"
+alt = "Four renders: a rugged case open, two laser jigs for AirPods Pro 2 and Pro 3, a twist container cut in half with its threads colliding in red, and the case at three sizes"
+caption = "Four of the jobs in this guide, each a real design rendered from its makerlib recipe."
 
 [[figure]]
-post = "makerlib-3mf"
-image = "inside.png"
-after = "what-the-agent-needs"
+key = "makerlib-agents-rebuild-steps"
+after = "1-rebuild-a-downloaded-3mf-or-stl"
+file = "docs/images/agents-rebuild-steps.png"
+alt = "Six steps to rebuild a 3MF, each with what it gave for a rugged case: 11 objects, measured, named as blocks, written as a recipe, subtracted (base 0.96 %, lid 3.1 % different), and checked"
+caption = "The six steps, and what each gave for a rugged case from MakerWorld. Together they took 45 minutes."
+
+[[figure]]
+key = "makerlib-agents-rebuild-parts"
+after = "1-rebuild-a-downloaded-3mf-or-stl"
 place = "end"
-caption = "What an agent starts from in a rebuild: a 3MF holds triangles and print settings, not one dimension."
+file = "docs/images/agents-rebuild-parts.png"
+alt = "The rebuilt rugged case as it prints: base, lid, handle and a plate of latches and pins, beside the list of the 3MF's 11 objects and the recipe's 4 STLs"
+caption = "Step 1 in practice: every object in the 3MF becomes a named part of the recipe."
 
-# Project instructions
 [[figure]]
-post = "makerlib-licences"
-image = "lists.png"
-after = "project-instructions"
+key = "makerlib-agents-rebuild-compare"
+after = "1-rebuild-a-downloaded-3mf-or-stl"
 place = "end"
+file = "docs/images/agents-rebuild-compare.png"
+alt = "Two runs of compare.py on makerlib's example part: pass 1 is 14.19 % different, with the extra between 10 and 18 mm high; pass 2 is 0.03 %"
+caption = "Step 5 in practice, with makerlib's own walkthrough: the table by height says which feature to measure again."
 
 [[figure]]
-post = "makerlib-reproducible"
-image = "record.png"
-after = "project-instructions"
-place = "end"
+key = "makerlib-agents-modify"
+after = "2-modify-a-rebuild-for-something-it-wasnt-made-for"
+file = "docs/images/agents-modify.png"
+alt = "Two laser jigs side by side, for the AirPods Pro 2 and Pro 3, beside the change that made the second: one sourced table entry and a two-line preset, and the focus heights that moved"
+caption = "A rebuild adapted: the whole change is one sourced number set and a preset; the pocket, collar and focus heights follow."
 
 [[figure]]
-post = "makerlib-reproducible"
-image = "caught.png"
-after = "project-instructions"
-place = "end"
-caption = "Why the rules say rebuild after any change: one comment added after the last build, and the check refuses the stale STLs."
+key = "makerlib-agents-headroom"
+after = "find-the-weak-spots"
+file = "docs/images/agents-headroom.png"
+alt = "A bar chart of eleven flexing parts from published designs, by strain as a share of the limit: an aquarium cover's snap tab at 1.87 % of 2 % and a Pi rack's cable clips at 1.81 % lead"
+caption = "Read the build records' flex sections together: the parts nearest their limit are where to look first."
 
-# A new design from a description
-[[figure]]
-key = "makerlib-agents-pi5-rack"
-after = "a-new-design-from-a-description"
-file = "docs/images/agents-pi5-rack.png"
-alt = "A screwless tower of four Raspberry Pi 5 cases on a PoE switch, assembled and exploded, with its numbers: no screws, 2 to 5 Pis, one cable each, the snap pegs at 1.2 % strain and the switch latch at 2.1 %"
-caption = "A design from a description: a screwless tower for a Raspberry Pi 5 cluster, on the PoE switch that powers it. Every flexing part's strain is in its build record."
-
-[[figure]]
-key = "makerlib-gallery-features"
-after = "a-new-design-from-a-description"
-place = "end"
-file = "docs/images/gallery-features.png"
-alt = "makerlib's feature and fastener blocks, rendered cut open: counterbores, countersinks, nut traps, ports, vents, recesses, labels, magnet pockets, threads and teardrop bores"
-caption = "Blocks an agent builds from: the features and fasteners a recipe cuts in, shown cut open."
-
-# Rebuild a downloaded STL or 3MF
-[[figure]]
-post = "makerlib-3mf"
-image = "parts.png"
-after = "rebuild-a-downloaded-stl-or-3mf"
-
-[[figure]]
-post = "makerlib-3mf"
-image = "timeline.png"
-after = "rebuild-a-downloaded-stl-or-3mf"
-place = "end"
-caption = "A rebuild with an agent, from the session log: a 3MF in at 22:48, a tested recipe at 23:33."
-
-[[figure]]
-post = "makerlib-3mf"
-image = "params.png"
-after = "rebuild-a-downloaded-stl-or-3mf"
-place = "end"
-
-[[figure]]
-post = "makerlib-3mf"
-image = "compare.png"
-after = "rebuild-a-downloaded-stl-or-3mf"
-place = "end"
-
-[[figure]]
-key = "makerlib-latch-guide-match"
-after = "rebuild-a-downloaded-stl-or-3mf"
-place = "end"
-file = "docs/images/latch-guide-match.png"
-alt = "The scan and the rebuild cut by the same three planes, with the median distance by region"
-caption = "The same proof from a 3D scan: the latch guide's scan (grey) and rebuild (blue) cut by the same planes, and how far apart they are, region by region."
-
-# A batch of downloads
-[[figure]]
-post = "designs-at-scale"
-image = "flow.png"
-after = "a-batch-of-downloads"
-
-[[figure]]
-post = "designs-at-scale"
-image = "matrix.png"
-after = "a-batch-of-downloads"
-place = "end"
-
-[[figure]]
-post = "makerlib-rebuilt"
-image = "gallery.png"
-after = "a-batch-of-downloads"
-place = "end"
-caption = "Twelve of the first thirteen rebuilds, as the library renders them for their READMEs."
-
-# Several downloads of the same idea
-[[figure]]
-key = "makerlib-agents-cup-drain"
-after = "several-downloads-of-the-same-idea"
-place = "end"
-file = "docs/images/agents-cup-drain.png"
-alt = "The cup drain as printed and cut in half on a jug's neck, with its numbers: four projects into one recipe, five brand presets, no supports under the collar, 46 % less plastic"
-caption = "Four downloaded cup drains, one recipe from the best of each (CC BY-SA 4.0, its designers credited in its README)."
-
-[[figure]]
-post = "designs-at-scale"
-image = "shared.png"
-after = "several-downloads-of-the-same-idea"
-place = "end"
-
-# A new size of an existing design
-[[figure]]
-post = "makerlib-3mf"
-image = "sizes.png"
-after = "a-new-size-of-an-existing-design"
-place = "end"
-
-[[figure]]
-post = "makerlib-airpods"
-image = "pro3.png"
-after = "a-new-size-of-an-existing-design"
-place = "end"
-
-# A build refused for strain
 [[figure]]
 key = "makerlib-agents-refusal"
-after = "a-build-refused-for-strain"
+after = "find-the-weak-spots"
+place = "end"
 file = "docs/images/agents-refusal.png"
-alt = "Two terminals: the aquarium cover's build with the download's 2.7 mm tab, refused with what to change, and with the rebuilt 1.5 mm tab, built, its build record's flex entry showing 1.87 % strain against a 2 % limit"
-caption = "What the agent gets back: a refusal that says what to change, and once fixed, the strain on record."
+alt = "Two terminal panels: an aquarium cover built with the download's 2.7 mm snap tab is refused with what to change; the rebuilt 1.5 mm tab builds, its strain of 0.0187 against a 0.02 limit recorded"
+caption = "A weak spot found by the build itself: refused with what to change, then fixed without raising the limit."
 
 [[figure]]
-post = "flaws-found"
-image = "tab.png"
-after = "a-build-refused-for-strain"
+key = "makerlib-agents-cup-drain"
+after = "use-less-plastic-cover-more-cases"
 place = "end"
-caption = "A tab over its strain limit, fixed: the same hook, catch and fit, and a thinner tab."
+file = "docs/images/agents-cup-drain.png"
+alt = "A laundry-detergent cup drain rendered as printed and cut in half on a jug's neck, with its numbers: four projects into one recipe, five presets, no supports, 46 % less plastic"
+caption = "Four downloads of one idea, one recipe from the best of each."
 
 [[figure]]
-post = "flaws-found"
-image = "lid.png"
-after = "a-build-refused-for-strain"
+key = "makerlib-agents-mate-thread"
+after = "4-make-parts-that-mate"
 place = "end"
-caption = "The other kind of fix: the same peak strain, moved into thin hinges made to take it."
+file = "docs/images/agents-mate-thread.png"
+alt = "A twist container cut in half three times: at its stop the threads share nothing; turned 15 degrees off they collide by 489 cubic mm, in red; with no clearance by 2 cubic mm"
+caption = "An intersection test, and the two ways it must fail."
 
-# Parts that mate
 [[figure]]
-post = "makerlib-3mf"
-image = "latch.png"
-after = "parts-that-mate"
+key = "makerlib-agents-mate-latch"
+after = "4-make-parts-that-mate"
 place = "end"
+file = "docs/images/agents-mate-latch.png"
+alt = "A Flipper Zero case's latch cut through its middle, swung 5 degrees, its hook riding over the base's screw (4.4 cubic mm, circled), and swung 15 degrees, free; beside the list of what the tests assert"
+caption = "A latch tested at angles: it touches the screw only where it should snap."
 
 [[figure]]
-post = "makerlib-tested"
-image = "clash.png"
-after = "parts-that-mate"
+key = "makerlib-agents-sizes"
+after = "5-make-sizes-parametric"
 place = "end"
+file = "docs/images/agents-sizes.png"
+alt = "The rugged case at three sizes to scale, with its --help showing each parameter's unit, default and range, and a refusal for a size too shallow for the latches"
+caption = "One recipe, sized from the inside; what can't work is refused with the reason."
 
-# Calibrate fits and strain for a printer
 [[figure]]
-key = "makerlib-strain-coupon"
-after = "calibrate-fits-and-strain-for-a-printer"
+key = "makerlib-agents-pi5-rack"
+after = "6-design-something-new"
 place = "end"
-file = "examples/strain_coupon/coupon.png"
-alt = "The two strain coupons: the along part lying flat (front), the across part standing on its base (behind)"
-caption = "examples/strain_coupon: tabs bent to 1 % up to 6 %, printed both ways. The last tab that survives, in each direction, is your printer's limit."
+file = "docs/images/agents-pi5-rack.png"
+alt = "A screwless tower of four Raspberry Pi 5 cases on a PoE switch, assembled and exploded, with its numbers: no downloads, two existing case designs it reads, one new makerlib block (SnapPeg), a cable clip redesigned from 8.2 % to 1.8 % strain, and 32 degrees of tilt before it tips"
+caption = "Designed from a description, drawing on makerlib and the cases beside it in the repository."
 
 [[figure]]
-post = "makerlib-library"
-image = "fits.png"
-after = "calibrate-fits-and-strain-for-a-printer"
+key = "makerlib-agents-loop"
+after = "7-supervise-an-agent"
+file = "docs/images/agents-loop.png"
+alt = "A loop of five steps, from your brief to the agent's work, its hand-back, a review that reruns everything and your decision, above the four checks that caught mistakes in a batch of 22 rebuilds"
+caption = "The loop, and the checks that caught the mistakes: none of them trusted the report."
+
+[[figure]]
+key = "makerlib-agents-record"
+after = "7-supervise-an-agent"
 place = "end"
+file = "docs/images/agents-record.png"
+alt = "A rugged case's build record, shortened and annotated: the library, recipe hash and parameters, the fits used, its interfaces, an empty flex list flagged, and each part's mesh checks and fingerprint"
+caption = "What to read in a build record, including what's missing."
 
-# Review a design for flaws
 [[figure]]
-post = "flaws-found"
-image = "ledger.png"
-after = "review-a-design-for-flaws"
+key = "makerlib-agents-parallel"
+after = "8-rebuild-many-designs-in-parallel"
+file = "docs/images/agents-parallel.png"
+alt = "Four phases with the number of agents in each: 5 plus 1 analysing, 4 growing the library, 7 plus 1 rebuilding, 3 closing the gaps the rebuilds reported"
+caption = "22 downloads, four phases, up to eight agents at once."
+
+[[figure]]
+key = "makerlib-agents-gallery"
+after = "8-rebuild-many-designs-in-parallel"
 place = "end"
-
-[[figure]]
-post = "makerlib-fixes"
-image = "bike.png"
-after = "review-a-design-for-flaws"
-place = "end"
-
-[[figure]]
-post = "flaws-found"
-image = "wifi.png"
-after = "review-a-design-for-flaws"
-place = "end"
-
-# Supervising agents
-[[figure]]
-post = "supervising-agents"
-image = "flow.png"
-after = "supervising-agents"
-
-[[figure]]
-post = "supervising-agents"
-image = "ownership.png"
-after = "supervising-agents"
-place = "end"
-
-[[figure]]
-post = "makerlib-airpods"
-image = "pro4.png"
-after = "supervising-agents"
-place = "end"
-caption = "An agent that checked the brief before building: there is no AirPods Pro 4."
-
-[[figure]]
-post = "supervising-agents"
-image = "wrong.png"
-after = "supervising-agents"
-place = "end"
+file = "docs/images/agents-gallery.png"
+alt = "Twelve rebuilt designs rendered in blue: a twist container, a door stop, a Flipper Zero case, a Hive drawer, a roll-top box, a SciFi crate, two MOLLE parts, a shutter tea box, a Fluval inlet cover, a Garmin Varia mount and a Wi-Fi board case"
+caption = "Twelve of the rebuilds, one agent per project."

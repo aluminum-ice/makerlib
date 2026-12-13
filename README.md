@@ -754,6 +754,7 @@ make lint                            # ruff, and the design docs' index
 make test                            # building-block sizes and volumes, joints that fit at their clearance
                                      # and collide without it, threads that mesh, the recipe CLI, the examples
 poetry run python docs/make_images.py   # redraw the README's images and its gallery code
+python docs/agents/make_images.py         # redraw docs/agents.md's figures (docs/agents/README.md)
 ```
 
 A change to makerlib's public surface, or to what a design builds, starts as a design doc: see
