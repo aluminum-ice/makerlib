@@ -1,6 +1,6 @@
 # 0010: Every release is a Forgejo release; betas are pre-releases
 
-- **Status:** Implemented
+- **Status:** Superseded by 0012
 - **Implemented:** v0.26.2
 - **Supersedes:** –
 
@@ -35,6 +35,9 @@ way to let a design try a change before it's final without that version looking 
 - **No other suffixes.** `tools/forgejo_release.py` refuses any other tag shape.
 
 ### 3.2 Notes
+
+*Superseded by [0012](0012-release-notes.md): the body is written for users, and the tool adds a
+heading, an install line and the commit it was built from.*
 
 **A release commit's subject starts `makerlib X.Y.Z:`** (`makerlib 0.27.0-beta.1:` for a beta),
 as `makerlib 0.26.1:` did; v0.26.0's ("Implement 0009: ...") didn't, and from v0.26.2 on it is the
