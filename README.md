@@ -23,6 +23,7 @@ Released under the [LGPL-3.0-or-later](#license). Want to contribute? See
 - [The building blocks](#the-building-blocks)
 - [Putting blocks together](#putting-blocks-together)
 - [Working backward from an STL or 3MF](#working-backward-from-an-stl-or-3mf)
+- [Working with an AI agent](#working-with-an-ai-agent)
 - [Using makerlib in your designs, and releasing it](#using-makerlib-in-your-designs-and-releasing-it)
 - [Module reference](#modules), [conventions](#conventions), [fit profiles](#fit-profiles)
 - [Development](#development), [License](#license)
@@ -46,7 +47,7 @@ watertight) to build records and the helpers your tests use:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.1"
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.2"
 ```
 
 The same repository is mirrored on GitHub (`https://github.com/aluminum-ice/makerlib`), if that's
@@ -69,7 +70,7 @@ rod_bracket/
 ```bash
 cp -r examples/rod_bracket ~/my-bracket && cd ~/my-bracket
 python3 -m venv .venv
-.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.1" pytest
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.2" pytest
 
 .venv/bin/python bracket.py --stl                 # stl/bracket.stl and stl/bracket.build.json
 .venv/bin/python bracket.py --rod-d 16 --rod-z 18 --wall 3.5 --stl   # a bigger rod
@@ -612,6 +613,15 @@ one) are for personal use only. Keep rebuilds of other people's work private unl
 allows more, credit the designer, and never commit their original files. The example here is
 public because its "download" was made for it.
 
+## Working with an AI agent
+
+makerlib works by hand, but it pays off most with an AI coding agent doing the measuring and
+iterating, above all when rebuilding a download: the checks refuse sizes that won't work and say
+what to change, comparisons prove a rebuild by subtraction, and every STL has a record of how it
+was made. [docs/agents.md](docs/agents.md) covers what an agent needs, project instructions to
+start from, sample prompts for each workflow (a new design, a rebuild, a batch of downloads, a
+strain refusal, mating parts, calibration, a review) and how to supervise agents.
+
 ## Using makerlib in your designs, and releasing it
 
 **In a design**, pin a release in its `pyproject.toml`:
@@ -619,11 +629,11 @@ public because its "download" was made for it.
 ```toml
 [project]
 dependencies = [
-    "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.1",
+    "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.2",
 ]
 ```
 
-or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.1"`. Pinning
+or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.2"`. Pinning
 a tag means a design always rebuilds the same STL, and its build record names the version. To
 move a design to a new release, change the tag, reinstall, rebuild, and look at what changed:
 the geometry hash in each build record says whether the part's shape did.
@@ -639,13 +649,17 @@ is released.
 #   1. the version, in two places: pyproject.toml (version) and src/makerlib/__init__.py (__version__)
 #   2. README.md: the install lines, and the module table for anything new
 make lint && make test
-git commit -am "makerlib 0.26.1: what's new"
-git tag -a v0.26.1 -m "makerlib 0.26.1: what's new"
-git push origin main v0.26.1
+git commit -am "makerlib 0.26.2: what's new"      # the subject must start "makerlib X.Y.Z:"
+git tag -a v0.26.2 -m "makerlib 0.26.2: what's new"
+git push origin main v0.26.2
+make forgejo-release TAG=v0.26.2                  # the Forgejo release, its notes from the commit
 ```
 
-Forgejo's CI lints and tests every push (`.forgejo/workflows/`), and the GitHub mirror follows
-within minutes. Then move each design to the new tag. With many designs in one repository, script it: change
+Every version gets a Forgejo release; a beta (`v0.27.0-beta.1`) is marked pre-release, and
+whatever follows releases skips it ([0010](docs/design/0010-forgejo-releases.md)). Changes go
+through pull requests, so the tag usually goes on `main` after the merge; the release notes still
+come from the release commit. Forgejo's CI lints and tests every push (`.forgejo/workflows/`),
+and the GitHub mirror follows within minutes. Then move each design to the new tag. With many designs in one repository, script it: change
 the tag in every `pyproject.toml`, reinstall each design's environment, rebuild and run its tests.
 
 ## Modules

@@ -1,0 +1,35 @@
+# The Ghost page "Working with AI agents in makerlib": what wraps docs/agents.md, and its figures.
+# No secrets here: the Ghost Admin API key comes from the environment (README.md).
+
+[ghost]
+page_slug = "makerlib-ai-agents"
+title = "Working with AI agents in makerlib"
+# The public page, read by `status` and `diff` (no key needed).
+public_url = "https://www.3ntropy.io/makerlib-ai-agents/"
+
+[release]
+# Where stable releases are published; the notice links to the release, the links to its files.
+host = "https://git.3ntropy.io"
+repo = "aluminum-ice/makerlib"
+
+[page]
+source = "docs/agents.md"
+subtitle = "How to drive makerlib with an AI coding agent: what the agent needs, project instructions to start from, sample prompts for new designs, rebuilds of downloads, strain refusals, mating parts and reviews, and how to supervise it."
+
+# Figures are images already in the repository, read from the release's tag. `key` is the image
+# name on Ghost (it may gain a -N suffix there); `file` its path in the repo. `place = "hero"`
+# puts it under the notice; `after` names the heading slug it follows.
+
+[[figure]]
+key = "makerlib-reverse-pass2"
+place = "hero"
+file = "docs/images/reverse-pass2.png"
+alt = "A rebuilt bracket overlaid on the downloaded original, 0.03 % different"
+caption = "A rebuild proven by subtraction: 0.03 % different from the download, all of it facet slivers."
+
+[[figure]]
+key = "makerlib-bracket-steps"
+after = "a-new-design-from-a-description"
+file = "docs/images/bracket-steps.png"
+alt = "A rod bracket built from four blocks, step by step"
+caption = "A recipe built from blocks: a plate, a ridge, two countersunk screw holes and a teardrop bore."

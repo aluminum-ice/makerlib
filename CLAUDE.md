@@ -26,8 +26,14 @@ commit messages; name a third-party design only when its licence allows derivati
 ## Working
 
 - `make lint` and `make test` (rendering tests need `openscad` on the PATH).
-- Releases are annotated tags `vX.Y.Z` from `main`; say in the release commit whether it keeps every
-  STL identical or changes some, and which design docs it implements (0005).
+- Releases are annotated tags `vX.Y.Z` from `main` (betas `vX.Y.Z-beta.N`), each with a Forgejo
+  release (0010). The release commit's subject starts `makerlib X.Y.Z:`; say in it whether the
+  release keeps every STL identical or changes some, and which design docs it implements (0005).
+  After the PR merges: `git tag -a vX.Y.Z -m "makerlib X.Y.Z: ..."` on `main`, push that one tag,
+  then `make forgejo-release TAG=vX.Y.Z` (its notes are the release commit's body).
+- `docs/agents.md` is also the Ghost page "Working with AI agents in makerlib", published from the
+  latest stable release by `tools/ghost-guide/` (its README is the runbook). Never edit that page
+  in Ghost.
 - Forgejo (`git.3ntropy.io/aluminum-ice/makerlib`) is the primary remote; GitHub is a push mirror.
   Use `tea` for pull requests. Pushing many tags at once queues a CI run per tag on the one shared
   runner: push only the refs you need.
