@@ -1,7 +1,7 @@
 # 0011: Material reports: how each part fares in each plastic, printed and moulded
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.27.0
 - **Supersedes:** –
 
 > **Draft, not reviewed.** §3.4's tables are filled from the sourced research in
