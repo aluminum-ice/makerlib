@@ -47,7 +47,7 @@ watertight) to build records and the helpers your tests use:
 
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.27.0"
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.28.0"
 ```
 
 The same repository is mirrored on GitHub (`https://github.com/aluminum-ice/makerlib`), if that's
@@ -70,7 +70,7 @@ rod_bracket/
 ```bash
 cp -r examples/rod_bracket ~/my-bracket && cd ~/my-bracket
 python3 -m venv .venv
-.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.27.0" pytest
+.venv/bin/pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.28.0" pytest
 
 .venv/bin/python bracket.py --stl                 # stl/bracket.stl and stl/bracket.build.json
 .venv/bin/python bracket.py --rod-d 16 --rod-z 18 --wall 3.5 --stl   # a bigger rod
@@ -638,11 +638,11 @@ strain refusal, mating parts, calibration, a review) and how to supervise agents
 ```toml
 [project]
 dependencies = [
-    "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.27.0",
+    "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.28.0",
 ]
 ```
 
-or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.27.0"`. Pinning
+or `pip install "makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.28.0"`. Pinning
 a tag means a design always rebuilds the same STL, and its build record names the version. To
 move a design to a new release, change the tag, reinstall, rebuild, and look at what changed:
 the geometry hash in each build record says whether the part's shape did.
@@ -659,12 +659,12 @@ is released.
 #   2. README.md: the install lines, and the module table for anything new
 make lint && make test
 git commit -a -F release.txt   # subject "makerlib X.Y.Z: what's new"; the body is the release notes (0012)
-git tag -a v0.27.0 -m "makerlib 0.27.0: what's new"
-git push origin main v0.27.0
-make forgejo-release TAG=v0.27.0                  # the Forgejo release, its notes from the commit
+git tag -a v0.28.0 -m "makerlib 0.28.0: what's new"
+git push origin main v0.28.0
+make forgejo-release TAG=v0.28.0                  # the Forgejo release, its notes from the commit
 ```
 
-Every version gets a Forgejo release; a beta (`v0.27.0-beta.1`) is marked pre-release, and
+Every version gets a Forgejo release; a beta (`v0.28.0-beta.1`) is marked pre-release, and
 whatever follows releases skips it ([0010](docs/design/0010-forgejo-releases.md)). Changes go
 through pull requests, so the tag usually goes on `main` after the merge; the release notes still
 come from the release commit, whose body is written for the people who upgrade: a summary, an

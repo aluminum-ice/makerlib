@@ -75,7 +75,7 @@ Modules
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance; facets, current_fn (how many sides
             OpenSCAD gives a circle at the part's $fn)
 """
-__version__ = "0.27.0"
+__version__ = "0.28.0"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
                   USES, LAYERS, FIT_NAMES, modulus, fit_value)

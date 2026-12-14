@@ -1,7 +1,7 @@
 # 0013: An aquarium environment
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.28.0
 - **Supersedes:** –
 
 ## 1. Problem

@@ -1,7 +1,7 @@
 # 0012: Release notes written for the people who upgrade
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.27.0
 - **Supersedes:** 0010
 
 Supersedes 0010 in part: §3.2, how a release's notes are made. Everything else in 0010 stands:
