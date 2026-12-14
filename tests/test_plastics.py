@@ -268,3 +268,14 @@ def test_the_command_line_writes_reports_for_existing_records(tmp_path, capsys):
     assert (tmp_path / "sprung-spring.materials.md").exists()
     assert plastics.main(["--doc"]) == 0
     assert capsys.readouterr().out.endswith(plastics.doc())
+
+
+def test_aquarium_flags_water_only():
+    """An aquarium part sits in water at up to about 30 °C (0013): nylon's water uptake is the one flag."""
+    assert plastics.environment("Aquarium") == "aquarium"
+    for name in plastics.PRINTED:
+        flags = plastics.flags(name, "aquarium")[0]
+        assert "heat" not in flags and "UV" not in flags and "cold" not in flags, name
+    assert plastics.flags("nylon", "aquarium")[0] == ["water"]
+    assert plastics.flags("PLA", "aquarium")[0] == []
+    assert plastics.ENVIRONMENTS["aquarium"]["max"].value == 30.0

@@ -117,19 +117,20 @@ A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximu
 | outdoors | 81 °C | -20 °C | yes | yes | [ENV-OUT1](https://www.q-lab.com/sites/default/files/Technical%20Bulletins/LL-9025_Outdoor_Weathering_Exposure_Procedures_Technical_Bulletin.pdf) dark backed panel in Arizona 81 °C, open 61 °C; [ENV-OUT3](https://cdn.standards.iteh.ai/samples/101103/b50edeab5f8c467fbc24ae9ddb714764/IEC-60721-3-4-2019.pdf) class 4K26: -20 to +50 °C air, condensation and rain |
 | dishwasher | 77 °C | room | yes | no | [ENV-DW4](https://reviewed.com/dishwashers/features/how-does-the-sanitize-feature-work-on-a-dishwasher) sanitize upwards of 170 °F; [ENV-DW2](https://products.geappliances.com/appliance/gea-support-search-content?contentId=18253) NSF 184 sanitize 150 °F, 65.6 °C; room temperature |
 | bathroom | not sourced | room | yes | no | shower limits are only in snippets: no heat flag until read; room temperature |
+| aquarium | 30 °C | room | yes | no | [ENV-AQ4](https://vcahospitals.com/know-your-pet/fish-white-spot-disease-ich) warmed above 86 °F to clear ich; [ENV-AQ3](https://www.tfhmagazine.com/articles/aquarium-basics/temperature-control) kept at 76 to 80 °F; cooled when in the high 80s; [ENV-AQ1](https://kb.rspca.org.au/knowledge-base/how-should-i-care-for-my-tropical-fish/) kept at 24 to 26 °C; [ENV-AQ2](https://www.msdvetmanual.com/veterinary/all-other-pets/fish/special-considerations-for-fish) tropical fish near 77 °F (25 °C); room temperature |
 | freezer | room | -18 °C | no | no | [ENV-FRZ1](https://www.fda.gov/food/buy-store-serve-safe-food/refrigerator-thermometers-cold-facts-about-food-safety) 0 °F; [ENV-FRZ3](https://legislation.gov.uk/eur/2009/643/annex/I/2020-01-31?view=plain) three-star: -18 °C or below; room temperature |
 
 Flags each printed plastic raises:
 
-| Material | car interior | outdoors | dishwasher | bathroom | freezer |
-| --- | --- | --- | --- | --- | --- |
-| PLA | heat, UV (no cold data) | heat, UV (no cold data) | heat |  |  (no cold data) |
-| PETG | heat, UV | heat, UV | heat |  |  |
-| ABS | heat, cold, UV | heat, cold, UV | heat |  | cold |
-| ASA | heat, cold | cold |  |  | cold |
-| nylon | heat, cold (UV not stated) | heat, cold, water (UV not stated) | water | water | cold |
-| PC | cold (UV not stated) | cold (UV not stated) |  |  | cold |
-| TPU 95A | heat, UV | heat, UV | heat |  |  |
+| Material | car interior | outdoors | dishwasher | bathroom | aquarium | freezer |
+| --- | --- | --- | --- | --- | --- | --- |
+| PLA | heat, UV (no cold data) | heat, UV (no cold data) | heat |  |  |  (no cold data) |
+| PETG | heat, UV | heat, UV | heat |  |  |  |
+| ABS | heat, cold, UV | heat, cold, UV | heat |  |  | cold |
+| ASA | heat, cold | cold |  |  |  | cold |
+| nylon | heat, cold (UV not stated) | heat, cold, water (UV not stated) | water | water | water | cold |
+| PC | cold (UV not stated) | cold (UV not stated) |  |  |  | cold |
+| TPU 95A | heat, UV | heat, UV | heat |  |  |  |
 
 ## Sources
 
@@ -224,3 +225,7 @@ Every source a value above cites, with what it backs. IDs are design 0011's (§1
 - **reviewed-dishwasher-sanitize** (ENV-DW4): Reviewed, [J. Chan, How does the sanitize feature work on a dishwasher (2025)](https://reviewed.com/dishwashers/features/how-does-the-sanitize-feature-work-on-a-dishwasher); read 2026-12-13. Backs: environment: dishwasher max.
 - **fda-refrigerator-thermometers** (ENV-FRZ1): US FDA, [Refrigerator Thermometers – Cold Facts about Food Safety](https://www.fda.gov/food/buy-store-serve-safe-food/refrigerator-thermometers-cold-facts-about-food-safety); read 2026-12-13. Backs: environment: freezer min.
 - **eu-643-2009-star-ratings** (ENV-FRZ3): European Commission, [Commission Regulation (EC) No 643/2009, Annex I (freezer star ratings)](https://legislation.gov.uk/eur/2009/643/annex/I/2020-01-31?view=plain); read 2026-12-13. Backs: environment: freezer min.
+- **rspca-tropical-fish** (ENV-AQ1): RSPCA Australia, [How should I care for my tropical fish?](https://kb.rspca.org.au/knowledge-base/how-should-i-care-for-my-tropical-fish/), updated 2024-05-01; read 2026-12-13. Backs: environment: aquarium max.
+- **msd-special-considerations-fish** (ENV-AQ2): MSD Veterinary Manual, [R. Francis-Floyd, B. D. Petty, Special Considerations for Fish](https://www.msdvetmanual.com/veterinary/all-other-pets/fish/special-considerations-for-fish), last updated 2024-09; read 2026-12-13. Backs: environment: aquarium max.
+- **tfh-temperature-control** (ENV-AQ3): Tropical Fish Hobbyist Magazine, [Aquarium Temperature Control](https://www.tfhmagazine.com/articles/aquarium-basics/temperature-control), 2020; read 2026-12-13. Backs: environment: aquarium max.
+- **vca-white-spot-ich** (ENV-AQ4): VCA Animal Hospitals, [G. Rich, Fish: White Spot Disease (Ich)](https://vcahospitals.com/know-your-pet/fish-white-spot-disease-ich), last updated 2025-08-22; read 2026-12-13. Backs: environment: aquarium max.

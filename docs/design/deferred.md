@@ -8,3 +8,5 @@ doc links back to it. This is a list, not a commitment, and it is edited freely.
 - SnapHook and SnapPeg print standing (strained across the layers) but default to
   `layers="along"`, to keep 2 %. Switch once the strain coupon has calibrated `across`.
 - Polypropylene in the material table, and then in the living hinges' materials (0007).
+- Permanent immersion beyond water uptake (PLA's hydrolysis in warm water, swelling over months), for
+  aquarium parts, once a source quantifies it for printed parts (0013).

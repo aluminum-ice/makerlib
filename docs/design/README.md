@@ -75,3 +75,4 @@ commit lists the docs it implements.
 | 0010 | [Every release is a Forgejo release; betas are pre-releases](0010-forgejo-releases.md) | Superseded by 0012 | v0.26.2 | Each vX.Y.Z tag gets a Forgejo release with the release commit as notes; vX.Y.Z-beta.N tags are pre-releases, which followers skip |
 | 0011 | [Material reports](0011-material-reports.md) | Implemented | v0.27.0 | A report per part: each flexing feature's headroom in every printed and moulded plastic, environment flags and a recommendation |
 | 0012 | [Release notes written for the people who upgrade](0012-release-notes.md) | Accepted | – | Release commit bodies are user-facing notes (summary, upgrade box, sections); the tool adds a heading, an install line and the built-from commit |
+| 0013 | [An aquarium environment](0013-aquarium-environment.md) | Accepted | – | plastics.ENVIRONMENTS gains "aquarium": wet, no sun, up to 30 °C (warmed to clear ich), room temperature at least, from four sources |
