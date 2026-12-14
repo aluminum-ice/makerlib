@@ -7,7 +7,7 @@ their hash) change when the shape does not. stl_fingerprint hashes the shape ins
 Version 2 (design 0017, the default) also ignores what OpenSCAD 2021.01 varies between runs of the
 same .scad: where booleans leave points a few float32 steps apart, the zero-area slivers between
 them come out differently. It merges points closer than TOLERANCE (1 µm), writes each on a 1 µm
-grid, and leaves out triangles with no area. Version 1 (before makerlib 0.31) hashes the
+grid, and leaves out triangles with no area. Version 1 (before makerlib 0.30) hashes the
 triangles as written; build records made with it carry no `stl_geometry_version`.
 
 Standard library only: the repository checks (tools/repo_check) load this file by itself, without
@@ -125,13 +125,17 @@ def _near(pts, np):
     cells -= cells.min(axis=0) - 1                                   # from 1, so a neighbour never wraps
     size = cells.max(axis=0) + 2
     key = (cells[:, 0] * size[1] + cells[:, 1]) * size[2] + cells[:, 2]
-    occupied, count = np.unique(key, return_counts=True)
-    near = np.isin(key, occupied[count > 1])
+    occupied, count = np.unique(key, return_counts=True)          # sorted
+
+    def has(k):
+        i = np.minimum(np.searchsorted(occupied, k), len(occupied) - 1)
+        return occupied[i] == k
+    near = count[np.searchsorted(occupied, key)] > 1
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for dz in (-1, 0, 1):
                 if (dx, dy, dz) != (0, 0, 0):
-                    near |= np.isin(key + (dx * size[1] + dy) * size[2] + dz, occupied)
+                    near |= has(key + (dx * size[1] + dy) * size[2] + dz)
     return near
 
 
@@ -142,7 +146,13 @@ def _fingerprint2_np(data: bytes, n: int) -> str:
     v = np.frombuffer(data, dtype=rec, count=n, offset=84)["v"].astype(np.float64).reshape(-1, 3) + 0.0
     if np.isnan(v).any():
         return _fingerprint2_py(data, n)
-    pts, inv = np.unique(v, axis=0, return_inverse=True)
+    order = np.lexsort((v[:, 2], v[:, 1], v[:, 0]))               # the distinct points, sorted
+    sv = v[order]
+    first = np.ones(len(sv), dtype=bool)
+    first[1:] = (sv[1:] != sv[:-1]).any(axis=1)
+    pts = sv[first]
+    inv = np.empty(len(v), dtype=np.int64)
+    inv[order] = np.cumsum(first) - 1
     grid = np.floor(pts / TOLERANCE + 0.5).astype(np.int64)        # a point with no neighbour: itself
     near = _near(pts, np)
     if near.any():                                                   # the rest merge as _merge does
@@ -162,7 +172,7 @@ def _fingerprint2_np(data: bytes, n: int) -> str:
     return hashlib.sha256(t.astype("<i8").tobytes()).hexdigest()
 
 
-# ---------------------------------------------------------------- version 1 (before makerlib 0.31)
+# ---------------------------------------------------------------- version 1 (before makerlib 0.30)
 
 
 def _fingerprint_py(data: bytes, n: int) -> str:
