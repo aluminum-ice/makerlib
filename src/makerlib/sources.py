@@ -331,6 +331,19 @@ _LIST = [
     _s("eu-643-2009-star-ratings", ["ENV-FRZ3"], "European Commission", "Commission Regulation (EC) No 643/2009, Annex I (freezer star ratings)",
        "https://legislation.gov.uk/eur/2009/643/annex/I/2020-01-31?view=plain",
        edition="", also=[], copy=False, note=""),
+    _s("rspca-tropical-fish", ["ENV-AQ1"], "RSPCA Australia", "How should I care for my tropical fish?",
+       "https://kb.rspca.org.au/knowledge-base/how-should-i-care-for-my-tropical-fish/",
+       edition="updated 2024-05-01", also=[], copy=False, note=""),
+    _s("msd-special-considerations-fish", ["ENV-AQ2"], "MSD Veterinary Manual",
+       "R. Francis-Floyd, B. D. Petty, Special Considerations for Fish",
+       "https://www.msdvetmanual.com/veterinary/all-other-pets/fish/special-considerations-for-fish",
+       edition="last updated 2024-09", also=[], copy=False, note=""),
+    _s("tfh-temperature-control", ["ENV-AQ3"], "Tropical Fish Hobbyist Magazine", "Aquarium Temperature Control",
+       "https://www.tfhmagazine.com/articles/aquarium-basics/temperature-control",
+       edition="2020", also=[], copy=False, note=""),
+    _s("vca-white-spot-ich", ["ENV-AQ4"], "VCA Animal Hospitals", "G. Rich, Fish: White Spot Disease (Ich)",
+       "https://vcahospitals.com/know-your-pet/fish-white-spot-disease-ich",
+       edition="last updated 2025-08-22", also=[], copy=False, note=""),
 
 ]
 

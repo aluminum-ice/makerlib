@@ -276,7 +276,7 @@ class Recipe:
     def service(self, environment: str | None = None, moulded_as: str | None = None, part: str | None = None):
         """Where the parts will be used, for their material reports (docs/design/0011): a service
         environment (makerlib.plastics.ENVIRONMENT_NAMES: "indoors", "car interior", "outdoors",
-        "bathroom", "dishwasher", "freezer"), and the moulded plastic the original was likely made of
+        "bathroom", "dishwasher", "aquarium", "freezer"), and the moulded plastic the original was likely made of
         (makerlib.plastics.MOULDED_NAMES: "acetal", "nylon 6, dry", "ABS", "PC", ...), for the whole
         recipe or, with part=, for one part. Unknown names are refused with the known ones. It
         changes no check and no geometry: the report advises, the recipe's material decides.
