@@ -100,6 +100,8 @@ def _strip(rec):
         rec.pop(k, None)
     for o in rec["outputs"]:
         o.pop("stl_sha256", None)                # OpenSCAD orders the triangles differently every run
+        o.pop("stl_geometry_sha256", None)       # 0017: fingerprint version 2, which the record names
+        o.pop("stl_geometry_version", None)
     for e in rec.get("flex", []):
         e.pop("margin", None)                    # 0.25: headroom's deprecated copy is gone
         for k in ("motion", "driven", "modulus_mpa", "held"):   # 0011: how the strain arose
@@ -127,6 +129,9 @@ def test_build_record_as_0221(tmp_path, monkeypatch):
     assert all(o["stl_unchanged"] for o in new["outputs"])
     assert [o["bodies"] for o in new["outputs"]] == [1, 1, 2]
     assert set(new["clearances"]) - set(out["old"][1]["clearances"]) == {"pip"}
+    assert all(o["stl_geometry_version"] == 2 for o in new["outputs"])
+    old_v1 = [o["stl_geometry_sha256"] for o in out["old"][1]["outputs"]]
+    assert [stl_fingerprint(tmp_path / "new" / "out" / o["stl"], version=1) for o in new["outputs"]] == old_v1
 
 
 @needs_openscad
@@ -217,7 +222,7 @@ def test_numpy_fingerprint_is_the_standard_one(tmp_path):
     data2 = _stl(tris)
     f = tmp_path / "x.stl"
     f.write_bytes(data2)
-    assert stl_fingerprint(f) == meshid._fingerprint_py(data2, len(tris))
+    assert stl_fingerprint(f, version=1) == meshid._fingerprint_py(data2, len(tris))
 
 
 # ---------------------------------------------------------------- fits
@@ -300,3 +305,50 @@ def test_interface_records_have_id_and_type():
             ml.FlatGasket(23.0, 28.6, 1.5).interface(), ml.magnet_interface("m", [(0, 0)])]
     for r in recs:
         assert isinstance(r["id"], str) and isinstance(r["type"], str), r
+
+
+def _shift(t, d):
+    return tuple((x + d[0], y + d[1], z + d[2]) for x, y, z in t)
+
+
+def test_fingerprint_2_ignores_slivers_and_float_noise(tmp_path):
+    """0017: points closer than 1 µm are one point, and triangles with no area are left out."""
+    quad = [((0, 0, 0), (10, 0, 0), (10, 10, 0)), ((0, 0, 0), (10, 10, 0), (0, 10, 0))]
+    a = _stl(quad)
+    b = _stl([((0, 0, 0), (10, 0, 0), (10, 10.0000004, 0)), ((0, 0, 0), (10, 10, 0), (0, 10, 0)),
+              ((10, 10, 0), (10, 10.0000004, 0), (0, 0, 0))])       # a twin point and the sliver between
+    assert meshid._fingerprint2_py(a, 2) == meshid._fingerprint2_py(b, 3)
+    assert meshid._fingerprint_py(a, 2) != meshid._fingerprint_py(b, 3)            # version 1 sees a change
+    flat = _stl(quad + [((0, 0, 0), (5, 0, 0), (10, 0, 0))])                        # three points on a line
+    assert meshid._fingerprint2_py(flat, 3) == meshid._fingerprint2_py(a, 2)
+    moved = _stl([_shift(quad[0], (0, 0, 0.002)), quad[1]])                          # 2 µm is a change
+    assert meshid._fingerprint2_py(moved, 2) != meshid._fingerprint2_py(a, 2)
+
+
+def test_fingerprint_2_numpy_is_the_standard_one(tmp_path):
+    pytest.importorskip("numpy")
+    rnd = random.Random(2)
+    pts = [(0.0, 0.0, 0.0), (-0.0, 0.0, 1.0), (1.5, 2.0, -3.0), (1.5000003, 2.0, -3.0), (2, 1, 1),
+           (0.0004999, 0.0, 0.0), (0.0005001, 0.0, 0.0), (9.9999, 1, 1)]               # grid edges, twins
+    tris = [tuple(rnd.choice(pts) for _ in range(3)) for _ in range(400)]
+    tris += [tuple((rnd.random() * 20, rnd.random() * 20, rnd.random()) for _ in range(3)) for _ in range(400)]
+    data = _stl(tris)
+    assert meshid._fingerprint2_np(data, len(tris)) == meshid._fingerprint2_py(data, len(tris))
+    rnd.shuffle(tris)
+    data2 = _stl([t[1:] + t[:1] for t in tris])
+    assert meshid._fingerprint2_np(data2, len(tris)) == meshid._fingerprint2_py(data, len(tris))
+    f = tmp_path / "x.stl"
+    f.write_bytes(data2)
+    assert stl_fingerprint(f) == meshid._fingerprint2_py(data, len(tris))
+    assert stl_fingerprint(f, version=1) == meshid._fingerprint_py(data2, len(tris))
+    with pytest.raises(ValueError, match="no fingerprint version"):
+        stl_fingerprint(f, version=3)
+
+
+def test_a_twin_point_on_a_grid_edge_merges(tmp_path):
+    """Two points 0.2 µm apart either side of a grid line are still one point."""
+    a = [((0.0004999, 0, 0), (10, 0, 0), (10, 10, 0))]
+    b = [((0.0005001, 0, 0), (10, 0, 0), (10, 10, 0))]
+    assert meshid._fingerprint2_py(_stl(a), 1) != meshid._fingerprint2_py(_stl(b), 1)   # alone, the grid splits them
+    both = a + [((0.0005001, 0, 0), (0.0004999, 0, 0), (10, 10, 0))]
+    assert meshid._fingerprint2_py(_stl(both), 2) == meshid._fingerprint2_py(_stl(a), 1)

@@ -1,7 +1,7 @@
 # 0015: The AI-agent guide follows every stable release
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.30.0
 - **Supersedes:** –
 
 ## 1. Problem

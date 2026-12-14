@@ -63,7 +63,7 @@ from solid2.core.object_base import OpenSCADObject
 
 from . import fit as _fit
 from . import flex as _flex
-from .meshid import stl_fingerprint
+from .meshid import stl_fingerprint, VERSION as FINGERPRINT_VERSION
 from . import __version__
 
 __all__ = ["with_fn", "current_fn", "facets", "RESERVED", "Params", "Recipe", "openscad_exe", "OpenSCADError",
@@ -592,7 +592,7 @@ class Recipe:
 def _render_part(scad, stl_dir, stem: str, fmts, allow_errors: bool = False, base=None, out: dict | None = None) -> dict:
     """Render one part's .scad to stl_dir/<stem>.<ext> for each of fmts ("stl", "3mf") and
     describe the files for the build record: their paths (relative to base, default stl_dir's
-    parent), sha256s, the STL's geometry fingerprint (meshid.stl_fingerprint) and mesh_report,
+    parent), sha256s, the STL's geometry fingerprint (meshid.stl_fingerprint, and its version) and mesh_report,
     any OpenSCAD errors kept (allow_errors). An STL whose shape is unchanged keeps its old file
     (stl_unchanged): OpenSCAD writes the triangles in a different order on every run, and version
     control then sees no change. Adds to `out` (a new dict if None) and returns it."""
@@ -619,6 +619,7 @@ def _render_part(scad, stl_dir, stem: str, fmts, allow_errors: bool = False, bas
         out[f"{ext}_sha256"] = _sha256(f)
         if ext == "stl":
             out["stl_geometry_sha256"] = fp
+            out["stl_geometry_version"] = FINGERPRINT_VERSION
         print(f)
     if "stl" in out:
         out.update(mesh_report(base / out["stl"]))
