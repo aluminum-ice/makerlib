@@ -1,7 +1,7 @@
 # 0014: Cautions, and the least bad plastic when none passes
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.29.0
 - **Supersedes:** 0011
 
 Replaces 0011's heat flag and its recommendation rule (§3.4 and the recommendation in §3.3). The
