@@ -31,8 +31,9 @@ that alters output by accident won't be accepted
 ([0005](docs/design/0005-output-and-releases.md)).
 
 **Other people's designs.** If your change came from rebuilding someone else's download, don't
-include their files, and name the design only if its licence allows derivatives; otherwise
-describe it ("a snap-fit case"). See
+include their files, or the rebuild's recipe or STLs. You may name the design and show the rebuild
+as an example (renders, numbers), crediting its designer and licence
+([0016](docs/design/0016-rebuilds-as-examples.md)). See
 [Recreating isn't relicensing](README.md#recreating-isnt-relicensing).
 
 The repository is public, so **nothing personal goes in a patch**: no names, email addresses,

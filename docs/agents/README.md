@@ -34,6 +34,7 @@ a redrawn figure only if its content changed.
 
 ## Where the numbers come from
 
-They come from the openscad repository, built with makerlib 0.26.x (2026-12-13). Each figure's function in
+They come from the openscad repository, built with makerlib 0.26.x (2026-12-13); `agents-materials`
+quotes two material reports built with makerlib 0.29.0. Each figure's function in
 `make_images.py` notes its source: a build record, a test, a README or a command's output. Its
 docstring covers the rack, the cup drain and the refused build.

@@ -73,3 +73,8 @@ def test_release_notes_keep_a_heading_of_their_own_and_mark_a_beta():
 def test_release_notes_without_a_body():
     assert fr.release_notes("v0.26.3", "", "abcdef0123").split("\n\n")[:2] == [
         "## makerlib 0.26.3", "_Install: pin `makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.3` and relock._"]
+
+
+def test_a_stable_release_is_followed_by_the_guide():
+    assert "publish the guide at v0.30.0" in fr.next_step("v0.30.0")
+    assert "stays on the latest stable release" in fr.next_step("v0.30.0-beta.1")

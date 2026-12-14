@@ -38,6 +38,14 @@ def kind(tag: str) -> str:
     raise ValueError(f"{tag!r} is neither a stable tag (vX.Y.Z) nor a beta (vX.Y.Z-beta.N)")
 
 
+def next_step(tag: str) -> str:
+    """What follows a release (0015): a stable release is published to the guide's Ghost page."""
+    if kind(tag) == "beta":
+        return f"{tag} is a beta: the guide's Ghost page stays on the latest stable release."
+    return (f"Next (0015): publish the guide at {tag}, as tools/ghost-guide/README.md says: "
+            "ghost_guide.py status, then diff, then push.")
+
+
 def notes(message: str) -> tuple[str, str]:
     """(title, notes) from a commit message: its subject, and its body without the trailing
     block of trailers (lines like "Co-Authored-By: ...")."""
@@ -129,7 +137,10 @@ def main(argv: list[str] | None = None) -> int:
             print(" ".join(cmd))
             print(f"\n# {title}\n\n{body}")
             return 0
-        return subprocess.run(cmd, check=False).returncode
+        code = subprocess.run(cmd, check=False).returncode
+        if code == 0:
+            print(next_step(args.tag))
+        return code
     finally:
         os.unlink(fh.name)
 

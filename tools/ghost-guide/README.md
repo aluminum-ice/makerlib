@@ -78,6 +78,14 @@ settings is fine; editing its content makes the next `push` refuse.
 
 ## 5. After each stable release
 
+Every stable release is published here, the same day ([0015](../../docs/design/0015-guide-follows-releases.md)).
+`make forgejo-release` prints this step when it's done.
+
+Before the release, while its PR is open, check `docs/agents.md` against what the release changes.
+Update it only where it teaches something the release changed (a command, an option, output or a
+number it quotes) or where a new feature belongs in one of its jobs. Otherwise leave it alone, and
+say so in the release PR.
+
 ```bash
 $PY tools/ghost-guide/ghost_guide.py status    # confirms the page is behind the new release
 $PY tools/ghost-guide/ghost_guide.py diff      # exactly the release's changes to docs/agents.md

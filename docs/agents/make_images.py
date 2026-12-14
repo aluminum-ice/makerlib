@@ -17,6 +17,8 @@ Every number comes from the openscad repository's designs, built with makerlib 0
 - refusal: aquarium's covers recipe, run as shown: with --tab-t 2.7 (the download's tab) it stops
   with the message below; with its defaults (a 1.5 mm tab) stl/covers.build.json's flex entry is
   the one shown.
+- materials: the material reports of aquarium/stl/half_inch.materials.md and
+  starlink/stl/pipe_1_25in-tilt_head.materials.md, built with makerlib 0.29.0 (MATERIALS below).
 """
 import os
 import pathlib
@@ -458,11 +460,59 @@ def gallery():
     return page(2000, 1520, body, TILE_CSS + ".tl{font-size:24px;padding:16px 22px;min-height:60px}")
 
 
+# Quoted from the material reports beside the STLs (makerlib 0.29.0): aquarium/stl/half_inch.materials.md
+# (the nozzle, r.service(environment="aquarium")) and starlink/stl/pipe_1_25in-tilt_head.materials.md
+# (the mount, "outdoors"); the renders are the projects' renders/nozzles.png and renders/starlink_mount.png.
+MATERIALS = [
+    ("aquarium/renders/nozzles.png", "Loc-Line return nozzle", "in the tank's return flow, under water",
+     "aquarium", "Max 30 °C · wet · no sun",
+     [("PLA", "✓", ""), ("PETG", "✓", ""), ("ABS", "✓", ""), ("ASA", "✓", ""), ("Nylon", "✗", "water"),
+      ("PC", "✓", "")],
+     "Passes every flexing feature as designed and the environment: PLA, PETG, ABS/ASA, PC.", "var(--green)"),
+    ("starlink/renders/starlink_mount.png", "Starlink Mini mount", "on a pole outside, in sun and frost",
+     "outdoors", "Max 81 °C · min −20 °C · wet · sun",
+     [("PLA", "✗", "heat, UV"), ("PETG", "✗", "heat, UV"), ("ABS", "✗", "near softening, cold, UV"),
+      ("ASA", "~", "cold"), ("Nylon", "✗", "near softening, cold, water"), ("PC", "~", "cold")],
+     "Nothing passes without a caution. Least bad: ASA (cold), PC (cold).", "var(--orange)"),
+]
+
+
+def materials():
+    css = (".mc .rd{position:absolute;left:24px;right:24px;top:24px;height:300px;background:#f8f8f8;border-radius:16px}"
+           ".mc .rd img{position:absolute;left:20px;top:20px;width:calc(100% - 40px);height:260px;object-fit:contain}"
+           ".mc .nm{position:absolute;left:36px;top:346px;font-size:30px;font-weight:600}"
+           ".mc .nm span{color:var(--soft);font-weight:400;font-size:24px}"
+           ".mc .code{position:absolute;left:36px;top:398px;font-family:'IBM Plex Mono',monospace;font-size:22px;color:var(--cyan)}"
+           ".mc .env{position:absolute;left:36px;top:436px;font-size:22px;color:var(--soft)}"
+           ".mc .r{position:absolute;left:36px;right:36px;height:46px;font-size:25px;border-top:1px solid var(--border)}"
+           ".mc .r .p{position:absolute;left:0;top:9px}.mc .r .m{position:absolute;left:150px;top:4px;font-size:30px;font-weight:600}"
+           ".mc .r .f{position:absolute;left:210px;top:9px;color:var(--soft)}"
+           ".mc .rec{position:absolute;left:36px;right:36px;font-size:24px;line-height:1.35}")
+    body = '<div class="grid" style="opacity:.5"></div>' + title("Choose the plastic", "Where a part is used decides what it's printed in")
+    marks = {"✓": "var(--green)", "~": "var(--orange)", "✗": "var(--red)"}
+    for k, (render_, name, where, env, env_line, rows, rec, rec_col) in enumerate(MATERIALS):
+        im = trimmed(DESIGNS / render_, pad=20, transparent=False)
+        h = '<div class="card mc" style="left:%dpx;top:230px;width:880px;height:870px">' % (100 + k * 920)
+        h += '<div class="rd"><img src="%s"></div>' % data_url(im)
+        h += '<div class="nm">%s <span>· %s</span></div>' % (E(name), E(where))
+        h += '<div class="code">r.service(environment="%s")</div><div class="env">%s</div>' % (env, E(env_line))
+        for j, (plastic, mark, flags) in enumerate(rows):
+            h += ('<div class="r" style="top:%dpx"><div class="p">%s</div><div class="m" style="color:%s">%s</div>'
+                  '<div class="f">%s</div></div>' % (484 + j * 46, plastic, marks[mark] + (";font-size:44px;top:-6px" if mark == "~" else ""),
+                                                      mark, E(flags)))
+        h += '<div class="rec" style="top:%dpx;color:%s">%s</div></div>' % (484 + len(rows) * 46 + 24, rec_col, E(rec))
+        body += h
+    body += cap("Each STL's material report, from its build record (makerlib 0.29.0). Under water, only nylon is flagged: "
+                "it takes up water. Outdoors every plastic is flagged; ASA and PC have only a caution (they lose toughness "
+                "below 0 °C), so they are the least bad. ✓ recommended, ~ least bad, ✗ flagged. TPU is left out.", 1130)
+    return page(2000, 1270, body, css)
+
+
 FIGURES = {"agents-hero": hero, "agents-rebuild-steps": rebuild_steps, "agents-rebuild-parts": rebuild_parts,
            "agents-rebuild-compare": rebuild_compare, "agents-modify": modify, "agents-headroom": headroom,
            "agents-refusal": refusal, "agents-cup-drain": cup_drain, "agents-mate-thread": mate_thread,
            "agents-mate-latch": mate_latch, "agents-sizes": sizes, "agents-pi5-rack": rack, "agents-record": record,
-           "agents-loop": loop, "agents-parallel": parallel, "agents-gallery": gallery}
+           "agents-loop": loop, "agents-parallel": parallel, "agents-gallery": gallery, "agents-materials": materials}
 
 if __name__ == "__main__":
     render(FIGURES, only=sys.argv[1:] or None)

@@ -662,6 +662,7 @@ git commit -a -F release.txt   # subject "makerlib X.Y.Z: what's new"; the body 
 git tag -a v0.29.0 -m "makerlib 0.29.0: what's new"
 git push origin main v0.29.0
 make forgejo-release TAG=v0.29.0                  # the Forgejo release, its notes from the commit
+# then publish the AI-agent guide at the release: tools/ghost-guide/README.md, section 5 (0015)
 ```
 
 Every version gets a Forgejo release; a beta (`v0.29.0-beta.1`) is marked pre-release, and
