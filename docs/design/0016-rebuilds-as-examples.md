@@ -1,7 +1,7 @@
 # 0016: Rebuilds of other people's designs as examples
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.30.0
 - **Supersedes:** –
 
 ## 1. Problem
