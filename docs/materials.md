@@ -108,7 +108,7 @@ Reported beside the moulded rows; not yet in fit, so a recipe can't name them. `
 
 ## Service environments
 
-A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximum within 10 °C of the softening temperature, or above it), cold (below 0 °C and the plastic loses), water (wet and high uptake), UV (in sun and poor), creep (a block that stays bent, and high creep).
+A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximum at or above the softening temperature), near softening (within 10 °C below it), cold (below 0 °C and the plastic loses), water (wet and high uptake), UV (in sun and poor), creep (a block that stays bent, and high creep). Cold and near softening are cautions: when no plastic passes cleanly, the report names the least bad, the ones with only cautions (0014).
 
 | `environment` | Max °C | Min °C | Wet | Sun | Sources |
 | --- | --- | --- | --- | --- | --- |
@@ -126,9 +126,9 @@ Flags each printed plastic raises:
 | --- | --- | --- | --- | --- | --- | --- |
 | PLA | heat, UV (no cold data) | heat, UV (no cold data) | heat |  |  |  (no cold data) |
 | PETG | heat, UV | heat, UV | heat |  |  |  |
-| ABS | heat, cold, UV | heat, cold, UV | heat |  |  | cold |
-| ASA | heat, cold | cold |  |  |  | cold |
-| nylon | heat, cold (UV not stated) | heat, cold, water (UV not stated) | water | water | water | cold |
+| ABS | near softening, cold, UV | near softening, cold, UV | near softening |  |  | cold |
+| ASA | near softening, cold | cold |  |  |  | cold |
+| nylon | near softening, cold (UV not stated) | near softening, cold, water (UV not stated) | water | water | water | cold |
 | PC | cold (UV not stated) | cold (UV not stated) |  |  |  | cold |
 | TPU 95A | heat, UV | heat, UV | heat |  |  |  |
 

@@ -1,6 +1,6 @@
 # 0011: Material reports: how each part fares in each plastic, printed and moulded
 
-- **Status:** Implemented
+- **Status:** Superseded by 0014
 - **Implemented:** v0.27.0
 - **Supersedes:** –
 
