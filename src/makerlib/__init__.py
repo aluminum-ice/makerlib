@@ -52,6 +52,9 @@ Modules
             an AirTag's estimated side profile and pocket, and battery cells (CELLS, cell: the largest
             AAA to D, CR2, CR123A, 14500 to 26650, protected or not)
   hose      LocLine (Loc-Line hose socket), twisted_vanes (flow straighteners and swirl fins)
+  bowden    TubeSocket (a push-fit collet's socket for PTFE tube: pocket, barb groove for split parts, tube
+            bore, stop; COLLETS: ECAS04), filament_channel, merge_paths (two branches arriving along the
+            outlet's axis)
   webbing   webbing_slot (open J or closed strap slot), webbing_plate (MOLLE bases, translators), WEBBING, PALS
   acoustics pipe_frequency, pipe_length (whistles, flutes, chimes), note_frequency, nearest_note, cents
   rails     slide_rail (C-channel under-shelf rail), rail_interface
@@ -109,6 +112,7 @@ from .knurl import knurl, knurl_aligned, knurl_offsets, knurl_lead, KNURL_KINDS
 from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASPBERRY_PI_4B, DEVICES, device, AIRTAG_SIDES,
                       airtag_profile, airtag_pocket, airtag_widest_z, CELLS, cell)
 from .hose import LocLine, LOCLINE, twisted_vanes
+from .bowden import TubeSocket, COLLETS, filament_channel, merge_paths
 from .webbing import webbing_slot, webbing_plate, tangent_core, WEBBING, PALS
 from .acoustics import pipe_frequency, pipe_length, note_frequency, nearest_note, cents, speed_of_sound
 from .magnets import magnet_pocket, magnet_pocket_size, magnet_size, magnet_interface, MAGNETS
