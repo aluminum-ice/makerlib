@@ -40,7 +40,7 @@ from . import sources as _sources
 
 __all__ = ["Cited", "MOULDED", "PRINTED", "FILLED", "ENVIRONMENTS", "ENVIRONMENT_NAMES", "MOULDED_NAMES",
            "environment", "moulded", "flags", "report", "markdown", "doc", "write_reports", "REPEATED_RATIO",
-           "HINGE_MATERIALS", "main"]
+           "HINGE_MATERIALS", "CAUTIONS", "main"]
 
 
 class Cited(NamedTuple):
@@ -271,7 +271,8 @@ ENVIRONMENTS = {
                 "wet": False, "sun": "no"},
 }
 ENVIRONMENT_NAMES = tuple(ENVIRONMENTS)
-HEAT_MARGIN = 10.0          # heat: the environment's maximum within this of the softening temperature
+HEAT_MARGIN = 10.0          # near softening: the environment's maximum within this below the softening temperature
+CAUTIONS = ("cold", "near softening")   # flags that limit use, rather than rule a plastic out (0014)
 
 
 def environment(name: str) -> str:
@@ -305,16 +306,19 @@ def water_class(pct: float | None) -> str | None:
 
 
 def flags(material: str, env: str, held: bool = False) -> tuple[list[str], list[str]]:
-    """(flags, notes) for a printed material (a PRINTED name) in an environment (0011 §3.4):
-    heat (its maximum within HEAT_MARGIN of the softening temperature, or above it), cold (below
-    0 C and the material loses its toughness), water (wet and high uptake), UV (sun and poor UV),
-    creep (a held block and high creep: in every environment, "creep, worse in heat" with heat).
-    Notes say where the table has no data ("no cold data", "UV not stated")."""
+    """(flags, notes) for a printed material (a PRINTED name) in an environment (0011 §3.4, 0014):
+    heat (its maximum at or above the softening temperature), near softening (within HEAT_MARGIN
+    below it), cold (below 0 C and the material loses its toughness), water (wet and high uptake),
+    UV (sun and poor UV), creep (a held block and high creep: in every environment, "creep, worse
+    in heat" with heat or near softening). CAUTIONS are the flags that limit use rather than rule a
+    plastic out. Notes say where the table has no data ("no cold data", "UV not stated")."""
     row, e = PRINTED[material], ENVIRONMENTS[environment(env)]
     out, notes = [], []
     hi, lo = e["max"].value, e["min"].value
-    if hi is not None and hi >= row["softening"].value - HEAT_MARGIN:
+    if hi is not None and hi >= row["softening"].value:
         out.append("heat")
+    elif hi is not None and hi >= row["softening"].value - HEAT_MARGIN:
+        out.append("near softening")
     if lo is not None and lo < 0:
         if row["cold"].value == "loses":
             out.append("cold")
@@ -328,7 +332,7 @@ def flags(material: str, env: str, held: bool = False) -> tuple[list[str], list[
         elif row["uv"].value is None:
             notes.append("UV not stated")
     if held and row["creep"].value == "high":
-        out.append("creep, worse in heat" if "heat" in out else "creep")
+        out.append("creep, worse in heat" if {"heat", "near softening"} & set(out) else "creep")
     return out, notes
 
 
@@ -536,8 +540,9 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
 
 
 def _recommend(flex: list, env_rows: list) -> dict:
-    """The printed plastics that pass every flexing feature as designed and raise no environment
-    flag, by their smallest headroom; else the nearest, with what fails."""
+    """The printed plastics that pass every flexing feature as designed and raise no flag, by their
+    smallest headroom; else the least bad, which fail nothing and raise only cautions (0014), fewest
+    first; else the nearest, with what fails."""
     if not flex and not env_rows:
         return {"pass": [], "nearest": None, "text": "Nothing to compare: no flexing features and no declared environment."}
     rows = []
@@ -553,24 +558,33 @@ def _recommend(flex: list, env_rows: list) -> dict:
                 fails.append(f"{f.get('what') or f.get('block')} {res['verdict']}")
             if h is not None:
                 worst = h if worst is None else min(worst, h)
+        cautions = []
         if name in env and env[name]["flags"]:
-            fails += env[name]["flags"]
-        rows.append({"material": name, "min_headroom": worst, "fails": fails})
+            fails += [f for f in env[name]["flags"] if f not in CAUTIONS]
+            cautions = [f for f in env[name]["flags"] if f in CAUTIONS]
+        rows.append({"material": name, "min_headroom": worst, "fails": fails, "cautions": cautions})
     tpu = next(r for r in rows if r["material"] == "TPU 95A")
     rows = [r for r in rows if r["material"] != "TPU 95A"]
-    passing = sorted([r for r in rows if not r["fails"]], key=lambda r: -(r["min_headroom"] if r["min_headroom"] is not None else 1))
-    passing = _merge_abs_asa(passing)
-    out = {"pass": [{"material": r["material"], "min_headroom": r["min_headroom"]} for r in passing], "nearest": None}
+    by_headroom = lambda r: -(r["min_headroom"] if r["min_headroom"] is not None else 1)  # noqa: E731
+    passing = _merge_abs_asa(sorted([r for r in rows if not r["fails"] and not r["cautions"]], key=by_headroom))
+    least = sorted([r for r in rows if not r["fails"] and r["cautions"]], key=lambda r: (len(r["cautions"]), by_headroom(r)))
+    out = {"pass": [{"material": r["material"], "min_headroom": r["min_headroom"]} for r in passing],
+           "least_bad": [{"material": r["material"], "cautions": r["cautions"], "min_headroom": r["min_headroom"]}
+                         for r in least] if not passing else [],
+           "nearest": None}
     if passing:
         words = [f"{r['material']} ({_pct(r['min_headroom'])})" if r["min_headroom"] is not None else r["material"]
                  for r in passing]
         out["text"] = "Passes every flexing feature as designed" + (" and the environment" if env_rows else "") + \
             ": " + ", ".join(words) + "."
+    elif least:
+        words = [f"{r['material']} ({', '.join(r['cautions'])})" for r in least]
+        out["text"] = "Nothing passes without a caution. Least bad: " + ", ".join(words) + "."
     else:
         near = min(rows, key=lambda r: (len(r["fails"]), -(r["min_headroom"] if r["min_headroom"] is not None else -9)))
         out["nearest"] = {"material": near["material"], "fails": near["fails"]}
         out["text"] = f"None passes. Nearest: {near['material']}, where {'; '.join(near['fails'])}."
-    if not tpu["fails"] and flex:
+    if not tpu["fails"] and not tpu["cautions"] and flex:
         out["tpu"] = "TPU 95A passes too, but " + TPU_NOTE.split(", and ")[1] + "."
     return out
 
@@ -839,9 +853,11 @@ def doc() -> str:
             cells.append(v + (f" ({_cite_md(c)})" if c.cites else "") + (f"; {c.note}" if c.note else ""))
         L.append(f"| {name} | " + " | ".join(cells) + " |")
     L += ["", "## Service environments", "",
-          "A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximum within "
-          f"{HEAT_MARGIN:g} °C of the softening temperature, or above it), cold (below 0 °C and the plastic loses), "
-          "water (wet and high uptake), UV (in sun and poor), creep (a block that stays bent, and high creep).", "",
+          "A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximum at or above the "
+          f"softening temperature), near softening (within {HEAT_MARGIN:g} °C below it), cold (below 0 °C and the "
+          "plastic loses), water (wet and high uptake), UV (in sun and poor), creep (a block that stays bent, and "
+          "high creep). Cold and near softening are cautions: when no plastic passes cleanly, the report names the "
+          "least bad, the ones with only cautions (0014).", "",
           "| `environment` | Max °C | Min °C | Wet | Sun | Sources |", "| --- | --- | --- | --- | --- | --- |"]
     for name, e in ENVIRONMENTS.items():
         use(e["max"], f"environment: {name} max")

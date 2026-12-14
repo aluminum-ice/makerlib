@@ -118,8 +118,10 @@ def test_a_yielding_hinge_is_rated_by_suitability():
 
 FLAGS = {   # §3.4's fixture
     "PLA": ("heat UV", "heat UV", "heat", "", ""), "PETG": ("heat UV", "heat UV", "heat", "", ""),
-    "ABS": ("heat UV cold", "heat UV cold", "heat", "", "cold"), "ASA": ("heat cold", "cold", "", "", "cold"),
-    "nylon": ("heat cold", "heat water cold", "water", "water", "cold"), "PC": ("cold", "cold", "", "", "cold"),
+    "ABS": ("near_softening UV cold", "near_softening UV cold", "near_softening", "", "cold"),
+    "ASA": ("near_softening cold", "cold", "", "", "cold"),
+    "nylon": ("near_softening cold", "near_softening water cold", "water", "water", "cold"),
+    "PC": ("cold", "cold", "", "", "cold"),
     "TPU 95A": ("heat UV", "heat UV", "heat", "", ""),
 }
 
@@ -128,20 +130,38 @@ def test_environment_flags_match_the_fixture():
     envs = ("car interior", "outdoors", "dishwasher", "bathroom", "freezer")
     for name, want in FLAGS.items():
         for env, w in zip(envs, want):
-            assert set(plastics.flags(name, env)[0]) == set(w.split()), (name, env)
+            assert set(plastics.flags(name, env)[0]) == {f.replace("_", " ") for f in w.split()}, (name, env)
     assert "no cold data" in plastics.flags("PLA", "freezer")[1]
     assert "UV not stated" in plastics.flags("nylon", "outdoors")[1]
     assert plastics.flags("PLA", "indoors") == ([], [])
 
 
-@pytest.mark.parametrize("hi,lo,heat,cold", [(45.0, 0.0, True, False), (44.9, 0.0, False, False),
-                                             (20.0, -0.1, False, True)])
-def test_flag_thresholds(monkeypatch, hi, lo, heat, cold):
-    """heat: within 10 C of PLA's 55 (45 is in, 44.9 out); cold: below 0 for ABS."""
+@pytest.mark.parametrize("hi,lo,heat,near,cold", [(55.0, 0.0, True, False, False), (54.9, 0.0, False, True, False),
+                                                  (45.0, 0.0, False, True, False), (44.9, 0.0, False, False, False),
+                                                  (20.0, -0.1, False, False, True)])
+def test_flag_thresholds(monkeypatch, hi, lo, heat, near, cold):
+    """heat: at or above PLA's 55 C; near softening: within 10 C below it (45 in, 44.9 out); cold: below 0
+    for ABS (0014)."""
     monkeypatch.setitem(plastics.ENVIRONMENTS, "test", {"max": plastics.Cited(hi), "min": plastics.Cited(lo),
                                                         "wet": False, "sun": "no"})
     assert ("heat" in plastics.flags("PLA", "test")[0]) == heat
+    assert ("near softening" in plastics.flags("PLA", "test")[0]) == near
     assert ("cold" in plastics.flags("ABS", "test")[0]) == cold
+
+
+def test_least_bad_when_nothing_passes_cleanly():
+    """Outdoors every printed plastic raises a flag; ASA and PC raise only cold, a caution (0014)."""
+    part = _one({"flex": [_entry(strain=0.001)], "service": {"environment": "outdoors", "moulded_as": None, "parts": {}}})
+    rec = part["recommendation"]
+    assert rec["pass"] == [] and rec["nearest"] is None
+    assert {r["material"] for r in rec["least_bad"]} == {"ASA", "PC"}
+    assert all(r["cautions"] == ["cold"] for r in rec["least_bad"])
+    assert rec["text"].startswith("Nothing passes without a caution. Least bad: ")
+
+
+def test_a_clean_pass_hides_the_least_bad():
+    part = _one({"flex": [_entry(strain=0.001)]})
+    assert part["recommendation"]["pass"] and part["recommendation"]["least_bad"] == []
 
 
 def test_held_blocks_creep_everywhere():
