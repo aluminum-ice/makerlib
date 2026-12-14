@@ -14,7 +14,7 @@ repo = "aluminum-ice/makerlib"
 
 [page]
 source = "docs/agents.md"
-subtitle = "A how-to guide: rebuild a downloaded 3MF or STL, adapt and improve a design, make parts that mate and sizes that follow, and supervise agents, one at a time or several in parallel."
+subtitle = "A how-to guide: rebuild a downloaded 3MF or STL, adapt and improve a design, choose its plastic, make parts that mate and sizes that follow, and supervise agents, one at a time or several in parallel."
 
 # Figures, in page order. This page's figures are its own, drawn for it by docs/agents/make_images.py
 # (docs/agents/README.md); it reuses no blog post's images. Each comes from:
@@ -81,6 +81,12 @@ file = "docs/images/agents-refusal.png"
 alt = "Two terminal panels: an aquarium cover built with the download's 2.7 mm snap tab is refused with what to change; the rebuilt 1.5 mm tab builds, its strain of 0.0187 against a 0.02 limit recorded"
 caption = "A weak spot found by the build itself: refused with what to change, then fixed without raising the limit."
 
+[[figure]]
+key = "makerlib-agents-materials"
+after = "choose-the-plastic"
+file = "docs/images/agents-materials.png"
+alt = "Two material reports side by side: an aquarium return nozzle under water, where every plastic passes but nylon (water), and a Starlink Mini mount outdoors, where every plastic is flagged and ASA and PC, with only cold, are the least bad"
+caption = "Declare where a part is used, and its report says what to print it in: a good choice when there is one, the least bad when there isn't."
 [[figure]]
 key = "makerlib-agents-cup-drain"
 after = "use-less-plastic-cover-more-cases"

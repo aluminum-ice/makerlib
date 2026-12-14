@@ -14,7 +14,7 @@ What is wrong or missing, in one or two paragraphs. Numbers where there are numb
 ## 2. Evidence
 
 Which designs or rebuilds ran into it, and what they had to do instead (a workaround, an override).
-Name a design only if its licence allows derivatives; otherwise describe it.
+A rebuild may be named as an example, with its designer and licence (0016); never include its files.
 
 ## 3. Design
 

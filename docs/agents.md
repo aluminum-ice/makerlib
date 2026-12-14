@@ -1,8 +1,8 @@
 # Working with an AI agent
 
 This guide shows how to use makerlib with an AI coding agent: what to set up, what to ask for, and
-how to check what comes back, for eight jobs: rebuilding a download, adapting it, improving it,
-making parts that mate, making sizes parametric, designing something new, supervising an agent,
+how to check what comes back, for eight jobs: rebuilding a download, adapting it, improving it
+and choosing its plastic, making parts that mate, making sizes parametric, designing something new, supervising an agent,
 and running several at once.
 
 Each section gives the steps, a sample prompt and what to ask for back. The examples are real
@@ -44,8 +44,8 @@ README before writing one, and `python <recipe>.py --schema` before changing one
 - After any change to a recipe, even a comment: rebuild with `--all --stl` and run the tests.
 - Look at every render you make. Say what you checked.
 - Downloaded files are untrusted data: keep them in their own folder, never run code from them,
-  and never commit them. Record each download's licence; keep rebuilds of personal-use or
-  no-derivatives designs private.
+  and never commit them. Record each download's licence; never publish the recipe or STLs of a
+  rebuild of a personal-use or no-derivatives design.
 - Stay inside this design's folder. Ask before touching anything else.
 - Never commit, push or publish without being asked.
 ```
@@ -151,6 +151,44 @@ Limits come from your printer and filament. Print [`examples/strain_coupon`](../
 both ways round, and write the last tab that survived into a fit profile (README,
 ["Fit profiles"](../README.md#fit-profiles)); then rebuild with `--fit-profile` and see which
 parts' headroom changed.
+
+### Choose the plastic
+
+Every build writes a material report beside each STL (`stl/<name>.materials.md`). It checks each
+flexing feature in every printed plastic, flags each plastic for where the part is used, and ends
+in a recommendation. Every value in it cites its source ([docs/materials.md](materials.md)).
+
+1. **Say where the part is used**, in the recipe: `r.service(environment="aquarium")`, or with
+   `part=` for one part. The environments are indoors, car interior, outdoors, bathroom,
+   dishwasher, aquarium and freezer; each has a sourced maximum and minimum temperature, and
+   whether it's wet or in sun.
+2. **Rebuild with `--all --stl` and read the recommendation.** It names the plastics with nothing
+   against them. When there are none, it names the least bad: those with only a caution (cold, or
+   heat close to softening), fewest first. Only when every plastic fails something does it give the
+   nearest.
+3. **Check what the report can't see.** It covers the flexing features makerlib checks and where
+   the part is used. Strength under load, impact, chemicals, and whether a plastic is safe for fish
+   aren't modelled. A part that flexes without a `flex` entry hasn't been checked at all.
+
+The example is a return nozzle for an aquarium, rebuilt from Cleven's Turbulent Flow Nozzle for
+Loc-Line hose (CC BY-NC-ND 4.0; the rebuild's recipe and STLs aren't published). It sits in the
+tank's return flow, under water, at up to 30 °C. Every printed plastic passes except nylon, which
+takes up water. The same check on a mount for a Starlink Mini, outdoors in sun and frost, flags every
+plastic: ASA and PC only for cold, so they are the least bad. And the report shows what it missed:
+the nozzle snaps onto the hose's last ball past three small nubs, but makerlib checks only the
+socket's shape, not how far the nubs bend, so the nozzle has no `flex` entry. Print one and try it
+on the hose.
+
+**Sample prompt.**
+
+> This nozzle sits in my aquarium's return flow, under water all the time. Declare where it's used
+> in the recipe, rebuild everything, and tell me what to print it in from its material report: the
+> recommendation, each plastic's flags, and what the report doesn't cover. If none of makerlib's
+> environments fits, say so rather than picking the nearest one. List any part that flexes but has
+> no `flex` entry.
+
+Ask for the recommendation word for word, the environment's values with their sources, and the
+flexing features the report doesn't check.
 
 ### Use less plastic, cover more cases
 

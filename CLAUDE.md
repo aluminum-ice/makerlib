@@ -21,7 +21,8 @@ it has the rules, the list of what needs a doc, and the index.
 - `make lint` checks the index (`tools/design_index_check.py`); run it before every commit.
 
 The repository is mirrored publicly: no personal names, emails or machine paths in docs, code or
-commit messages; name a third-party design only when its licence allows derivatives.
+commit messages. A third-party design may be named and its rebuild shown as an example (renders,
+numbers), with its designer and licence; never its files, or a rebuild's recipe or STLs (0016).
 
 ## Working
 
@@ -33,7 +34,12 @@ commit messages; name a third-party design only when its licence allows derivati
   then `make forgejo-release TAG=vX.Y.Z` (its notes are the release commit's body).
 - `docs/agents.md` is also the Ghost page "Working with AI agents in makerlib", published from the
   latest stable release by `tools/ghost-guide/` (its README is the runbook). Never edit that page
-  in Ghost.
+  in Ghost. Every stable release keeps it current (0015): in the release PR, check `docs/agents.md`
+  against what the release changes and update it only where something it teaches changed or a new
+  feature belongs in one of its jobs (say which in the PR, or that nothing it covers changed);
+  after `make forgejo-release`, run `ghost_guide.py status`, `diff` and push the page. The owner
+  approved pushing this page at each stable release without asking (2026-12-13); posts still
+  need approval.
 - Forgejo (`git.3ntropy.io/aluminum-ice/makerlib`) is the primary remote; GitHub is a push mirror.
   Use `tea` for pull requests. Pushing many tags at once queues a CI run per tag on the one shared
   runner: push only the refs you need.
