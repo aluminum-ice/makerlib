@@ -299,3 +299,13 @@ def test_aquarium_flags_water_only():
     assert plastics.flags("nylon", "aquarium")[0] == ["water"]
     assert plastics.flags("PLA", "aquarium")[0] == []
     assert plastics.ENVIRONMENTS["aquarium"]["max"].value == 30.0
+
+
+def test_printer_chamber_rules_out_pla_and_tpu_and_cautions_petg():
+    """A part inside a heated printer chamber sees up to 65 °C (the H2 series' maximum, 0018): PLA
+    and TPU soften, PETG is within 10 °C of its 68 °C, the others pass."""
+    assert plastics.environment("Printer Chamber") == "printer chamber"
+    assert plastics.ENVIRONMENTS["printer chamber"]["max"].value == 65.0
+    got = {m: plastics.flags(m, "printer chamber")[0] for m in plastics.PRINTED}
+    assert got == {"PLA": ["heat"], "PETG": ["near softening"], "ABS": [], "ASA": [], "nylon": [], "PC": [],
+                   "TPU 95A": ["heat"]}

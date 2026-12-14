@@ -160,8 +160,8 @@ in a recommendation. Every value in it cites its source ([docs/materials.md](mat
 
 1. **Say where the part is used**, in the recipe: `r.service(environment="aquarium")`, or with
    `part=` for one part. The environments are indoors, car interior, outdoors, bathroom,
-   dishwasher, aquarium and freezer; each has a sourced maximum and minimum temperature, and
-   whether it's wet or in sun.
+   dishwasher, aquarium, printer chamber and freezer; each has a sourced maximum and minimum
+   temperature, and whether it's wet or in sun.
 2. **Rebuild with `--all --stl` and read the recommendation.** It names the plastics with nothing
    against them. When there are none, it names the least bad: those with only a caution (cold, or
    heat close to softening), fewest first. Only when every plastic fails something does it give the

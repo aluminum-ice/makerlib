@@ -344,6 +344,11 @@ _LIST = [
     _s("vca-white-spot-ich", ["ENV-AQ4"], "VCA Animal Hospitals", "G. Rich, Fish: White Spot Disease (Ich)",
        "https://vcahospitals.com/know-your-pet/fish-white-spot-disease-ich",
        edition="last updated 2025-08-22", also=[], copy=False, note=""),
+    _s("bambu-h2c-launch", ["ENV-PC1"], "Bambu Lab",
+       "Bambu Lab H2C: where Multi-Material Vortek System meets engineering precision",
+       "https://blog.bambulab.com/bambu-lab-h2c-where-multi-material-vortek-system-meets-engineering-precision",
+       edition="2025-11-14", also=[], copy=False,
+       note="the H2 series' heated chamber; Bambu support calls the 70 °C some H2C printers reach a defect"),
 
 ]
 

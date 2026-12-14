@@ -283,7 +283,7 @@ def test_all_lists_the_public_names(name):
 
 def test_star_import_unchanged(tmp_path):
     """makerlib's own namespace is the integrator's (__init__); the modules' __all__ change nothing in it:
-    0.23 to 0.26 only add the names their __init__ exports."""
+    0.23 to 0.26 and 0.32 only add the names their __init__ exports."""
     old = old_makerlib(_factory(tmp_path), "v0.22.1")
     new = {n for n, v in vars(ml).items() if not n.startswith("_") and not isinstance(v, type(ml))}
     was = {n for n, v in vars(old).items() if not n.startswith("_") and not isinstance(v, type(ml))}
@@ -295,14 +295,17 @@ def test_star_import_unchanged(tmp_path):
                          # 0.25
                          "LivingHinge", "HINGE_MATERIALS", "CELLS", "cell",
                          # 0.26
-                         "kumiko", "KUMIKO_PATTERNS", "FinGrip"}
+                         "kumiko", "KUMIKO_PATTERNS", "FinGrip",
+                         # 0.32
+                         "TubeSocket", "COLLETS", "filament_channel", "merge_paths"}
     assert was - new == {"StrainWarning"}                 # 0.25: the 0.22.1 shim is gone
 
 
 def test_interface_records_have_id_and_type():
     recs = [ml.Thread(20, 2, 6).interface(), ml.LocLine("1/2").interface(), ml.cord_interface("550"),
             ml.screw_interface("M3", "free", "button"), ml.ORingGland("18x2.5", kind="face").interface(),
-            ml.FlatGasket(23.0, 28.6, 1.5).interface(), ml.magnet_interface("m", [(0, 0)])]
+            ml.FlatGasket(23.0, 28.6, 1.5).interface(), ml.magnet_interface("m", [(0, 0)]),
+            ml.TubeSocket().interface()]
     for r in recs:
         assert isinstance(r["id"], str) and isinstance(r["type"], str), r
 

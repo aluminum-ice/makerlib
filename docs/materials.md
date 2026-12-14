@@ -118,19 +118,20 @@ A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximu
 | dishwasher | 77 °C | room | yes | no | [ENV-DW4](https://reviewed.com/dishwashers/features/how-does-the-sanitize-feature-work-on-a-dishwasher) sanitize upwards of 170 °F; [ENV-DW2](https://products.geappliances.com/appliance/gea-support-search-content?contentId=18253) NSF 184 sanitize 150 °F, 65.6 °C; room temperature |
 | bathroom | not sourced | room | yes | no | shower limits are only in snippets: no heat flag until read; room temperature |
 | aquarium | 30 °C | room | yes | no | [ENV-AQ4](https://vcahospitals.com/know-your-pet/fish-white-spot-disease-ich) warmed above 86 °F to clear ich; [ENV-AQ3](https://www.tfhmagazine.com/articles/aquarium-basics/temperature-control) kept at 76 to 80 °F; cooled when in the high 80s; [ENV-AQ1](https://kb.rspca.org.au/knowledge-base/how-should-i-care-for-my-tropical-fish/) kept at 24 to 26 °C; [ENV-AQ2](https://www.msdvetmanual.com/veterinary/all-other-pets/fish/special-considerations-for-fish) tropical fish near 77 °F (25 °C); room temperature |
+| printer chamber | 65 °C | room | no | no | [ENV-PC1](https://blog.bambulab.com/bambu-lab-h2c-where-multi-material-vortek-system-meets-engineering-precision) active chamber heating: 65 °C; room temperature |
 | freezer | room | -18 °C | no | no | [ENV-FRZ1](https://www.fda.gov/food/buy-store-serve-safe-food/refrigerator-thermometers-cold-facts-about-food-safety) 0 °F; [ENV-FRZ3](https://legislation.gov.uk/eur/2009/643/annex/I/2020-01-31?view=plain) three-star: -18 °C or below; room temperature |
 
 Flags each printed plastic raises:
 
-| Material | car interior | outdoors | dishwasher | bathroom | aquarium | freezer |
-| --- | --- | --- | --- | --- | --- | --- |
-| PLA | heat, UV (no cold data) | heat, UV (no cold data) | heat |  |  |  (no cold data) |
-| PETG | heat, UV | heat, UV | heat |  |  |  |
-| ABS | near softening, cold, UV | near softening, cold, UV | near softening |  |  | cold |
-| ASA | near softening, cold | cold |  |  |  | cold |
-| nylon | near softening, cold (UV not stated) | near softening, cold, water (UV not stated) | water | water | water | cold |
-| PC | cold (UV not stated) | cold (UV not stated) |  |  |  | cold |
-| TPU 95A | heat, UV | heat, UV | heat |  |  |  |
+| Material | car interior | outdoors | dishwasher | bathroom | aquarium | printer chamber | freezer |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| PLA | heat, UV (no cold data) | heat, UV (no cold data) | heat |  |  | heat |  (no cold data) |
+| PETG | heat, UV | heat, UV | heat |  |  | near softening |  |
+| ABS | near softening, cold, UV | near softening, cold, UV | near softening |  |  |  | cold |
+| ASA | near softening, cold | cold |  |  |  |  | cold |
+| nylon | near softening, cold (UV not stated) | near softening, cold, water (UV not stated) | water | water | water |  | cold |
+| PC | cold (UV not stated) | cold (UV not stated) |  |  |  |  | cold |
+| TPU 95A | heat, UV | heat, UV | heat |  |  | heat |  |
 
 ## Sources
 
@@ -229,3 +230,4 @@ Every source a value above cites, with what it backs. IDs are design 0011's (§1
 - **msd-special-considerations-fish** (ENV-AQ2): MSD Veterinary Manual, [R. Francis-Floyd, B. D. Petty, Special Considerations for Fish](https://www.msdvetmanual.com/veterinary/all-other-pets/fish/special-considerations-for-fish), last updated 2024-09; read 2026-12-13. Backs: environment: aquarium max.
 - **tfh-temperature-control** (ENV-AQ3): Tropical Fish Hobbyist Magazine, [Aquarium Temperature Control](https://www.tfhmagazine.com/articles/aquarium-basics/temperature-control), 2020; read 2026-12-13. Backs: environment: aquarium max.
 - **vca-white-spot-ich** (ENV-AQ4): VCA Animal Hospitals, [G. Rich, Fish: White Spot Disease (Ich)](https://vcahospitals.com/know-your-pet/fish-white-spot-disease-ich), last updated 2025-08-22; read 2026-12-13. Backs: environment: aquarium max.
+- **bambu-h2c-launch** (ENV-PC1): Bambu Lab, [Bambu Lab H2C: where Multi-Material Vortek System meets engineering precision](https://blog.bambulab.com/bambu-lab-h2c-where-multi-material-vortek-system-meets-engineering-precision), 2025-11-14; the H2 series' heated chamber; Bambu support calls the 70 °C some H2C printers reach a defect; read 2026-12-13. Backs: environment: printer chamber max.
