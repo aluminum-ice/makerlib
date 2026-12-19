@@ -6,3 +6,12 @@
 __pycache__/
 dist/
 /tools/ghost-guide/out/
+
+# Added by claude-practices.
+.env
+.env.*
+*.key
+*.pem
+.claude/settings.local.json
+*.pyc
+.DS_Store

@@ -1,0 +1,8 @@
+{
+  "practices": "1.0.0",
+  "profiles": [
+    "public"
+  ],
+  "push": "ask",
+  "deferred": "docs/design/deferred.md"
+}

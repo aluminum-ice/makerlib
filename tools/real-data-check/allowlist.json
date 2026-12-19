@@ -1,0 +1,22 @@
+{
+  "_doc": "Per-repo exceptions to real_data_check.py. Each entry: {\"value\": ..., \"why\": ...}. Keys: emails (full address), ipv4, macs (prefix), hashes, paths (glob, skipped entirely: use sparingly).",
+  "emails": [
+    {
+      "value": "patches@3ntropy.io",
+      "why": "the project's published address for patches by e-mail (CONTRIBUTING.md)"
+    },
+    {
+      "value": "security@3ntropy.io",
+      "why": "the project's published address for security reports (SECURITY.md)"
+    }
+  ],
+  "ipv4": [
+    {
+      "value": "9.1.1.1",
+      "why": "a section number in a cited design guide (a research note for design 0011), not an address"
+    }
+  ],
+  "macs": [],
+  "hashes": [],
+  "paths": []
+}
