@@ -39,3 +39,4 @@ pillow = ">=10.2"     # docs/make_images.py
 
 [tool.ruff.lint.per-file-ignores]
 "src/makerlib/__init__.py" = ["F401"]   # the package re-exports its modules' public names
+"tools/real-data-check/test_real_data_check.py" = ["E731"]   # a copy managed by claude-practices; fixed there, drop this at its next refresh
