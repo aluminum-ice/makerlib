@@ -64,7 +64,7 @@ it has the rules, the list of what needs a doc, and the index.
   Use `tea` for pull requests. Pushing many tags at once queues a CI run per tag on the one shared
   runner: push only the refs you need.
 
-<!-- claude-practices:principles BEGIN v1.0.0 (managed: edit PRINCIPLES.md in claude-practices, not this copy) -->
+<!-- claude-practices:principles BEGIN v1.0.1 (managed: edit PRINCIPLES.md in claude-practices, not this copy) -->
 ## Working principles (claude-practices)
 
 These override convenience, never this repo's own rules: where those are more specific, they win. Numbers point to CANDIDATES.md in claude-practices. This section is maintained there (PRINCIPLES.md) and replaced by its `refresh`: don't edit it here; propose changes in claude-practices.
@@ -94,6 +94,7 @@ These override convenience, never this repo's own rules: where those are more sp
 - The owner's observation beats your theory. When results look wrong, check what's underneath (hardware, network, disk) and read the actual error first. (3.9, 3.10)
 - Before reacting to a number, find out when it started counting. Guards compare what matters, not a proxy. Check what a scanner actually sees before acting on it. (3.11-3.13)
 - State kept in several places: check all of them; a retry that "fixed" it may only have been timing. (3.14)
+- A repo's own check adds to a shared one, never replaces it: compare what each catches. When a shared check learns a pattern, run it over every repo it covers, history included. (3.15)
 
 **Secrets and private data**
 - Never print, echo or paste a secret: read it into a variable inside the command, check lengths not values, name the file instead. Know what tools print and log. (4.1, 4.11)

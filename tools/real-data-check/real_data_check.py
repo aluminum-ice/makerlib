@@ -202,8 +202,9 @@ def main(argv=None):
         where = "%s:%d" % (path, no) if no else path
         print("%s: %s%s" % (where, kind, " (%s)" % value if value else ""), file=sys.stderr)
     if findings:
+        here = os.path.relpath(os.path.realpath(HERE), os.path.realpath(top)).replace(os.sep, "/")
         print("real-data-check: %d finding(s) in %d files scanned. Use a placeholder instead; a genuine "
-              "placeholder goes in tools/real-data-check/allowlist.json with its reason." % (len(findings), len(files)),
+              "placeholder goes in %s/allowlist.json with its reason." % (len(findings), len(files), here),
               file=sys.stderr)
         return 1
     print("real-data-check: clean, %d files scanned" % len(files))
