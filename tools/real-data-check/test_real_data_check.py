@@ -84,7 +84,8 @@ class Allowlist(unittest.TestCase):
 class EndToEnd(unittest.TestCase):
     def test_repo(self):
         with tempfile.TemporaryDirectory() as t:
-            run = lambda *a: subprocess.run(a, cwd=t, capture_output=True, text=True)
+            def run(*a):
+                return subprocess.run(a, cwd=t, capture_output=True, text=True)
             run("git", "init", "-q")
             os.makedirs(os.path.join(t, "tools", "real-data-check"))
             script = os.path.join(t, "tools", "real-data-check", "real_data_check.py")
@@ -98,10 +99,27 @@ class EndToEnd(unittest.TestCase):
             p = run(sys.executable, script)
             self.assertEqual(p.returncode, 1)
             self.assertIn("notes.md:2: public IPv4 address", p.stderr)
+            self.assertIn("tools/real-data-check/allowlist.json", p.stderr)
             self.assertNotIn(REAL_IP, p.stderr)
             self.assertNotIn("new.md", p.stderr)  # untracked: only with --include-untracked
             p = run(sys.executable, script, "--include-untracked")
             self.assertIn("new.md:1: e-mail address", p.stderr)
+
+    def test_beside_a_repos_own_check_names_its_own_allowlist(self):
+        with tempfile.TemporaryDirectory() as t:
+            def run(*a):
+                return subprocess.run(a, cwd=t, capture_output=True, text=True)
+            run("git", "init", "-q")
+            d = os.path.join(t, "tools", "shared-real-data-check")
+            os.makedirs(d)
+            script = os.path.join(d, "real_data_check.py")
+            with open(os.path.join(HERE, "real_data_check.py")) as src, open(script, "w") as dst:
+                dst.write(src.read())
+            open(os.path.join(t, "notes.md"), "w").write("server at " + REAL_IP + "\n")
+            run("git", "add", "-A")
+            p = run(sys.executable, script)
+            self.assertEqual(p.returncode, 1)
+            self.assertIn("tools/shared-real-data-check/allowlist.json", p.stderr)
 
 
 if __name__ == "__main__":
