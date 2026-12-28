@@ -52,7 +52,7 @@ Modules
             rest_angles, tooth width, backlash, scaled bores, partial lugs, report() (no BOSL2)
   knurl     knurl (exact diamond/helical/straight V-groove polyhedron), knurl_aligned, knurl_offsets
   devices   sizes of the things designs hold (AirTags, Flipper Zero, its Wi-Fi devboard, the Raspberry Pi 4B),
-            an AirTag's estimated side profile and pocket, and battery cells (CELLS, cell: the largest
+            an AirTag's estimated outline and pocket, and battery cells (CELLS, cell: the largest
             AAA to D, CR2, CR123A, 14500 to 26650, protected or not)
   hose      LocLine (Loc-Line hose socket), twisted_vanes (flow straighteners and swirl fins)
   bowden    TubeSocket (a push-fit collet's socket for PTFE tube: pocket, barb groove for split parts, tube
@@ -116,8 +116,8 @@ from .threads import Thread, ThreadClick, thread_depth, THREAD_ANGLES, THREAD_EN
 from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G
 from .cords import CORDS, cord_d, bundle_d, cord_hole_d, cord_hole, cord_tunnel, bail, cord_interface
 from .knurl import knurl, knurl_aligned, knurl_offsets, knurl_lead, KNURL_KINDS
-from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASPBERRY_PI_4B, DEVICES, device, AIRTAG_SIDES,
-                      airtag_profile, airtag_pocket, airtag_widest_z, CELLS, cell)
+from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASPBERRY_PI_4B, DEVICES, device,
+                      airtag_profile, airtag_pocket, CELLS, cell)
 from .hose import LocLine, LOCLINE, twisted_vanes
 from .bowden import TubeSocket, COLLETS, filament_channel, merge_paths
 from .gears import Gear
