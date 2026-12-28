@@ -1,7 +1,7 @@
 # 0027: One way to do each thing: joints, trays, slots and teardrops
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.34.0
 - **Supersedes:** –
 
 ## 1. Problem
