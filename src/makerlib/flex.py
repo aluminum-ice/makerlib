@@ -421,7 +421,7 @@ def c_ring(t: float, opening: float, r: float, mouth_deg: float = 0.0, root_deg:
 
 
 # ---------------------------------------------------------------- closed rings
-def ring_ovalize(t: float, r: float, dd: float) -> float:
+def ring_ovalize(t: float, r: float, dd: float, points: int = 2) -> float:
     """Peak strain of a CLOSED ring (not split: a bumper or a band that snaps round something)
     squeezed or pulled out of round by two opposite forces, so that the diameter between them
     changes by dd (mm), t thick radially, r its mean radius (to the middle of the wall):
@@ -438,8 +438,18 @@ def ring_ovalize(t: float, r: float, dd: float) -> float:
     is pulled 1.2 out of round, 0.5 %:
 
         ring_ovalize(t=1.1, r=16.8, dd=1.2)        # 0.0050
+
+    points: how many equal forces, evenly round it, each moving its place dd / 2 (Roark, the same
+    table). More points bend it more sharply for the same dd: 2.8 times as much strain at three, 5.3 at four.
     """
     _positive(t=t, r=r)
+    if points != int(points) or points < 2:
+        raise ValueError("points must be a whole number, 2 or more: a ring pushed at one place is held at another")
+    if points > 2:
+        a = math.pi / points
+        moment = 1 / a - 1 / math.tan(a)
+        moved = (a / 2 + math.sin(a) * math.cos(a) / 2) / math.sin(a) ** 2 - 1 / a
+        return moment / moved * t * abs(dd) / (4 * r ** 2)
     k = 1 / (2 * math.pi * (math.pi / 4 - 2 / math.pi))    # 1.0697
     return k * t * abs(dd) / r ** 2
 

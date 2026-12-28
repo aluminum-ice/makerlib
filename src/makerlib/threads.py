@@ -71,6 +71,19 @@ Thread(25.39, None, 7, starts=3, lead_per_turn=14.04, profile="round", depth=1.2
 arc_taper=15). The hole stays a full helix. The window is measured on the tooth's z = 0 line, which
 for "polygon" is the section's angle 0.
 
+A cap that stops (0.33): stop=height ends the rod's tooth and the hole's groove there, both on a flat
+face, on the crest line at that height above the rod's z = 0. Screwed on, the cap turns until the
+faces meet: always at the same angle, so labels line up, whatever the printer made of its rim. That
+is the angle it is made at: bore(mouth="bottom") stands closed on rod() as it is, and the angles of a
+cap made mouth up are rest_angles(length, flipped=True). Its rim must stand within half the axial
+backlash (report()) of the shoulder then: any lower and the shoulder stops it first, any higher and
+it never touches. ThreadClick adds a click just before the stop. Trapezoid profile, one mouth.
+
+    t = Thread(40, 4.5, 8, angle="printable", depth=1.1, fit=0.5, stop=6.2)
+    click = ThreadClick(t, wall=2.5)                          # the thinner ring, its thread included
+    neck = t.rod() - click.notches()
+    cap = body - t.bore(mouth="bottom") + click.bumps(mouth="bottom")
+
 report() gives the radial engagement, the axial backlash, the steepest flank (overhang) and the
 tooth width, for a recipe's rules; interface(report=True) adds it to the build record.
 
@@ -81,14 +94,16 @@ root, OpenSCAD could leave a sliver edge (a 6-start round rod at $fn 48/64/96 wa
 from __future__ import annotations
 import bisect
 import math
+from dataclasses import dataclass
 
-from solid2 import polyhedron, intersection, union
+from solid2 import intersection, linear_extrude, polygon, polyhedron, rotate, translate, union
 
+from . import flex
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import lathe
 
 __all__ = ["THREAD_ANGLES", "THREAD_ENDS", "THREAD_PROFILES", "CURVE_POINTS", "POLYGON_POINTS",
-           "thread_depth", "FLANK_SPAN", "BORE_MODES", "Thread"]
+           "thread_depth", "FLANK_SPAN", "BORE_MODES", "Thread", "ThreadClick"]
 
 THREAD_ANGLES = {"iso": 60.0, "printable": 90.0}
 THREAD_ENDS = ("top", "bottom", "both", "none")
@@ -334,14 +349,15 @@ class Thread:
     diameter, pitch the axial distance between neighbouring crests (None: lead_per_turn /
     starts), length its length (mm). See the module's docstring for the profile, angle, depth,
     starts, phase, fit and lead; hand is "right" or "left"; segments is the points per turn.
-    The module's docstring also explains tooth_width, backlash, bore_mode and the partial arcs
-    (arc, arc_taper, arc_z)."""
+    The module's docstring also explains tooth_width, backlash, bore_mode, the partial arcs
+    (arc, arc_taper, arc_z) and stop, which ends the thread so that a cap stops at one angle."""
 
     def __init__(self, d: float, pitch: float | None, length: float, fit: str | float = "thread", angle=None,
                  lead: float | None = None, segments: int = 96, starts: int = 1, lead_per_turn: float | None = None,
                  profile: str = "trapezoid", depth: float | None = None, phase: float = 0.0, hand: str = "right",
                  tooth=None, tooth_width: float | None = None, backlash: float = 0.0, bore_mode: str = "grow",
-                 arc: float | None = None, arc_taper: float = 0.0, arc_z: float | None = None):
+                 arc: float | None = None, arc_taper: float = 0.0, arc_z: float | None = None,
+                 stop: float | None = None):
         if not isinstance(starts, int) or starts < 1:
             raise ValueError("starts must be a whole number >= 1")
         if pitch is None:
@@ -386,6 +402,9 @@ class Thread:
         if self.segments < 12:
             raise ValueError("segments must be at least 12")
         self._check_new(tooth_width, backlash, bore_mode, arc, arc_taper, arc_z)
+        self.stop = None if stop is None else float(stop)
+        if stop is not None:
+            self._check_stop()
 
     def _check_new(self, tooth_width, backlash, bore_mode, arc, arc_taper, arc_z):
         """The 0.22 options: tooth width, backlash, how the hole is sized, partial arcs."""
@@ -416,6 +435,52 @@ class Thread:
             raise ValueError(f"arc_taper ({arc_taper:g} degrees at each end) must be >= 0 and at most half the arc")
         self._profile_pts(self.d / 2, False)                              # refuses a width its flanks can't reach
         self._profile_pts(self.d / 2 + self.clearance / 2, True)
+
+    def _check_stop(self):
+        if self.profile != "trapezoid" or self.arc is not None:
+            raise ValueError("stop is for the trapezoid profile, without arc")
+        half = max(self._foot(False), self._foot(True)) / 2
+        if self.length < 2 * half:
+            raise ValueError(f"a thread with a stop must be at least {2 * half:.2f} long, for its whole tooth")
+        if not half <= self.stop <= self.length - half:
+            raise ValueError(f"the thread must end between {half:.2f} and {self.length - half:.2f} (stop, its crest's "
+                             f"height), for its whole tooth to stand on a {self.length:g} mm neck")
+        if self._run * 1.7 > self.pitch - 2 * half:
+            raise ValueError("the end's flat face would cut into the next start's tooth: more segments")
+
+    def _foot(self, hole: bool) -> float:
+        """The tooth's (or the groove's) width at its root, mm along z."""
+        tooth = self._profile_pts(self.d / 2, hole)
+        return self.pitch - (tooth[2][0] - tooth[1][0])
+
+    @property
+    def _run(self) -> float:
+        """How far a stopped thread's band runs on past its end, for the flat face to cut: 1.5 rows."""
+        return 1.5 * self.lead_per_turn / self.segments
+
+    def _turn(self, z: float) -> float:
+        """The angle of the crest line at height z, degrees."""
+        return (1.0 if self.hand == "right" else -1.0) * 360.0 * z / self.lead_per_turn + self.phase
+
+    def _at_ends(self, solid, back: float = 0.0, mouth: str = "bottom"):
+        """solid (made at angle 0 with the crest line on z = 0, the thread's end toward +y) at every start's
+        end, `back` degrees before it. mouth="top": as a hole made mouth up has them."""
+        up = mouth == "bottom"
+        z = self.stop if up else self.length - self.stop
+        z += (-1 if up else 1) * back / 360.0 * self.lead_per_turn
+        if up != (self.hand == "right"):
+            solid = solid.mirror([0, 1, 0])
+        return union()(*[translate([0, 0, z])(rotate([0, 0, self._turn(z) + 360.0 * k / self.starts])(solid))
+                         for k in range(self.starts)])
+
+    def _past(self, r_in: float, hole: bool, mouth: str = "bottom"):
+        """What stands past the flat end faces: a few rows of tooth, from the root out."""
+        rise = (1.6 if mouth == "bottom" else -1.6) * self._run
+        a, R = math.radians(1.6 * 540.0 / self.segments), self.d / 2 + self.clearance + 1
+        half = self._foot(hole) / 2 + EPS
+        z0, z1 = min(0.0, rise) - half, max(0.0, rise) + half
+        wedge = polygon([(r_in, 0), (R, 0), (R, R * math.tan(a)), (r_in * math.cos(a), r_in * math.sin(a))])
+        return self._at_ends(translate([0, 0, z0])(linear_extrude(z1 - z0)(wedge)), mouth=mouth)
 
     def _check_section(self, tooth, depth):
         pts = [(float(x), float(y)) for x, y in tooth]
@@ -483,7 +548,7 @@ class Thread:
         """The original single-start ISO-style thread: made exactly as before."""
         return (self.starts == 1 and self.profile == "trapezoid" and not self.phase and self.hand == "right"
                 and abs(self.depth - thread_depth(self.pitch, self.angle)) < 1e-12
-                and self.tooth_width is None and self.arc is None)
+                and self.tooth_width is None and self.arc is None and self.stop is None)
 
     def _width(self, hole: bool):
         """The tooth's width at mid-depth (mm) the rod's or the hole's (the rod's + backlash), or
@@ -535,7 +600,7 @@ class Thread:
             tooth = [(z, (r - (r_major - R0)) * k) for z, r in tooth]
         return tooth
 
-    def _band(self, r_major: float, z0: float, z1: float, hole: bool = False):
+    def _band(self, r_major: float, z0: float, z1: float, hole: bool = False, mouth: str = "bottom"):
         if self._default() and not (hole and (self.backlash or self.bore_mode == "scale")):
             return _helix(r_major, self.pitch, self.depth, z0, z1, self.segments)
         tooth = self._profile_pts(r_major, hole)
@@ -543,6 +608,10 @@ class Thread:
         if self.arc is not None and not hole:
             half, ramp = self.arc / 720.0 * self.lead_per_turn, self.arc_taper / 360.0 * self.lead_per_turn
             window = (self.arc_z - half, self.arc_z + half, ramp)
+        elif self.stop is not None:
+            far = 10 * (self.length + self.lead_per_turn)
+            window = ((-far, self.stop + self._run, 0.0) if mouth == "bottom" else
+                      (self.length - self.stop - self._run, far, 0.0))
         depth = r_major - min(r for _, r in tooth)
         return _helix(r_major, self.pitch, depth, z0, z1, self.segments, self.starts, tooth,
                       self.phase, self.hand, window)
@@ -560,7 +629,8 @@ class Thread:
             c = self.depth + EPS
         bot = [(0, 0), (R + o, 0)] if lead in ("none", "top") or c == 0 else [(0, 0), (R - c, 0), (R + o, c + o)]
         top = [(R + o, L), (0, L)] if lead in ("none", "bottom") or c == 0 else [(R + o, L - c - o), (R - c, L), (0, L)]
-        return intersection()(self._band(R, 0, L), lathe(bot + top))
+        rod = intersection()(self._band(R, 0, L), lathe(bot + top))
+        return rod if self.stop is None else rod - self._past(self.minor_d / 2 + 0.001, False)
 
     def bore(self, mouth: str = "top"):
         """The cutting tool for the threaded hole, z = 0 to length: its mouth end(s) ("top",
@@ -568,12 +638,16 @@ class Thread:
         exact floor of a blind hole."""
         if mouth not in THREAD_ENDS[:3]:
             raise ValueError(f"mouth must be one of {THREAD_ENDS[:3]}")
+        if self.stop is not None and mouth == "both":
+            raise ValueError("a hole with a stop has one mouth: \"top\" or \"bottom\"")
         L, o, c = self.length, OVERSHOOT, self.lead
         rmin, rmaj = self.bore_d[0] / 2, self.bore_d[1] / 2
         z0 = -o if mouth in ("bottom", "both") else 0.0
         z1 = L + o if mouth in ("top", "both") else L
-        cut = intersection()(self._band(rmaj, z0, z1, hole=True),
+        cut = intersection()(self._band(rmaj, z0, z1, hole=True, mouth=mouth),
                              lathe([(0, z0), (rmaj + o, z0), (rmaj + o, z1), (0, z1)]))
+        if self.stop is not None:
+            cut = cut - self._past(rmin + 0.001, True, mouth)
         if c == 0:
             return cut
         cones = []
@@ -654,6 +728,98 @@ class Thread:
             rec["bore_mode"] = self.bore_mode
         if self.arc is not None:
             rec.update(arc_deg=self.arc, arc_taper_deg=self.arc_taper, arc_z_mm=round(self.arc_z, 3))
+        if self.stop is not None:
+            rec["stop_mm"] = self.stop
         if report:
             rec["report"] = self.report()
         return rec
+
+
+@dataclass
+class ThreadClick(flex.Flexing):
+    """The click before a Thread's stop: in every start's groove a bump, and across the rod's tooth a
+    notch it drops into as the thread's ends meet. The bump rides on the tooth for the last `back`
+    degrees only, pushing the neck and the cap out of round.
+
+      thread     a Thread with stop=
+      wall       the thinner of the two rings that bend, the neck or the cap's skirt, its thread
+                 included, mm
+      bite       what the bump still catches when the neck has moved as far from it as the fit lets
+                 it, mm. One start has one bump, and the whole fit to get past; with more starts the
+                 bumps face each other, and only half
+      back       degrees from the stop back to the click
+      land       the bump's flat top, mm round the thread; its sides are at 45 degrees
+      notch_fit  the notch's room round the bump
+
+    .height is the bump's, above the groove's floor. The strain is the ring's, pushed out of round
+    at each bump by what stands past the gap (flex.ring_ovalize; one bump is met by the far side: two
+    points). Near the cap's closed top the ring is stiffer, so expect a harder click than that says.
+
+      bumps(mouth)  add them to the cap, after cutting thread.bore(mouth)
+      notches()     cut them from the rod
+    """
+    thread: Thread
+    wall: float
+    bite: float = 0.1
+    back: float = 25.0
+    land: float = 1.0
+    notch_fit: str | float = "press"
+    KIND = "thread-click"
+    WHAT = "the ring the bumps push out of round"
+    FIX = "a closer fit, a smaller bite or a thinner wall"
+
+    def __post_init__(self):
+        t = self.thread
+        if t.stop is None:
+            raise ValueError("a click goes with a stop: Thread(..., stop=height)")
+        if not 0 < self.wall < t.d / 2 or self.bite <= 0 or self.land <= 0:
+            raise ValueError("ThreadClick needs wall, bite and land > 0, and a wall under the thread's radius")
+        left = t.depth - self._notch
+        if left < 0.2:
+            raise ValueError(f"the notch leaves {max(left, 0):.2f} of the tooth: a deeper thread or a closer fit")
+        room = math.radians(self.back) * t.d / 2 - self.land / 2 - self._notch
+        if room < 1 or self.back >= 360 / t.starts:
+            raise ValueError(f"back ({self.back:g} degrees) must leave 1 mm of tooth between the notch and the thread's end, "
+                             f"and stay under a start's {360 / t.starts:g} degrees")
+        if self.back > 360 * (t.stop - t._foot(False) / 2) / t.lead_per_turn:
+            raise ValueError(f"the thread is too short for a click {self.back:g} degrees before its end")
+        self.check_strain()
+
+    @property
+    def height(self) -> float:
+        return self.thread.clearance / (1 if self.thread.starts == 1 else 2) + self.bite
+
+    @property
+    def _past_gap(self) -> float:
+        return self.height - self.thread.clearance / 2
+
+    @property
+    def _notch(self) -> float:
+        """The notch's depth below the tooth's crest."""
+        return self._past_gap + clearance(self.notch_fit)
+
+    def strain(self) -> float:
+        return flex.ring_ovalize(self.wall, (self.thread.d - self.wall) / 2, 2 * self._past_gap, max(2, self.thread.starts))
+
+    def motion(self) -> dict | None:
+        return flex.motion(self._past_gap, "bump past the gap", "mm")
+
+    def _wedge(self, r_top: float, half: float, r_out: float):
+        w, deep = self.thread._foot(True) + 2 * EPS, r_out - r_top
+        return translate([0, 0, -w / 2])(linear_extrude(w)(polygon(
+            [(r_top, -half), (r_out, -half - deep), (r_out, half + deep), (r_top, half)])))
+
+    def bumps(self, mouth: str = "top"):
+        """One solid per start, standing in the grooves of bore(mouth) and 0.3 into the wall behind."""
+        r = self.thread.bore_d[1] / 2
+        return self.thread._at_ends(self._wedge(r - self.height, self.land / 2, r + 0.3), self.back, mouth)
+
+    def notches(self):
+        """The cutters for the rod's notches."""
+        r, room = self.thread.d / 2, clearance(self.notch_fit)
+        return self.thread._at_ends(self._wedge(r - self._notch, self.land / 2 + room * math.tan(math.pi / 8), r + 1), self.back)
+
+    def interface(self, id: str = "thread-click") -> dict:
+        return {"id": id, "type": "thread-click", "starts": self.thread.starts, "stop_mm": self.thread.stop,
+                "back_deg": self.back, "bump_mm": round(self.height, 3), "notch_mm": round(self._notch, 3),
+                "bite_mm": self.bite, **self.strain_report()}
