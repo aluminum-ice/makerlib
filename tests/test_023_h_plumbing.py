@@ -238,7 +238,7 @@ def test_fit_names_and_pip(tmp_path):
 
 def test_named_defaults_keep_their_values(tmp_path):
     """FlatGasket's and airtag_pocket's fit default to "snug" (0.2) and the screw head's room to
-    the "free" fit (0.5, HEAD_ROOM): the same parts, and a fit profile now reaches them."""
+    the "free" fit (0.5): the same parts, and a fit profile now reaches them."""
     g, g2 = ml.FlatGasket(23.0, 28.6, 1.5), ml.FlatGasket(23.0, 28.6, 1.5, fit=0.2)
     assert g.recess().as_scad() == g2.recess().as_scad() and g.fit == "snug"
     assert ml.airtag_pocket(8.0).as_scad() == ml.airtag_pocket(8.0, 0.2).as_scad()
@@ -283,7 +283,7 @@ def test_all_lists_the_public_names(name):
 
 def test_star_import_unchanged(tmp_path):
     """makerlib's own namespace is the integrator's (__init__); the modules' __all__ change nothing in it:
-    0.23 to 0.26, 0.32 and 0.33 only add the names their __init__ exports."""
+    0.23 to 0.26 and 0.32 to 0.34 only add the names their __init__ exports."""
     old = old_makerlib(_factory(tmp_path), "v0.22.1")
     new = {n for n, v in vars(ml).items() if not n.startswith("_") and not isinstance(v, type(ml))}
     was = {n for n, v in vars(old).items() if not n.startswith("_") and not isinstance(v, type(ml))}
@@ -301,8 +301,8 @@ def test_star_import_unchanged(tmp_path):
                          # 0.33
                          "Gear", "FoldedSpring", "path_spring", "path_spring_shape",
                              "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick",
-                         # design 0024
-                         "RoundClip"}
+                         # designs 0024, 0025
+                         "RoundClip", "head_pocket"}
     assert was - new == {"StrainWarning",                  # 0.25: the 0.22.1 shim is gone
                          "AIRTAG_SIDES", "airtag_widest_z",   # design 0023: the AirTag's two sides are one
                          "round_clip", "round_clip_2d", "clip_interface"}   # design 0024: RoundClip

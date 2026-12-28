@@ -13,7 +13,8 @@ Recipe runner: turns a design file into a command-line tool with named, checked 
         r.main()
 
 Every recipe then gets:
-    --<param>           one flag per parameter (underscores become dashes), with unit, default, range
+    --<param>           one flag per parameter (underscores become dashes), with unit, default, range;
+                        a list parameter (a list default) takes its items split by commas: --lens 3,4.5
     --params FILE       read parameter values from YAML/JSON (shared between mating parts); flags win
     --fit-profile FILE  printer/material clearances (see makerlib.fit)
     --part NAME         build one part (default: all)
@@ -55,6 +56,7 @@ import hashlib
 import json
 import math
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -147,6 +149,14 @@ def _flag(name):
     return "--" + name.replace("_", "-")
 
 
+def _range(s) -> str:
+    """A parameter's range in words: "4..120", "1 or more", "120 or less", or "" when it has none."""
+    lo, hi = s["min"], s["max"]
+    if lo is None or hi is None:
+        return f"{lo} or more" if lo is not None else f"{hi} or less" if hi is not None else ""
+    return f"{lo}..{hi}"
+
+
 def _help(text):
     """argparse %-formats help text (for %(default)s and the like): a recipe's own "2 %" would make
     --help raise, so every % in it is doubled to stay literal."""
@@ -168,6 +178,94 @@ def _is_fit(v) -> bool:
     except ValueError:
         return False
     return True
+
+
+_ITEMS = (int, float, str)       # what a list parameter may hold
+
+
+def _list_default(name, default, items) -> tuple[list, str]:
+    """A list parameter's default as a list of its items' type, and that type's name: items= if
+    given, else the default's items' own (int and float together are float)."""
+    if not isinstance(default, (list, tuple)):
+        raise ValueError(f"{name}: items= is for a list parameter, whose default is a list ([] for none)")
+    if items is None:
+        kinds = {type(v) for v in default}
+        if not kinds:
+            raise ValueError(f"{name}: an empty list doesn't say what it holds: add items=int, items=float or items=str")
+        items = float if kinds == {int, float} else kinds.pop() if len(kinds) == 1 else None
+    if items not in _ITEMS:
+        raise ValueError(f"{name}: a list parameter holds int, float or str items, all of one kind")
+    try:
+        return _as_list(default, items.__name__), items.__name__
+    except ValueError as e:
+        raise ValueError(f"{name}: default {default!r}: {e}") from None
+
+
+def _as_list(v, items: str) -> list:
+    """A list parameter's value: a list, a comma-separated string ("" is an empty list) or one bare
+    item, as a new list of `items` ("int", "float" or "str"). A ValueError names the item that isn't one."""
+    if isinstance(v, str):
+        v = [s.strip() for s in v.split(",")] if v.strip() else []
+        if "" in v:
+            raise ValueError(f"item {v.index('') + 1} is empty (one comma between items, none at the end)")
+    elif isinstance(v, (int, float)):
+        v = [v]
+    elif not isinstance(v, (list, tuple)):
+        raise ValueError(f"{v!r} is not a list")
+    return [_as_item(x, items, i) for i, x in enumerate(v, 1)]
+
+
+def _as_item(v, items: str, i: int):
+    if items == "str":
+        if isinstance(v, (str, int)) and not isinstance(v, bool):
+            return str(v)
+        raise ValueError(f"item {i}, {v!r}, is not text (in a params file, put it in quotes)")
+    try:
+        n = math.nan if isinstance(v, bool) else float(v)
+    except (TypeError, ValueError):
+        n = math.nan
+    if not math.isfinite(n):
+        raise ValueError(f"item {i}, {v!r}, is not a number")
+    if items == "float":
+        return n
+    if not n.is_integer():
+        raise ValueError(f"item {i}, {v!r}, is not a whole number")
+    return int(n)
+
+
+def _list_or_raw(v, items: str):
+    """_as_list(v), or v as given when it isn't such a list (check() reports it)."""
+    try:
+        return _as_list(v, items)
+    except ValueError:
+        return v
+
+
+def _list_errors(name, v, s) -> list[str]:
+    """What is wrong with a list parameter's value: min, max and choices hold for each item."""
+    try:
+        v = _as_list(v, s["items"])
+    except ValueError as e:
+        return [f"{_flag(name)}: {e}"]
+    errs = []
+    for i, x in enumerate(v, 1):
+        if s["choices"] and x not in s["choices"]:
+            errs.append(f"{_flag(name)}: item {i}, {x!r}, is not one of {s['choices']}")
+        if s["min"] is not None and x < s["min"] or s["max"] is not None and x > s["max"]:
+            errs.append(f"{_flag(name)}: item {i}, {x}, is outside {_range(s)}")
+    return errs
+
+
+def _join_minus(argv, flags) -> list[str]:
+    """argv with a list flag and a value that starts with a minus as one word (--at=-3,4): argparse
+    would take "-3,4" for another option."""
+    out = []
+    for a in argv:
+        if out and out[-1] in flags and re.match(r"-[\d.]", a):
+            out[-1] += "=" + a
+        else:
+            out.append(a)
+    return out
 
 
 def _sha256(path):
@@ -228,9 +326,20 @@ class Recipe:
         return self.file.parent
 
     # ---------- declaration ----------
-    def param(self, name, default, unit="mm", group="main", help="", min=None, max=None, choices=None, fit=None):
+    def param(self, name, default, unit="mm", group="main", help="", min=None, max=None, choices=None, fit=None,
+              items=None):
         """Declare a parameter: its default (its type is the parameter's), unit, group (for --help),
         help, and min/max or choices.
+
+        A list default makes it a list parameter (docs/design/0025): p.lens is a list, given as
+        --lens 3,4.5 on the command line and as a list or the same comma string in a params file or
+        resolve(). min, max and choices hold for each item; a rule checks how many there are ("" is
+        an empty list).
+        items: what a list holds, int, float or str. None (the default): the type of the default's
+        items (int and float together are float); an empty default needs it.
+
+            r.param("lens", [28.0, 21.2], "mm", "pipes", "the pipes' lengths", 4, 120)
+            r.param("rows", [], "", "grid", "cells in each row (empty: one row)", 1, items=int)
 
         fit: whether it is a fit (makerlib 0.24). A fit parameter takes a fit name from its choices
         or a number, the total clearance in mm (0 or more; "0.35" on the command line and 0.35 in a
@@ -242,8 +351,13 @@ class Recipe:
         if name in RESERVED:
             raise ValueError(f"parameter {name!r} clashes with the built-in --{name.replace('_', '-')} option "
                              f"(reserved: {', '.join(sorted(RESERVED))}): give it another name")
-        if choices is not None and default not in choices:
-            raise ValueError(f"{name}: default {default!r} not in choices")
+        if isinstance(default, (list, tuple)) or items is not None:
+            if fit:
+                raise ValueError(f"{name}: a fit parameter takes one fit, not a list")
+            default, items = _list_default(name, default, items)
+        for d in default if items else [default]:
+            if choices is not None and d not in choices:
+                raise ValueError(f"{name}: default {d!r} not in choices")
         if fit is None:
             fit = (isinstance(default, str) and choices is not None and default in _fit.FIT_NAMES
                    and set(choices) == set(_fit.FIT_NAMES))
@@ -255,12 +369,23 @@ class Recipe:
                                choices=list(choices) if choices else None, type=type(default).__name__)
         if fit:
             self.spec[name]["fit"] = True
+        if items:
+            self.spec[name]["items"] = items
         if "fn" in self.spec and name != "fn":   # keep the render group last in --help
             self.spec["fn"] = self.spec.pop("fn")
         return self
 
     def rule(self, check, message: str):
-        """A cross-parameter check: check(p) must be truthy."""
+        """A cross-parameter check: check(p) must be truthy, or the build stops with the message.
+
+        A rule may simply build a makerlib block (docs/design/0025): any block or solid is truthy,
+        and one that refuses its numbers (a ValueError) fails the rule, reported as "message: the
+        block's reason". Every rule is checked, so check the block itself before the rules that ask
+        something of it: a reason already given is not repeated under them.
+
+            r.rule(lambda p: SnapPeg(p.peg_d, p.peg_h, barb=p.barb), "the peg doesn't work (--peg-h, --barb)")
+            r.rule(lambda p: not p.snap or snap(p), "the snap doesn't work")   # None would fail: say when it applies
+        """
         self.rules.append((check, message))
         return self
 
@@ -344,7 +469,7 @@ class Recipe:
 
     # ---------- evaluation ----------
     def defaults(self) -> Params:
-        return Params({n: s["default"] for n, s in self.spec.items()})
+        return Params({n: list(s["default"]) if "items" in s else s["default"] for n, s in self.spec.items()})
 
     def resolve(self, **overrides) -> Params:
         unknown = set(overrides) - set(self.spec)
@@ -356,6 +481,9 @@ class Recipe:
             if self.spec[k].get("fit"):
                 p[k] = _fit_or_raw(v)
                 continue
+            if "items" in self.spec[k]:
+                p[k] = _list_or_raw(v, self.spec[k]["items"])
+                continue
             p[k] = want(v) if want in (int, float) and not isinstance(v, bool) else v
         errors = self.check(p)
         if errors:
@@ -366,6 +494,9 @@ class Recipe:
         errs = []
         for n, s in self.spec.items():
             v = p[n]
+            if "items" in s:
+                errs += _list_errors(n, v, s)
+                continue
             if s.get("fit"):
                 if isinstance(v, str) and s["choices"] and v not in s["choices"] or not _is_fit(v):
                     errs.append(f"{_flag(n)} {v!r} is not one of {s['choices'] or list(_fit.FIT_NAMES)} or a clearance "
@@ -374,9 +505,18 @@ class Recipe:
             if s["choices"] and v not in s["choices"]:
                 errs.append(f"{_flag(n)} {v!r} is not one of {s['choices']}")
             if s["min"] is not None and v < s["min"] or s["max"] is not None and v > s["max"]:
-                errs.append(f"{_flag(n)} {v} is outside {s['min']}..{s['max']}")
+                errs.append(f"{_flag(n)} {v} is outside {_range(s)}")
         if not errs:   # cross rules assume values are in range
-            errs += [msg for chk, msg in self.rules if not chk(p)]
+            reasons = set()
+            for chk, msg in self.rules:
+                try:
+                    if not chk(p):
+                        errs.append(msg)
+                except ValueError as e:      # a block refused its numbers: once, under the first rule that builds it
+                    why = str(e)
+                    if why not in reasons:
+                        errs.append(msg if why in ("", msg) else f"{msg}: {why}")
+                    reasons.add(why)
         return errs
 
     def interfaces(self, p) -> list[dict]:
@@ -455,9 +595,14 @@ class Recipe:
                 if s["group"] != group:
                     continue
                 d, u = s["default"], s["unit"]
-                rng = f", {s['min']}..{s['max']}" if s["min"] is not None or s["max"] is not None else ""
-                text = _help(f"{s['help']} (default {d}{' ' + u if u else ''}{rng})")
-                if isinstance(d, bool):
+                rng = _range(s)
+                text = _help(f"{s['help']} (default {d}{' ' + u if u else ''}{rng and ', ' + rng})")
+                if "items" in s:
+                    shown = ",".join(map(str, d)) + (" " + u if u else "") if d else "none"
+                    one = "{" + "|".join(map(str, s["choices"])) + "}" if s["choices"] else u.upper() or "N"
+                    g.add_argument(_flag(n), dest=n, type=str, default=None, metavar=f"{one},...",
+                                   help=_help(f"{s['help']} (default {shown}{rng and ', each ' + rng})"))
+                elif isinstance(d, bool):
                     g.add_argument(_flag(n), dest=n, action=argparse.BooleanOptionalAction, default=None, help=text)
                 elif s.get("fit"):
                     names = "|".join(s["choices"] or _fit.FIT_NAMES)
@@ -497,7 +642,8 @@ class Recipe:
     def main(self, argv=None):
         """Run the command line. Returns the build record (a list of them with --all)."""
         ap = self._parser()
-        a = ap.parse_args(argv)
+        a = ap.parse_args(_join_minus(sys.argv[1:] if argv is None else argv,
+                                      {_flag(n) for n, s in self.spec.items() if "items" in s}))
         if a.fit_profile:
             _fit.load_profile(a.fit_profile)
         if a.schema:

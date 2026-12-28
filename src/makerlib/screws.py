@@ -1,6 +1,7 @@
 """
 Screw holes, slotted holes and nut traps, sized from one table, the bolt length for a grip
-(bolt_length), and whether a screw's head goes down a bore (head_fits).
+(bolt_length), whether a screw's head goes down a bore (head_fits), and the pocket a head gets
+(head_pocket).
 
 A screw hole is a cutting tool. Its entry surface is z = 0 and the screw points down (-Z):
 the head pocket sits just below z = 0 and the shank runs to z = -depth. Cutters overshoot the
@@ -46,8 +47,8 @@ from solid2 import cylinder, translate, hull, union
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import TEARDROP_POINTS, teardrop_rod as _rod
 
-__all__ = ["SCREWS", "HEADS", "SECURITY", "HEX_HEADS", "BUTTON_HEADS", "SOCKET_HEADS", "HEAD_ROOM", "hex_head",
-           "head_size", "FITS", "screw", "shank_d", "screw_hole", "screw_slot", "nut_trap", "BOLT_LENGTHS",
+__all__ = ["SCREWS", "HEADS", "SECURITY", "HEX_HEADS", "BUTTON_HEADS", "SOCKET_HEADS", "hex_head",
+           "head_size", "head_pocket", "FITS", "screw", "shank_d", "screw_hole", "screw_slot", "nut_trap", "BOLT_LENGTHS",
            "bolt_length", "head_fits", "screw_interface"]
 
 # All diameters in mm. "src" says where the numbers come from: "yours" = measured from your
@@ -104,8 +105,7 @@ HEX_HEADS = {"M1.6": (3.2, 1.1), "M2": (4.0, 1.4), "M2.5": (5.0, 1.7), "M3": (5.
 BUTTON_HEADS = {"M3": (5.7, 1.65), "M4": (7.6, 2.2), "M5": (9.5, 2.75), "M6": (10.5, 3.3)}   # ISO 7380-1: dk, k
 SOCKET_HEADS = {"M2": (3.8, 2.0), "M2.5": (4.5, 2.5), "M3": (5.5, 3.0), "M4": (7.0, 4.0), "M5": (8.5, 5.0),
                 "M6": (10.0, 6.0)}                                   # ISO 4762: dk, k
-HEAD_ROOM = 0.5     # the pocket round a button or socket head: total, mm (snug, so pliers can't get in)
-_HEAD_FIT = "free"   # 0.23: the room is this fit's clearance, HEAD_ROOM by default, so a fit profile reaches it
+_HEAD_FIT = "free"   # the room round a button or socket head in its pocket: snug, so pliers can't get in
 
 
 def hex_head(size: str) -> tuple[float, float]:
@@ -125,6 +125,52 @@ def head_size(size: str, head: str) -> tuple[float, float]:
     if size not in table:
         raise ValueError(f"no {head} head listed for {size!r}; known: {', '.join(table)}")
     return table[size]
+
+
+def head_pocket(size: str = "M3", head: str = "counterbore", sink: float = 0.0, head_d: float | None = None,
+                head_h: float | None = None, hex_fit: str | float = "slide", fit: str = "free",
+                d: float | None = None) -> tuple[float, float]:
+    """The pocket screw_hole cuts for a head, (diameter, depth below the face) in mm, from the same
+    arguments and the same numbers (the table, the fit profile, sink): for a rule on the wall round
+    it or the floor under it, or the bolt's length. A "hex" pocket's diameter is across its flats, a
+    "countersink"'s is at the face (its depth depends on the shank: fit and d); "none" is (0, 0). A
+    teardrop's point reaches further than the diameter.
+
+        d, h = head_pocket("M5", "button", sink=0.5)         # 10.0 wide, 3.25 deep
+        r.rule(lambda p: p.lid_t - head_pocket(p.screw, "socket")[1] >= 1, "under 1 mm below the heads")
+    """
+    s = screw(size)
+    if sink and head not in ("button", "socket"):
+        raise ValueError("sink is for a 'button' or 'socket' head's pocket")
+    if sink < 0:
+        raise ValueError("sink must be >= 0")
+    if head == "none":
+        return 0.0, 0.0
+    if fit == "insert" and head in HEADS:
+        raise ValueError(f"a heat-set insert sits flush with the face: a {head} pocket would cut its bore away. "
+                         "Give head='none' (the screw's head is on the other part)")
+    if head == "counterbore":
+        dia, depth = s["head_d"], s["head_h"]
+    elif head == "countersink":
+        dia, depth = s["csk_d"], None
+    elif head == "hex":
+        dia, depth = s["nut_af"], s["nut_h"]
+    elif head in ("button", "socket"):
+        dk, k = head_size(size, head)
+        dia, depth = dk + clearance(_HEAD_FIT), k + sink
+    else:
+        raise ValueError(f"head must be one of {HEADS}")
+    if head_d is not None:
+        dia = head_d
+    if head == "hex":
+        dia = dia + clearance(hex_fit)
+    if head_h is not None:
+        depth = head_h
+    elif head == "countersink":                              # 90 degrees unless a depth is given
+        depth = (dia - _bore_d(size, fit, d)) / 2
+    return dia, depth
+
+
 FITS = ("free", "grip", "insert")
 
 
@@ -172,52 +218,37 @@ def shank_d(size: str, fit: str = "free") -> float:
     raise ValueError(f"fit must be one of {FITS}")
 
 
+def _bore_d(size, fit, d=None) -> float:
+    """The shank's hole in screw_hole: d, or the fit's (under an insert, the free hole)."""
+    return d if d is not None else shank_d(size, "free" if fit == "insert" else fit)
+
+
 def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=None, sink=0.0, hex_fit="slide"):
     s = screw(size)
     if teardrop is not None and teardrop not in TEARDROP_POINTS:
         raise ValueError(f"teardrop must be None or one of {tuple(TEARDROP_POINTS)}")
     if teardrop is not None and head in ("countersink", "hex"):
         raise ValueError(f"a {head} pocket is for a hole facing up or down, not a teardrop")
-    if sink and head not in ("button", "socket"):
-        raise ValueError("sink is for a 'button' or 'socket' head's pocket")
-    if sink < 0:
-        raise ValueError("sink must be >= 0")
     bottom = -depth - (OVERSHOOT if through else 0.0)
     if fit == "insert":
         shank_d(size, fit)                                   # refuses a size with no insert
-        if head != "none":
-            raise ValueError(f"a heat-set insert sits flush with the face: a {head} pocket would cut its bore away. "
-                             "Give head='none' (the screw's head is on the other part)")
         if not through and depth < s["insert_depth"] - 1e-9:
             raise ValueError(f"a blind hole {depth:g} deep is too shallow for a {size} insert: it needs "
                              f"{s['insert_depth']:g} (insert_depth)")
-    if d is None:
-        d = s["free_d"] if fit == "insert" else shank_d(size, fit)
+    d = _bore_d(size, fit, d)
+    hd, hh = head_pocket(size, head, sink, head_d, head_h, hex_fit, fit, d)
     shank = [translate([0, 0, bottom])(_rod(d, -bottom + OVERSHOOT, teardrop))]
     pocket = []
     if fit == "insert":
         depth_i = s["insert_depth"]
         pocket.append(translate([0, 0, -depth_i])(_rod(s["insert_d"], depth_i + OVERSHOOT, teardrop)))
-    if head == "counterbore":
-        hd = s["head_d"] if head_d is None else head_d
-        hh = s["head_h"] if head_h is None else head_h
+    if head in ("counterbore", "button", "socket"):
         pocket.append(translate([0, 0, -hh])(_rod(hd, hh + OVERSHOOT, teardrop)))
     elif head == "countersink":
-        csk = s["csk_d"] if head_d is None else head_d
-        cone_h = (csk - d) / 2 if head_h is None else head_h  # 90 degrees unless a depth is given
-        pocket.append(translate([0, 0, -cone_h])(cylinder(d1=d, d2=csk, h=cone_h)))
-        pocket.append(translate([0, 0, -EPS])(cylinder(d=csk, h=OVERSHOOT + EPS)))
+        pocket.append(translate([0, 0, -hh])(cylinder(d1=d, d2=hd, h=hh)))
+        pocket.append(translate([0, 0, -EPS])(cylinder(d=hd, h=OVERSHOOT + EPS)))
     elif head == "hex":
-        af = (s["nut_af"] if head_d is None else head_d) + clearance(hex_fit)
-        hh = s["nut_h"] if head_h is None else head_h
-        pocket.append(translate([0, 0, -hh])(cylinder(r=af / math.sqrt(3), h=hh + OVERSHOOT, _fn=6)))
-    elif head in ("button", "socket"):
-        dk, k = head_size(size, head)
-        hd = dk + clearance(_HEAD_FIT) if head_d is None else head_d
-        hh = k + sink if head_h is None else head_h
-        pocket.append(translate([0, 0, -hh])(_rod(hd, hh + OVERSHOOT, teardrop)))
-    elif head != "none":
-        raise ValueError(f"head must be one of {HEADS}")
+        pocket.append(translate([0, 0, -hh])(cylinder(r=hd / math.sqrt(3), h=hh + OVERSHOOT, _fn=6)))
     return shank, pocket
 
 
@@ -327,7 +358,8 @@ def screw_interface(size: str, fit: str, head: str, security: str | None = None,
         rec.update(head_af=s["nut_af"], head_h=s["nut_h"])
     elif head in ("button", "socket"):
         dk, k = head_size(size, head)
-        rec.update(head_d=dk, head_h=k, pocket_d=round(dk + clearance(_HEAD_FIT), 3), pocket_h=round(k + sink, 3))
+        pocket_d, pocket_h = head_pocket(size, head, sink)
+        rec.update(head_d=dk, head_h=k, pocket_d=round(pocket_d, 3), pocket_h=round(pocket_h, 3))
     if security:
         rec["security"] = security
     return rec
