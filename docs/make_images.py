@@ -252,7 +252,24 @@ GALLERIES = {
         ('FoldedSpring', 'at rest, and its tip pushed in 3 mm', "[(FoldedSpring(travel=3).solid(), BLUE, 1), (FoldedSpring(travel=3).pushed().translate([0, -16, 0]), ORANGE, 1)]"),
         ('SnapHook(travel=).stop()', 'the bent arm lies down on its stop', "[(SnapHook(width=8, length=21, thickness=1.5, catch_at=14.5, hook=1.4, land=3, tip=0.8, travel=1.8).tab(), BLUE, 1), (SnapHook(width=8, length=21, thickness=1.5, catch_at=14.5, hook=1.4, land=3, tip=0.8, travel=1.8).stop(6), ORANGE, 1), (cube([14, 8, 2]).translate([-6, -4, -2]), GREY, 1)]"),
     ]),
+    "surface": ("0.33: patterns for a flat face", [
+        ('seigaiha', 'overlapping wave fans', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'seigaiha', size=14).lines2d), ORANGE, 1)]"),
+        ('blocks', 'tumbling blocks', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'blocks', size=11).lines2d), ORANGE, 1)]"),
+        ('blocks, hatch=4', 'lines across each face', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), line_pattern('blocks', hatch=4), size=14).lines2d), ORANGE, 1)]"),
+        ('pinwheel', 'three strips turning round a triangle', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'pinwheel', size=12).lines2d), ORANGE, 1)]"),
+        ('herringbone', 'planks 3 long and 1 wide', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'herringbone', size=12).lines2d), ORANGE, 1)]"),
+        ('corners', 'nested along a diagonal', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'corners', size=11).lines2d), ORANGE, 1)]"),
+        ('waves', 'sine lines', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'waves', size=14).lines2d), ORANGE, 1)]"),
+        ('asanoha', 'hemp leaf', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'asanoha', size=12).lines2d), ORANGE, 1)]"),
+        ('kikko', 'hexagons inside hexagons', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'kikko', size=13).lines2d), ORANGE, 1)]"),
+        ('shippo', 'circles overlapping into petals', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'shippo', size=10).lines2d), ORANGE, 1)]"),
+        ('LinePattern: stripes', 'your own: one line', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), LinePattern([[(0, 0), (1, 0)]], a=(1, 0), b=(0, 1), gap=1), size=4, angle=45).lines2d), ORANGE, 1)]"),
+        ('LinePattern: a zigzag', 'your own: one bent line', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), LinePattern([[(0, 0), (0.5, 0.3), (1, 0)]], a=(1, 0), b=(0, 0.35), gap=0.3), size=11).lines2d), ORANGE, 1)]"),
+    ]),
 }
+
+
+CAMERAS = {"surface": "0,0,0,28,0,12,0"}           # galleries not seen from ISO: flat faces from above
 
 
 def namespace():
@@ -271,7 +288,7 @@ def gallery(name, work):
         items = obj if isinstance(obj, list) else [(obj, BLUE, 1)]
         slug = re.sub(r"\W+", "_", tile).strip("_")
         print("  %s" % tile, flush=True)
-        out.append((picture(items, work / f"{name}_{slug}.png", work), tile, cap))
+        out.append((picture(items, work / f"{name}_{slug}.png", work, CAMERAS.get(name, ISO)), tile, cap))
     sheet(title, out, OUT / f"gallery-{name}.png")
     return [(t, code) for t, _, code in tiles]
 

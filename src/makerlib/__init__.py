@@ -38,6 +38,8 @@ Modules
             (hex/round/slot hole fields with count and open area, keepout_mode; Perforation.plate), bottle-cage
             bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in), radial_solid, kumiko
             (asanoha and triangle lattices with even bars, fit to the field)
+  surface   pattern_fill: lines engraved, raised or sunk between on a flat face (wave fans, tumbling blocks,
+            pinwheel, herringbone, hemp leaf, hexagons, ...: LINE_PATTERNS, or a LinePattern of your own)
   features  port_cutout, window, tube_window, rounded_cutout, vent_slots (2D-first), bore
             (teardrop too), recess, label, label_2d, ring_slot, arc_scale (2D-first),
             pull_handle, support_wedge, PegKnob,
@@ -104,6 +106,7 @@ from .layout import place, corners, grid, line, polar, mirror_copy, row, Row, he
 from .patterns import (hole_pattern, custom_pattern, standoffs, HolePattern, PRESETS, perforation, Perforation, HOLE_KINDS,
                        KEEPOUT_MODES, wrap_pattern, WRAP_MOTIFS, BOTTLE_CAGE_SPACING, radial_solid, kumiko,
                        KUMIKO_PATTERNS)
+from .surface import pattern_fill, PatternFill, line_pattern, LinePattern, LINE_PATTERNS
 from .features import (port_cutout, port_size, window, tube_window, rounded_cutout, vent_slots, bore, recess, dome_cutter, label, ring_slot,
                        arc_scale, pull_handle, support_wedge, PORTS,
                        LABEL_FONT, LABEL_STYLES, PegKnob, peg_knob, label_2d)
