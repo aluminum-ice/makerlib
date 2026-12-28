@@ -97,8 +97,11 @@ def cut_open(m):
     axis = int(np.argmax(m.extents[:2]) == 0)          # cut along the longer side: remove the near half
     normal, at = [0.0, 0.0, 0.0], float(m.bounds[:, axis].mean())
     normal[axis] = 1.0 if axis else -1.0
-    s = manifold(m)
-    if s.volume() > 0:
+    try:
+        s = manifold(m)
+    except Exception:                                   # manifold3d 4 raises when m isn't a solid; 3 returns an empty one
+        s = None
+    if s is not None and s.volume() > 0:
         k = s.trim_by_plane(normal, at * normal[axis]).to_mesh()
         return trimesh.Trimesh(np.asarray(k.vert_properties)[:, :3], np.asarray(k.tri_verts)), axis
     side = (m.triangles_center[:, axis] - at) * normal[axis] > 0        # not a solid: whole triangles, no caps
