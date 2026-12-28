@@ -129,25 +129,18 @@ def test_snap_peg_lever_to_the_barb():
     sp = ml.SnapPeg(d=5, h=9, fit="free")                                # within the limit either way
     root = sp.h - sp.slit_h
     assert sp.lever() == pytest.approx(sp.barb_z() + sp._rise() - root) == pytest.approx(5.35)
-    assert sp.lever("tip") == sp.slit_h == 6.75
     assert sp.strain() == pytest.approx(3 * sp.prong_c() * sp.travel() / 5.35 ** 2)
-    assert sp.strain() / ml.SnapPeg(d=5, h=9, fit="free", arm="tip").strain() == pytest.approx((6.75 / 5.35) ** 2)
 
 
 def test_snap_peg_over_to_the_barb_is_refused():
-    """The Pi 5 rack's old peg (d 5, h 9, barb 0.3, snug): 2.32 % to the barb, 1.46 % to the tip.
-    0.24 kept it at 1.46 % with a warning; 0.25 refuses it unless arm="tip" is asked for."""
+    """The Pi 5 rack's old peg (d 5, h 9, barb 0.3, snug): 2.32 % to the barb. 0.24 kept it,
+    with a warning, at the 1.46 % its prongs' whole length gives; 0.25 refuses it."""
     with pytest.raises(ValueError, match="would bend 2.3 %"):
         ml.SnapPeg(d=5, h=9, barb=0.3, release=45, fit="snug")
-    with pytest.raises(ValueError, match="would bend 2.3 %"):
-        ml.SnapPeg(d=5, h=9, arm="barb")
-    assert round(ml.SnapPeg(d=5, h=9, arm="tip").strain(), 4) == 0.0146
+    assert round(ml.SnapPeg(d=5, h=9, max_strain=0.03).strain(), 4) == 0.0232
     sp = ml.SnapPeg()                                                    # the default: h 12 since 0.25
-    assert sp.h == 12 and sp.strain() == pytest.approx(ml.SnapPeg(d=5, h=12, arm="barb").strain())
-    assert sp.strain() <= 0.02
-    with pytest.raises(ValueError, match="arm must be"):
-        ml.SnapPeg(d=5, h=12, arm="root")
-    with pytest.raises(ValueError, match="would bend"):                  # over even to the tip: refused as before
+    assert sp.h == 12 and sp.strain() <= 0.02
+    with pytest.raises(ValueError, match="would bend"):                  # over whatever its lever: refused as before
         ml.SnapPeg(d=5, h=6, barb=0.4, slit=1.2)
 
 

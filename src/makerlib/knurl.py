@@ -26,6 +26,8 @@ from solid2 import polyhedron
 
 from .shapes import _edge
 
+__all__ = ["KNURL_KINDS", "knurl_aligned", "knurl_offsets", "knurl_lead", "knurl"]
+
 KNURL_KINDS = ("diamond", "left", "right", "straight")
 _EPS = 1e-9
 

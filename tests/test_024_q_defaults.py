@@ -1,4 +1,4 @@
-"""0.24 track Q: the 2D-first routes are the defaults (vent_slots, arc_scale, groove_ring), the
+"""0.24 track Q: the 2D-first routes are the defaults (vent_slots, arc_scale, PanelGroove), the
 perforation's hexes come from regular_polygon_points, and cell_tray's rounds get their facets from
 their size (0.25: the old constructions, and the tests comparing with them, are gone)."""
 import math
@@ -7,7 +7,7 @@ import pytest
 from solid2 import cube, translate
 
 from makerlib.features import arc_scale, vent_slots
-from makerlib.joints import PanelGroove, groove_ring
+from makerlib.joints import PanelGroove
 from makerlib.patterns import perforation
 from makerlib.shapes import regular_polygon_points, rounded_rect
 from makerlib.storage import _round_fn, cell_tray
@@ -34,15 +34,13 @@ def test_arc_scale_is_2d(render):
 
 
 def test_groove_ring_is_one_extruded_ring(render):
-    new = groove_ring((50, 30), 2, 5)
+    g = PanelGroove(outer=(50, 30), panel_t=1.6, depth=5)                 # "groove": 2 wide
+    new = g.cutter()
     assert new.as_scad().count("linear_extrude") == 1 and "cube" not in new.as_scad()
     a = render(new, "g2", fn=8)
-    assert a.is_watertight and a.volume == pytest.approx((50 * 30 - 46 * 26) * 6)
-    assert "linear_extrude" in PanelGroove(outer=(40, 20), panel_t=1.35, depth=4).cutter().as_scad()
-    solid = render(groove_ring((5, 5), 3, 1), "g4", fn=8)         # wider than half: a plain block
+    assert g.width == 2 and a.is_watertight and a.volume == pytest.approx((50 * 30 - 46 * 26) * 6)
+    solid = render(PanelGroove(outer=(5, 5), panel_t=2.6, depth=1).cutter(), "g4", fn=8)         # wider than half: a plain block
     assert solid.volume == pytest.approx(25 * 2)
-    with pytest.raises(TypeError):
-        groove_ring((50, 30), 2, 5, merge2d=False)
 
 
 def test_perforation_hexes_are_the_shared_hexagon():

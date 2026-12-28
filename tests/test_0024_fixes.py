@@ -60,7 +60,7 @@ def test_snap_pivot_clicks_or_is_refused(render):
 # ---------------------------------------------------------------- RoundClip
 def test_round_clip_is_one_object():
     kw = dict(wall=1.5, length=40, opening_angle=110, plate=dict(w=16.5, t=2, face=7.9, length=20))
-    with flex.recording() as log:
+    with flex._recording() as log:
         c = ml.RoundClip(9.5, **kw)
         rec = c.interface("cable")
     assert len(log) == 1 and rec["id"] == "cable" and rec["strain"] == log[0]["strain"]

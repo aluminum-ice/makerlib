@@ -20,12 +20,17 @@ them to the surface and subtract (or add) them.
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from solid2 import circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
+from solid2 import (circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, polyhedron, rotate_extrude,
+                    square, text, union)
 
 from .fit import EPS, OVERSHOOT, clearance, hole
 from .shapes import corner_radii, lathe, prism, profiled_cutter, profiled_extrude, rounded_rect, stadium_2d
 from .shapes import teardrop as _teardrop
 from .layout import line
+
+__all__ = ["PORTS", "port_size", "port_cutout", "window", "tube_window", "rounded_cutout", "vent_slots", "bore",
+           "recess", "LABEL_FONT", "LABEL_STYLES", "label_2d", "label", "ring_slot", "arc_scale", "pull_handle",
+           "support_wedge", "PEG_TIPS", "PegKnob", "POLE_ENDS", "pole_bore", "pole_interface"]
 
 # Connector openings (width x height, corner radius), the sizes you converged on.
 # Measured values in the survey vary by ~0.5 mm between files; these are the most common ones,
@@ -207,7 +212,7 @@ def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 
             raise ValueError("a domed recess has straight walls: give dome or draft, not both")
         if thickness is not None and depth + dome >= thickness - EPS:
             raise ValueError("a domed recess must leave a floor: depth + dome < thickness")
-        return dome_cutter(float(shape2d) / 2, depth, dome, segments)
+        return _dome_cutter(float(shape2d) / 2, depth, dome, segments)
     prof = circle(d=float(shape2d)) if isinstance(shape2d, (int, float)) else shape2d
     through = thickness is not None and depth >= thickness - EPS
     bottom = thickness + OVERSHOOT if through else depth
@@ -237,7 +242,7 @@ def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 
     return union()(*out)
 
 
-def dome_cutter(a: float, depth: float, dome: float, segments: int = 48):
+def _dome_cutter(a: float, depth: float, dome: float, segments: int = 48):
     """A round pocket of radius a, `depth` deep at its wall, whose floor is a spherical cap
     `dome` deeper at the centre (sphere radius (a^2 + dome^2) / (2 dome)), overshooting above
     z = 0. Revolved from its exact profile."""
@@ -535,7 +540,6 @@ class PegKnob:
 
     def knob(self):
         """The knob as it prints: face on z = 0, pegs up."""
-        from .storage import _offset_loft
         e, g, m, t, b = self.edge, self.groove, self.mid, self.t, self.back
         lv = [(0, e)] if e else [(0, 0)]
         lv += [(e, 0)] if e else []
@@ -570,16 +574,26 @@ class PegKnob:
                     {"tip": "dome", "tip_r_mm": self.tip} if self.tip_style == "dome" else {})
 
 
+def _offset_loft(pts, levels):
+    """A solid from a convex counter-clockwise outline stacked through `levels` [(z, d)], d how
+    far the outline is moved in at height z (45 degree chamfers: d changing as fast as z). One
+    polyhedron; every level must keep every corner of the outline."""
+    from ._points import _inset, ring_caps, ring_sides
+    rings = []
+    for z, d in levels:
+        ring = _inset(pts, d) if d else list(pts)
+        if len(ring) != len(pts):
+            raise ValueError(f"moving the outline in by {d:g} loses a corner: a smaller chamfer")
+        rings.append([(x, y, float(z)) for x, y in ring])
+    n, m = len(pts), len(rings)
+    verts = [p for r in rings for p in r]
+    return polyhedron(points=verts, faces=[*ring_caps(m, n), *ring_sides(m, n, quads=True)])
+
+
 def _inside_convex(p, poly) -> bool:
     n = len(poly)
     return all((poly[(i + 1) % n][0] - poly[i][0]) * (p[1] - poly[i][1])
                - (poly[(i + 1) % n][1] - poly[i][1]) * (p[0] - poly[i][0]) >= -1e-9 for i in range(n))
-
-
-def peg_knob(shape2d, t: float = 9.0, pegs=((-4.33, 0.0), (4.33, 0.0)), peg_d: float = 3.0, peg_l: float = 2.5,
-             **kw) -> PegKnob:
-    """PegKnob(shape2d, t, pegs, peg_d, peg_l, ...): .knob() and .holes(fit)."""
-    return PegKnob(shape2d, t, tuple(tuple(p) for p in pegs), peg_d, peg_l, **kw)
 
 
 # ---------------------------------------------------------------- pole sockets

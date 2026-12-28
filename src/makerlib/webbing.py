@@ -22,6 +22,8 @@ from solid2 import circle, hull, linear_extrude, offset, square, union
 from .fit import OVERSHOOT
 from .shapes import stadium_2d
 
+__all__ = ["WEBBING", "PALS", "SIDES", "webbing_slot", "tangent_core", "webbing_plate"]
+
 # webbing widths (mm): std, the nominal inch widths
 WEBBING = {"1in": 25.4, "1.5in": 38.1, "2in": 50.8}
 # PALS (MOLLE) grid: rows of 1 in webbing, 1 in apart (so a row every 2 in), tacked down every 1.5 in

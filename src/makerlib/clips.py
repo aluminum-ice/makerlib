@@ -11,8 +11,7 @@ Clips that hold round or flat objects, and the flexures (re-exported from makerl
                in makerlib.features since 0.23, still imported from here)
 
 From makerlib.flexures, imported here as before (0.22 had them in this module): SnapHook,
-snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
-SeamClip, seam_clip, bend_strain and fixed_fixed_strain.
+FlexTab, FlexStrip, DetentBeam, inset_slot, SpringClip and SeamClip.
 
 RoundClip's ring flexes: it works out its bending strain with makerlib.flex (flex.c_ring) and
 refuses sizes over its limit, as every flexing block: by default PLA flexed again and again,
@@ -33,7 +32,9 @@ from .fit import EPS, OVERSHOOT, clearance, hole  # noqa: F401  (clearance: impo
 from .shapes import _BAND, _band, _corner_patch, _outside_circle, _round_end_patch, teardrop  # noqa: F401  (in shapes since 0.23)
 from .features import POLE_ENDS, pole_bore, pole_interface  # noqa: F401  (in features since 0.23)
 from .flexures import (_DIRECTIONS, DetentBeam, FlexStrip, FlexTab, SeamClip, SnapHook, SpringClip,  # noqa: F401
-                       bend_strain, fixed_fixed_strain, flex_tab, inset_slot, seam_clip, snap_hook, spring_clip)
+                       inset_slot)
+
+__all__ = ["u_clip", "opening_for", "RoundClip"]
 
 
 def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: float = 25.4,
@@ -201,7 +202,7 @@ class RoundClip(flex.Flexing):
                                  "nothing holds it: a narrower opening (or, for an open cradle, opening_angle)")
             self.opening_angle = opening_for(hole(self.d, self.fit), self.opening)
         self.wall, self.opening_angle = _clip_defaults(self.d, self.wall, self.fit, self.opening_angle, self.plate,
-                                                       self.opening_dir, self.root, flex.block_limit(self))
+                                                       self.opening_dir, self.root, flex._block_limit(self))
         self.profile()                                       # refuses sizes that don't fit, before the strain
         self.check_strain()
 

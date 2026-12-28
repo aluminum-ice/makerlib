@@ -4,12 +4,12 @@ corner and left it out of the part. The corners' profile is now cut at the axis.
 import pytest
 from solid2 import cube, translate
 
-from makerlib import EPS, chamfer_ring, fillet_ring, round_ring
+from makerlib import EPS, edge_ring
 
 
 def test_chamfer_as_big_as_the_corner(render):
     box = translate([-15, -10, 0])(cube([30, 20, 10]))
-    m = render(box - translate([0, 0, 10])(chamfer_ring((30, 20), 2.0, 2.0)), "chamfered")   # used to drop 4 corners
+    m = render(box - translate([0, 0, 10])(edge_ring((30, 20), 2.0, 2.0)), "chamfered")   # used to drop 4 corners
     assert m.is_watertight
     # every top corner is chamfered: the top face is the outline inset by the chamfer (2 + its EPS overlap)
     top = [v for v in m.vertices if abs(v[2] - 10) < 1e-6]
@@ -21,8 +21,8 @@ def test_chamfer_as_big_as_the_corner(render):
 
 def test_unchanged_where_the_profile_stays_off_the_axis():
     # the clip appears only where the profile reaches past the corner's centre
-    assert "intersection" not in chamfer_ring((30, 20), 4.0, 2.0).as_scad()
-    assert "intersection" not in round_ring((30, 20), 2.0, 2.0).as_scad()
-    assert "intersection" not in fillet_ring((30, 20), 2.0, 1.0).as_scad()
-    assert "intersection" in chamfer_ring((30, 20), 2.0, 2.0).as_scad()
-    assert "intersection" in chamfer_ring((30, 20), 2.0 + EPS / 2, 2.0).as_scad()
+    assert "intersection" not in edge_ring((30, 20), 4.0, 2.0).as_scad()
+    assert "intersection" not in edge_ring((30, 20), 2.0, ("round", 2.0)).as_scad()
+    assert "intersection" not in edge_ring((30, 20), 2.0, ("round", -1.0)).as_scad()
+    assert "intersection" in edge_ring((30, 20), 2.0, 2.0).as_scad()
+    assert "intersection" in edge_ring((30, 20), 2.0 + EPS / 2, 2.0).as_scad()

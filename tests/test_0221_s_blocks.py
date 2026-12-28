@@ -37,7 +37,7 @@ def test_round_clip_strain_is_c_ring():
 
 
 def test_round_clip_checks_records_and_reports():
-    with flex.recording() as log:
+    with flex._recording() as log:
         ml.RoundClip(10, wall=1.2, fit="free", opening_angle=90).solid()
     assert len(log) == 1 and log[0]["block"] == "round-clip" and log[0]["what"] == "the ring opening over the object"
     assert log[0]["strain"] < 0.02 and "warning" not in log[0]
@@ -48,7 +48,7 @@ def test_round_clip_checks_records_and_reports():
     # checked once, when it is made: not again by profile(), solid() or interface()
     kw = dict(d=10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2),
               plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7)
-    with flex.recording() as log:
+    with flex._recording() as log:
         c = ml.RoundClip(**kw)
         c.profile(), c.solid(), c.interface()
     assert len(log) == 1 and log[0]["motion"]["what"] == "jaws opened"
@@ -62,7 +62,7 @@ def test_round_clip_over_its_limit_is_refused():
         ml.RoundClip(9.5, 2.0, 40, "free", opening_angle=59.7).solid()            # makerlib_ports' cable clip
     i = ml.RoundClip(9.5, 2.0, fit="free", opening_angle=59.7, max_strain=0.05).interface()
     assert i["strain"] == 0.0393 and "warning" not in i
-    with flex.recording() as log, pytest.raises(ValueError):
+    with flex._recording() as log, pytest.raises(ValueError):
         ml.RoundClip(7, wall=2, length=8, fit="free", opening=5, plate=dict(w=8, t=2)).solid()    # the Pi 5 rack's
     assert log[0]["strain"] == pytest.approx(0.0815, abs=2e-4) and "warning" not in log[0]
     with warnings.catch_warnings():                                       # under its limit: no warning
@@ -74,21 +74,18 @@ def test_round_clip_over_its_limit_is_refused():
 def test_snap_peg_strain():
     """The prong travels barb - clearance / 2 (the socket is cut that much bigger) and its section is a
     circular segment, the outer fibre 1.108 from its centroid for d 5 and a 1.2 slit (0.95 as a rectangle)."""
-    sp = ml.SnapPeg(h=9, arm="tip")                                       # 0.22.1's default peg and model
+    sp = ml.SnapPeg()
     assert sp.travel() == pytest.approx(0.3 - 0.2 / 2)
     r, a = 2.5, 0.6
     xs = np.linspace(a, r, 200001)                                        # the centroid by integration
     chord = 2 * np.sqrt(r * r - xs * xs)
     x_bar = float(np.sum(xs * chord) / np.sum(chord))
     assert sp.prong_c() == pytest.approx(max(r - x_bar, x_bar - a), rel=1e-4) == pytest.approx(1.108, abs=1e-3)
-    assert sp.strain() == pytest.approx(3 * sp.prong_c() * sp.travel() / 6.75 ** 2)
-    old = flex.cantilever(2.5 - 0.6, 0.3, 6.75)                           # 0.22.0's model (a rectangle, the whole barb)
-    assert (round(sp.strain(), 4), round(old, 4)) == (0.0146, 0.0188)
-    assert ml.SnapPeg(fit="free", arm="tip").strain() == pytest.approx(ml.SnapPeg(arm="tip").strain() * (0.3 - 0.25) / 0.2)
-    # 0.24: the lever runs to the barb's land
-    assert ml.SnapPeg(fit="free").strain() == pytest.approx(ml.SnapPeg(fit="free", arm="barb").strain())
-    assert ml.SnapPeg(fit="free").strain() > ml.SnapPeg(fit="free", arm="tip").strain()
-    assert sp.interface()["strain"] == 0.0146
+    assert sp.strain() == pytest.approx(3 * sp.prong_c() * sp.travel() / sp.lever() ** 2)
+    assert sp.strain() < flex.cantilever(2.5 - 0.6, 0.3, sp.lever())       # 0.22.0's section and travel read more
+    free = ml.SnapPeg(fit="free")
+    assert free.strain() * free.lever() ** 2 == pytest.approx(sp.strain() * sp.lever() ** 2 * (0.3 - 0.25) / 0.2)
+    assert sp.interface()["strain"] == round(sp.strain(), 4)
 
 
 # ---------------------------------------------------------------- SnapHook, nub_solid
@@ -108,7 +105,6 @@ def test_nub_solid_without_a_nub_is_an_empty_solid(render):
         assert nub is not None and nub.as_scad().strip() == "union();"
         part = cube([40, 40, 2]).translate([-20, -20, -2]) - blk.cutter() + nub        # works without a test for None
         assert render(part, "plate", fn=16).is_watertight
-    assert ml.flex_tab(nub=None)[1].as_scad().strip() == "union();"
 
 
 # ---------------------------------------------------------------- KnuckleHinge's record

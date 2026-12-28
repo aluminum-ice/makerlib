@@ -73,7 +73,7 @@ def test_flexing_subclass_with_other_defaults():
 # ---------------------------------------------------------------- flex.check_strain
 def test_check_strain_records_refuses_and_reports():
     eps = flex.cantilever(1.2, 0.4, 6)
-    with flex.recording() as log:
+    with flex._recording() as log:
         rec = flex.check_strain("hole-cap", "the cap's snap ring", eps, "a smaller snap", use="once")
     assert rec == {"strain": round(eps, 4), "strain_limit": 0.03, "material": "PLA", "use": "once",
                    "layers": "along", "what": "the cap's snap ring"}
@@ -103,7 +103,7 @@ def test_check_strain_in_a_recipe_reaches_the_build_record(tmp_path):
 def test_check_block_refuses_what_0221_reported():
     blk = flex._Strain(max_strain=0.015)
     with pytest.raises(ValueError, match=r"1\.7 %"):
-        flex.check_block(blk, "x", "the x", 0.017, "fix")
+        flex._check_block(blk, "x", "the x", 0.017, "fix")
     assert not hasattr(flex, "graced") and not hasattr(ml, "StrainWarning")   # 0.25: the 0.22.1 shims are gone
 
 
@@ -122,8 +122,7 @@ def test_nothing_warns_any_more():
 
 # ---------------------------------------------------------------- modules
 def test_names_still_import_where_they_were():
-    for n in ("SnapHook", "snap_hook", "FlexTab", "flex_tab", "FlexStrip", "DetentBeam", "inset_slot", "SpringClip",
-              "spring_clip", "SeamClip", "seam_clip", "bend_strain", "fixed_fixed_strain", "_DIRECTIONS"):
+    for n in ("SnapHook", "FlexTab", "FlexStrip", "DetentBeam", "inset_slot", "SpringClip", "SeamClip", "_DIRECTIONS"):
         assert getattr(clips, n) is getattr(flexures, n)
         if not n.startswith("_"):
             assert getattr(ml, n) is getattr(flexures, n)

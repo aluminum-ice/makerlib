@@ -532,7 +532,7 @@ class Recipe:
     def _flex(self, p, logs: dict) -> list[dict]:
         """The build record's flex section: one entry per flexing block, from the interfaces that
         report a strain and its limit (makerlib.flex.report), then any other block checked while
-        building each part (logs: {part: [flex.recording() entries]}).
+        building each part (logs: {part: [flex._recording() entries]}).
 
         Each entry: part (the first part that uses the block), parts (every part that does: a
         block in several parts, a tambour's film in both halves of a case or a snap peg in three
@@ -558,7 +558,7 @@ class Recipe:
         names = self.active_parts(p) if parts in (None, "all") else [parts] if isinstance(parts, str) else parts
         logs = {}
         for n in names:
-            with _flex.recording() as log, _building(self._fn_for(n, p, "fn" in overrides)):
+            with _flex._recording() as log, _building(self._fn_for(n, p, "fn" in overrides)):
                 self.parts[n](p)
             logs[n] = log
         return self._flex(p, logs)
@@ -693,7 +693,7 @@ class Recipe:
             stem = self.stem(base, n, p)
             scad = scad_dir / f"{stem}.scad"
             fn = self._fn_for(n, p, "fn" in given)
-            with _flex.recording() as logs[n], _building(fn):
+            with _flex._recording() as logs[n], _building(fn):
                 part_obj = self.parts[n](p)
             record["flex"] = _flex_entries(records, logs)
             with_fn(part_obj, fn).save_as_scad(str(scad))
@@ -774,7 +774,7 @@ def _render_part(scad, stl_dir, stem: str, fmts, allow_errors: bool = False, bas
 def _flex_entries(records, logs: dict) -> list[dict]:
     """The build record's flex section (Recipe._flex) from the interface records [(part, record),
     ...] (Recipe._interface_records) and the blocks checked while building each part (logs:
-    {part: [flex.recording() entries]}). See Recipe._flex for the entries."""
+    {part: [flex._recording() entries]}). See Recipe._flex for the entries."""
     out, keys = [], []
 
     def add(part, block, id, what, strain, limit, material, use, layers, key, regime=None, src=None):

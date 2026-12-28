@@ -1,6 +1,6 @@
 """0.22.1 track O, the checks and records: check_mate compares nested records, strings and point
 lists; a fit profile that fails leaves the last one in effect; B#4 is C5; device() is a deep copy;
-screw_interface has an id and type; slide_rail checks `hand` first; Thread.report() measures a
+screw_interface has an id and type; Thread.report() measures a
 polygon tooth's flank over 0.1 mm, not facet by facet; FlatGasket and the AirTag take fit names."""
 import math
 
@@ -10,10 +10,9 @@ import makerlib as ml
 from makerlib import ORingGland, Thread, check_mate, magnet_interface
 from makerlib.devices import DEVICES, RASPBERRY_PI_4B, airtag_profile, device
 from makerlib.patterns import PRESETS, hole_pattern
-from makerlib.rails import slide_rail
 from makerlib.screws import nut_trap, screw, screw_interface
 from makerlib.seals import FlatGasket
-from makerlib.threads import FLANK_SPAN
+from makerlib.threads import _FLANK_SPAN
 
 from test_snaps import old_makerlib
 
@@ -129,13 +128,6 @@ def test_nut_trap_depth_as_documented():
     assert f"{s['nut_h'] + ml.clearance('slide'):g}" in nut_trap("M3").as_scad().replace("translate(v = [0, 0, -", "@")
 
 
-def test_slide_rail_checks_hand_first():
-    with pytest.raises(ValueError, match="hand"):                # 0.22.0: "unknown screw size", from the build
-        slide_rail(95, 30, hand="up", screw_size="nope")
-    with pytest.raises(ValueError, match="orient"):
-        slide_rail(95, 30, orient="sideways", screw_size="nope")
-
-
 # ---------------------------------------------------------------- threads (BACKLOG 0.23)
 def _eccentric(n, r=13.5, e=0.5):
     return [(e + r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n)) for k in range(n)]
@@ -149,7 +141,7 @@ def test_polygon_flank_measured_over_a_span():
     for n in (200, 360):
         t = Thread(28, 2.5, 9.1, profile="polygon", tooth=_eccentric(n))
         assert t.report()["overhang_deg"] == pytest.approx(flank, abs=0.3)
-    assert FLANK_SPAN == 0.1
+    assert _FLANK_SPAN == 0.1
 
 
 def test_flank_unchanged_elsewhere(tmp_path_factory):

@@ -35,7 +35,7 @@ from solid2 import circle, cylinder, hull, linear_extrude, polygon, rotate, rota
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import lathe
 
-__all__ = ["CORDS", "STRENGTH_N", "cord_d", "bundle_d", "cord_hole_d", "cord_hole", "cord_tunnel",
+__all__ = ["CORDS", "cord_d", "bundle_d", "cord_hole_d", "cord_hole", "cord_tunnel",
            "bail", "cord_interface"]
 
 # name: (diameter mm, where it comes from)

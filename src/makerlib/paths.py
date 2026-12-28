@@ -26,6 +26,8 @@ from solid2 import circle, hull, linear_extrude, mirror, polygon, polyhedron, ro
 from ._points import _xy, check_corner_radius, ring_caps, ring_sides
 from .shapes import prism
 
+__all__ = ["Line", "Arc", "TrackPath", "outline_path", "sweep_path", "stroke_2d"]
+
 _TOL = 1e-6
 
 

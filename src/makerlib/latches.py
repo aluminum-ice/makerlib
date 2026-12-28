@@ -29,6 +29,8 @@ from .fit import EPS, OVERSHOOT, clearance
 from .hinges import GRIPS, KnuckleHinge, hinge_pin, lug_profile, pin_hole  # noqa: F401  (GRIPS, KnuckleHinge: as before)
 from .shapes import arc_points, prism, round_corners
 
+__all__ = ["ClipLatch"]
+
 
 # ---------------------------------------------------------------- clip latch
 @dataclass
@@ -208,11 +210,7 @@ class ClipLatch(flex.Flexing):
         tail and ring elastic; the open hook held by its ring): the closed default reads 1.5 %
         there (1.67 % here) and rugged_box's 4.1 % (4.12 %). The open hook's arm is taken as
         rigid here; its own give takes about half the opening in that model, so the strain errs
-        high for it (the Flipper Zero case's: 2.1 % here, 1.0 % there).
-
-        makerlib 0.22.0 took the jaw as a straight cantilever a quarter of the ring long (1.37 %,
-        3.58 % and 4.66 % for those three): _strain_0220(). 0.22.1 only reported a latch that one
-        passed and this puts over its limit; 0.23 refuses it."""
+        high for it (the Flipper Zero case's: 2.1 % here, 1.0 % there)."""
         t = (self.ring_d - self.clip_hole) / 2
         r = (self.ring_d + self.clip_hole) / 4
         arcs = self.bend_arcs()
@@ -226,13 +224,6 @@ class ClipLatch(flex.Flexing):
         if not self.bend_arcs():
             return None
         return flex.motion(self.jaw_spread() * (2 if self.hook == "closed" else 1), "jaws opened")
-
-    def _strain_0220(self) -> float:
-        """makerlib 0.22.0's strain, for comparison (nothing checks it): a straight cantilever a
-        quarter of the ring long, pushed jaw_spread(): 1.5 t spread / (pi r_mean / 2)^2."""
-        t = (self.ring_d - self.clip_hole) / 2
-        r_mean = (self.ring_d + self.clip_hole) / 4
-        return flex.cantilever(t, self.jaw_spread(), math.pi * r_mean / 2)
 
     def _arm(self):
         t, p, a, b = self.arm_t, self.pitch, self.arm_at, self.bow

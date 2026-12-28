@@ -5,7 +5,7 @@ import pytest
 from solid2 import circle, cube, polygon, square, translate
 
 from makerlib.testing import manifold
-from makerlib.shapes import (chamfer_corners_2d, hole_fillet, profiled_cutter, profiled_extrude, rounded_cylinder,
+from makerlib.shapes import (chamfer_corners_2d, chamfered_cylinder, hole_fillet, profiled_cutter, profiled_extrude,
                              stadium_2d)
 
 L_SHAPE = [(0, 0), (30, 0), (30, 10), (10, 10), (10, 25), (0, 25)]     # concave: 5 convex corners, 1 reflex
@@ -44,7 +44,7 @@ def test_top_only_and_flare(render):
 
 def test_round_matches_a_turned_profile(render):
     a = render(profiled_extrude(circle(d=30), 6, top=("round", 2), convex=True, steps=12), "pe", fn=64)
-    b = render(rounded_cylinder(30, 6, top=2), "rc", fn=64)
+    b = render(chamfered_cylinder(30, 6, top=("round", 2)), "rc", fn=64)
     assert a.is_watertight and a.volume == pytest.approx(b.volume, rel=2e-3)
 
 

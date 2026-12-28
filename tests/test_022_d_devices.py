@@ -1,5 +1,5 @@
 """0.22 track D: wrap_pattern (textures that print), the bottle-cage hole pattern, the AirTag's
-side profile and pocket, Tambour's tab and knob options, and unchanged output against v0.21.0."""
+side profile and pocket, and unchanged output against v0.21.0."""
 import math
 
 import numpy as np
@@ -122,43 +122,10 @@ def test_airtag_outline_is_smooth_and_full():
         airtag_profile("gen9")
 
 
-# ---------------------------------------------------------------- Tambour handles
-def test_tab_wider_than_its_leading_slat(render):
-    """3d-printy's tea box: a 2 mm leading slat, widened to 3 under its 3 mm tab, back into the
-    gap behind it; the rest of the slat stays 2."""
-    tb = Tambour(75)
-    plain = render(tb.shutter(40, lead=2, lead_gap=2), "plain", fn=32)
-    tab = render(tb.shutter(40, handle=("tab", 40, 5, 3), lead=2, lead_gap=2), "tab", fn=32)
-    assert tab.is_watertight and len(tab.split(only_watertight=False)) == 1
-    extra = 40 * 3 * 5 + 40 * 1 * (1.6 - 0.4)                        # the tab, and the slat's 1 mm under it
-    assert tab.volume - plain.volume == pytest.approx(extra, abs=0.1)
-    assert tab.bounds[1][0] == pytest.approx(40)
-    with pytest.raises(ValueError, match="gap"):
-        tb.shutter(40, handle=("tab", 40, 5, 4), lead=2, lead_gap=2)
-
-
-def test_tab_rounded_corners_and_knob_fillet(render):
-    tb = Tambour(40)
-    sharp = render(tb.shutter(40, handle=("tab", 30, 6, 2)), "sharp", fn=64)
-    round_ = render(tb.shutter(40, handle=("tab", 30, 6, 2, 3)), "round", fn=64)
-    assert sharp.volume - round_.volume == pytest.approx(2 * 2 * 9 * (1 - math.pi / 4), rel=0.02)
-    knob = render(tb.shutter(60, handle=("knob", 24, 9, 6.8, 2, 1.5), pad=12.5), "knob", fn=64)
-    fill = render(tb.shutter(60, handle=("knob", 24, 9, 6.8, 2, 1.5, 1), pad=12.5), "fill", fn=64)
-    assert fill.is_watertight and len(fill.split(only_watertight=False)) == 1
-    # a 1 mm fillet round a 24 x 9 stadium: its section (1 - pi/4) times the foot's perimeter, roughly
-    perimeter = 2 * (24 - 9) + math.pi * 9
-    assert fill.volume - knob.volume == pytest.approx((1 - math.pi / 4) * perimeter, rel=0.15)
-    with pytest.raises(ValueError, match="fillet"):
-        tb.shutter(60, handle=("knob", 24, 9, 6.8, 2, 1.5, 5), pad=12.5)
-    with pytest.raises(ValueError, match="radius"):
-        tb.shutter(40, handle=("tab", 30, 6, 2, 16))
-
-
 # ---------------------------------------------------------------- unchanged
-def test_handles_patterns_and_airtags_unchanged_from_v0210(tmp_path_factory):
+def test_shutters_patterns_and_airtags_unchanged_from_v0210(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.21.0")
-    for kw in [dict(handle=("tab", 40, 5, 3), lead=3, lead_gap=1), dict(handle=("tab", 20, 4)),
-               dict(handle=("grip", 20, 10, 6, 2.5, 8.95))]:          # the knob's chamfer is one hull since 0.24
+    for kw in [dict(lead=3, lead_gap=1), {}]:
         assert Tambour(44).shutter(120, **kw).as_scad() == old.Tambour(44).shutter(120, **kw).as_scad()
     def fields(h):
         return h.name, h.points, h.screw, h.board, h.src

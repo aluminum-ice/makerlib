@@ -37,10 +37,11 @@ from typing import NamedTuple
 
 from . import fit as _fit
 from . import sources as _sources
+from .fit import HINGE_MATERIALS
 
 __all__ = ["Cited", "MOULDED", "PRINTED", "FILLED", "ENVIRONMENTS", "ENVIRONMENT_NAMES", "MOULDED_NAMES",
            "environment", "moulded", "flags", "report", "markdown", "doc", "write_reports", "REPEATED_RATIO",
-           "HINGE_MATERIALS", "CAUTIONS", "main"]
+           "CAUTIONS", "main"]
 
 
 class Cited(NamedTuple):
@@ -161,7 +162,6 @@ PRINTED = {
     },
 }
 _FIT_NAME = {"ABS": "ABS/ASA", "ASA": "ABS/ASA", "TPU 95A": "TPU"}     # PRINTED name -> fit's
-HINGE_MATERIALS = ("PETG", "TPU", "nylon")      # makerlib.flexures.HINGE_MATERIALS: yield rather than crack
 NOT_MODELLED = ("Strength under load (brackets, shelves), fatigue life in cycles, impact and chemical resistance "
                 "aren't modelled.")
 TPU_NOTE = ("TPU's limits mark where the small-deflection beam formulas stop being accurate, not where it fails, "

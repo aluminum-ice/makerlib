@@ -27,22 +27,21 @@ def test_cantilever_and_its_inverse():
     assert flex.cantilever(1.5, 1.45, 13.15) == pytest.approx(1.5 * 1.5 * 1.45 / 13.15 ** 2)
     assert flex.deflection_for(0.02, 1.6, 12) == pytest.approx(0.02 * 144 / 2.4)
     assert flex.cantilever(1.6, flex.deflection_for(0.035, 1.6, 12), 12) == pytest.approx(0.035)
-    assert ml.bend_strain(2.7, 1.45, 13.15) == flex.cantilever(2.7, 1.45, 13.15)
     with pytest.raises(ValueError, match="length"):
         flex.cantilever(1, 1, 0)
 
 
 def test_taper_factor_is_the_design_guides():
-    assert flex.taper_factor(1) == 1
-    assert flex.taper_factor(0.5) == pytest.approx(1.09 / (2 / 3), rel=1e-3)       # the Bayer guide's shape B
-    assert flex.taper_factor(0.99995) == pytest.approx(flex.taper_factor(0.9999), rel=1e-4)
+    assert flex._taper_factor(1) == 1
+    assert flex._taper_factor(0.5) == pytest.approx(1.09 / (2 / 3), rel=1e-3)       # the Bayer guide's shape B
+    assert flex._taper_factor(0.99995) == pytest.approx(flex._taper_factor(0.9999), rel=1e-4)
     assert flex.tapered_cantilever(2, 1, 1, 10) == pytest.approx(0.917 * 2 * 1 / 100, rel=2e-3)
     for t1 in (2.0, 1.5, 1.0, 0.6):                                                 # the closed form and the numeric one
         assert flex.tapered_cantilever(2, t1, 1, 10) == pytest.approx(
             flex.cantilever_sections([(0, 2), (10, t1)], 1, 10)[0], rel=1e-6)
     s, at = flex.cantilever_sections([(0, 2), (10, 0.6)], 1, 10)                  # a sharp taper peaks out along it
     assert 0 < at < 10 and s > flex.cantilever_sections([(0, 2), (10, 0.6)], 1, 10)[0] - 1e-12
-    assert s > 1.5 * 2 * 1 / (flex.taper_factor(0.3) * 100)
+    assert s > 1.5 * 2 * 1 / (flex._taper_factor(0.3) * 100)
     with pytest.raises(ValueError, match="no thicker"):
         flex.tapered_cantilever(1, 2, 1, 10)
 
@@ -103,12 +102,12 @@ def test_film_bend():
 
 # ---------------------------------------------------------------- the check
 def test_check_messages():
-    flex.check("the tab", 0.019, 0.02, "fix it")
+    flex._check("the tab", 0.019, 0.02, "fix it")
     with pytest.raises(ValueError, match=r"the tab would bend 2\.5 % \(over 2\.0 %: PLA, flexed again and again, "
                                          r"along the layers\): fix it, .*use='once'"):
-        flex.check("the tab", 0.025, 0.02, "fix it", None, "repeated", "along")
+        flex._check("the tab", 0.025, 0.02, "fix it", None, "repeated", "along")
     with pytest.raises(ValueError, match=r"over 2\.0 %\): fix it, or pass max_strain"):
-        flex.check("the tab", 0.025, 0.02, "fix it", explicit=True)
+        flex._check("the tab", 0.025, 0.02, "fix it", explicit=True)
 
 
 BLOCKS = {
@@ -126,13 +125,13 @@ BLOCKS = {
 def test_blocks_default_to_pla_repeated_and_report_it(kind):
     b = BLOCKS[kind]()
     assert b.max_strain is None and b.material is None and b.use == "repeated" and b.layers == "along"
-    assert flex.block_limit(b) == 0.02
+    assert flex._block_limit(b) == 0.02
     rec = b.interface()
     assert rec["type"] == kind
     assert rec["strain"] == round(b.strain(), 4)
     assert (rec["strain_limit"], rec["material"], rec["use"], rec["layers"]) == (0.02, "PLA", "repeated", "along")
     tougher = BLOCKS[kind](material="petg", use="once", layers="across")
-    assert flex.block_limit(tougher) == pytest.approx(0.04 * 0.6)
+    assert flex._block_limit(tougher) == pytest.approx(0.04 * 0.6)
     assert tougher.interface()["material"] == "PETG"
     assert BLOCKS[kind](max_strain=0.03, material="TPU").interface()["strain_limit"] == 0.03   # max_strain wins
     assert BLOCKS[kind](max_strain=0.03).interface()["material"] == "max_strain"
@@ -144,7 +143,7 @@ def test_blocks_default_to_pla_repeated_and_report_it(kind):
 
 def test_tambour_material_and_interface():
     tb = Tambour(20, material="TPU")
-    assert flex.block_limit(tb) == 0.1
+    assert flex._block_limit(tb) == 0.1
     assert tb.limits()["strain"] < Tambour(20).limits()["strain"]                  # TPU bends tighter
     rec = Tambour(20).interface(radius=25)
     assert rec["strain"] == round(Tambour(20).strain(25), 4) and rec["strain_limit"] == 0.02
@@ -171,7 +170,7 @@ def test_snap_hook_counts_its_gusset():
         SnapHook(**{**FLUVAL, "thickness": 1.5})
     aquarium = SnapHook(**{**FLUVAL, "thickness": 1.5, "gusset": (0.5, 1.5)})  # the rebuilt covers' fillet
     assert aquarium.strain() == pytest.approx(0.01874, abs=1e-5)
-    assert SnapHook(**{**FLUVAL, "gusset": None}, max_strain=0.04).strain() == pytest.approx(ml.bend_strain(2.7, 1.45, 13.15))
+    assert SnapHook(**{**FLUVAL, "gusset": None}, max_strain=0.04).strain() == pytest.approx(flex.cantilever(2.7, 1.45, 13.15))
 
 
 # ---------------------------------------------------------------- geometry unchanged
@@ -184,8 +183,8 @@ def test_geometry_is_unchanged_from_v0200(tmp_path_factory):
         (SpringClip().solid(), old.SpringClip().solid()),
         (ClipLatch().latch(), old.ClipLatch().latch()),
         (ClipLatch().lugs(6) - ClipLatch().pin_holes(6), old.ClipLatch().lugs(6) - old.ClipLatch().pin_holes(6)),
-        (SnapPeg(h=9, arm="tip").peg(), old.SnapPeg().peg()),            # 0.25: the default h is 12
-        (SnapPeg(h=9, arm="tip").socket(), old.SnapPeg().socket()),
+        (SnapPeg(h=9, max_strain=0.03).peg(), old.SnapPeg().peg()),            # 0.25: the default h is 12
+        (SnapPeg(h=9, max_strain=0.03).socket(), old.SnapPeg().socket()),
         (Tambour(20).shutter(48), old.Tambour(20).shutter(48)),
     ]
     for new, was in pairs:

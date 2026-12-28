@@ -20,7 +20,7 @@ import xml.etree.ElementTree as ET
 import pytest
 import yaml
 
-__all__ = ["needs_openscad", "NS", "UNITS", "load_3mf", "mesh", "manifold", "to_manifold", "render",
+__all__ = ["needs_openscad", "NS", "UNITS", "load_3mf", "mesh", "manifold", "render",
            "build", "variant", "sym_diff", "overlaps"]
 
 needs_openscad = pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
@@ -134,9 +134,6 @@ def manifold(m):
     """A trimesh as a manifold3d solid, for exact booleans and volumes."""
     import manifold3d as m3
     return m3.Manifold(m3.Mesh(vert_properties=m.vertices.astype("float32"), tri_verts=m.faces.astype("uint32")))
-
-
-to_manifold = manifold
 
 
 def render(tmp_path, obj, name, fn=48, allow_openscad_errors=False):

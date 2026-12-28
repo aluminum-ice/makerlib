@@ -1,10 +1,9 @@
 """
 Flexures: parts that spring, cut into a part or standing on it, and clips that hold by springing.
 
-  SnapHook     a flat cantilever snap-fit tab with a hook, and the window it springs into
-               (snap_hook: the tab alone); pressed by a finger to let go (travel=), with a
-               stop behind it   (Fluval Flex inlet covers)
-  FlexTab      a push button cut into a plate: the U slot and the press nub (flex_tab)
+  SnapHook     a flat cantilever snap-fit tab with a hook, and the window it springs into; pressed
+               by a finger to let go (travel=), with a stop behind it   (Fluval Flex inlet covers)
+  FlexTab      a push button cut into a plate: the U slot and the press nub
                (Flipper Wi-Fi devboard cap)
   FlexStrip    a strip held at both ends, cut into a plate, with a nub: prints as a bridge in a
                raised floor   (Pi rack cradle's floor latch)
@@ -15,8 +14,8 @@ Flexures: parts that spring, cut into a part or standing on it, and clips that h
                strain in the recipe with flex.check_strain (flex.cantilever for a tongue held
                at one end)
   SpringClip   a belt clip: spine, loop and a spring arm with a bead or a curled tip
-               (spring_clip)   (MOLLE clip)
-  SeamClip     a C clip locking two neighbours across their seam (seam_clip)   (HIVE storage)
+               (MOLLE clip)
+  SeamClip     a C clip locking two neighbours across their seam   (HIVE storage)
   SnapPeg      a split peg that snaps into its socket and holds   (stacked trays; in
                makerlib.joints up to 0.22, still imported from there)
   LivingHinge  a fold line in a part printed flat: a V groove leaving a thin film, elastic or (in
@@ -25,10 +24,6 @@ Flexures: parts that spring, cut into a part or standing on it, and clips that h
                of a range of sizes, harder one way than the other   (a 2-in-1 bottle opener)
   FoldedSpring a flat spring folded back and forth that pushes along its own length: a button's
                return, a click wheel's nose, a contact's preload
-  bend_strain  1.5 * t * deflection / L^2 (flex.cantilever): a cantilever's strain (SnapHook's,
-               without a gusset)
-  fixed_fixed_strain  12 * t * deflection / L^2 (flex.fixed_beam): a beam held at both ends, pushed
-               at its middle (DetentBeam's, FlexStrip's)
 
 Every block here is a flex.Flexing: it works out its bending strain with makerlib.flex and
 refuses sizes over its limit: by default PLA flexed again and again, along the layers (2 %);
@@ -44,18 +39,13 @@ from dataclasses import KW_ONLY, dataclass
 from solid2 import circle, cube, cylinder, translate, hull, mirror, polygon, linear_extrude, rotate, square, offset, union
 
 from . import flex
-from .fit import EPS, OVERSHOOT, clearance, material_name, modulus
+from .fit import EPS, HINGE_MATERIALS, OVERSHOOT, clearance, material_name, modulus
 from .paths import TrackPath, stroke_2d
 from .shapes import _outside_circle, arc_points, lathe, prism
 from .slidekey import _bump_pts
 
-
-# ---------------------------------------------------------------- strain
-def bend_strain(t: float, deflection: float, length: float) -> float:
-    """Peak bending strain of a cantilever t thick and `length` long whose free end is pushed
-    `deflection` sideways: 1.5 * t * deflection / length^2 (flex.cantilever). PLA takes about 2 %
-    again and again; PETG and nylon more (makerlib.fit.strain_limit)."""
-    return flex.cantilever(t, deflection, length)
+__all__ = ["SnapHook", "FlexTab", "inset_slot", "FlexStrip", "DetentBeam", "SpringClip", "SeamClip", "SnapPeg",
+           "LivingHinge", "FinGrip", "FoldedSpring"]
 
 
 _DIRECTIONS = {"+x": 0, "+y": 90, "-x": 180, "-y": 270}
@@ -251,14 +241,6 @@ class SnapHook(flex.Flexing):
                 "flex_room_mm": round(self.room(self.length), 4), **self.strain_report()}
 
 
-def snap_hook(**kw):
-    """SnapHook(**kw).tab(): the tab alone (see SnapHook for the parameters and its frame).
-
-        cover += snap_hook(width=15, thickness=1.5, length=19.1, catch_at=13.15, hook=1.45)
-    """
-    return SnapHook(**kw).tab()
-
-
 # ---------------------------------------------------------------- shared pieces
 def _through_plate(slot2d, plate_t: float):
     """A slot's outline cut through a plate whose top face is on z = 0 (the plate down to
@@ -391,16 +373,6 @@ class FlexTab(flex.Flexing):
                 **self.strain_report()}
 
 
-def flex_tab(**kw):
-    """(cutter, nub) of FlexTab(**kw): the U slot to subtract from the plate and the press nub
-    to add under the pad (an empty solid with nub=None). See FlexTab for the parameters and the frame.
-
-        slot, nub = flex_tab(pad_d=5, neck_w=3.76, length=7.65, plate_t=2)
-    """
-    ft = FlexTab(**kw)
-    return ft.cutter(), ft.nub_solid()
-
-
 def inset_slot(shape2d, inset: float, width: float, cut=None, stop: float | None = None, tongue_r: float = 0.0):
     """A 2D band `width` wide that follows an outline `inset` in from it, all the way round,
     except inside `cut` (a 2D shape), where the band is left out so the slot stays closed. Cut it
@@ -440,13 +412,6 @@ def inset_slot(shape2d, inset: float, width: float, cut=None, stop: float | None
 
 
 # ---------------------------------------------------------------- strip held at both ends
-def fixed_fixed_strain(t: float, deflection: float, span: float) -> float:
-    """Peak bending strain of a beam t thick held (clamped) at both ends, `span` between them,
-    pushed `deflection` at its middle: 12 * t * deflection / span^2 (a load P at the middle bends
-    it P span^3 / (192 E I), with the moment P span / 8 at the ends and the middle)."""
-    return flex.fixed_beam(t, deflection, span)
-
-
 @dataclass
 class FlexStrip(flex.Flexing):
     """A strip cut into a plate and held at BOTH ends: a slot along each long side (or one, with
@@ -476,7 +441,7 @@ class FlexStrip(flex.Flexing):
                       the part coming back. Mirror it in x for a part going in along -x.
 
     Pushing the middle `travel` mm bends the strip; that strain, fixed at both ends, is 12 *
-    strip_t * travel / span^2 (fixed_fixed_strain), checked against the limit for material, use
+    strip_t * travel / span^2 (flex.fixed_beam), checked against the limit for material, use
     and layers (PLA flexed again and again: 2 %; max_strain sets it outright). The Pi rack
     cradle's floor latch: on ribs 60 apart (58 between their faces), 8 wide along the 2.0 floor's
     front edge, its 3 mm catch pushed down level with the floor once, as the switch goes in:
@@ -523,7 +488,7 @@ class FlexStrip(flex.Flexing):
         return self.plate_t if self.strip_t is None else self.strip_t
 
     def strain(self) -> float:
-        return fixed_fixed_strain(self.t, self.travel, self.span)
+        return flex.fixed_beam(self.t, self.travel, self.span)
 
     def motion(self) -> dict | None:
         """The strip pushed in at its middle (`travel`)."""
@@ -598,7 +563,7 @@ class DetentBeam(flex.Flexing):
     name: default "press", 0.1).
 
     The beam is pushed in by the bump as the part goes in; the worst case, the part against that
-    wall, bends it the whole bump: 12 * t * bump / length^2 (fixed_fixed_strain), checked against
+    wall, bends it the whole bump: 12 * t * bump / length^2 (flex.fixed_beam), checked against
     the limit for material, use and layers (default PLA, "repeated": 2 %; max_strain sets it
     outright). The MOLLE clips' tongue (10 x 26 x 2, a 0.4 bump, beams 1.2 x 22):
 
@@ -653,7 +618,7 @@ class DetentBeam(flex.Flexing):
         return clearance(self.notch_fit)
 
     def strain(self) -> float:
-        return fixed_fixed_strain(self.t, self.bump, self.length)
+        return flex.fixed_beam(self.t, self.bump, self.length)
 
     def motion(self) -> dict | None:
         """The beam pushed in by its bump."""
@@ -732,7 +697,7 @@ class SpringClip(flex.Flexing):
     The MOLLE spring clip (a 2.2 arm within 0.5 of a 1 mm spine, r1 bead, 10 wide):
 
         clip = SpringClip(length=30, width=10, spine_t=1, loop_r=4, arm_t=2.2, gap=0.5, contact=23.5)
-        part = clip.solid()                       # or spring_clip(...) for the solid alone
+        part = clip.solid()
 
     and the original's: a 3 mm floor, an eccentric loop outside, a curled tip, a flat-backed spine:
 
@@ -933,14 +898,6 @@ class SpringClip(flex.Flexing):
                 **self.strain_report()}
 
 
-def spring_clip(**kw):
-    """SpringClip(**kw).solid(): the clip's profile extruded to its width (see SpringClip).
-
-        clip = spring_clip(length=30, width=10, arm_t=2.2, gap=0.5, contact=23.5)
-    """
-    return SpringClip(**kw).solid()
-
-
 # ---------------------------------------------------------------- a clip across the seam of two neighbours
 @dataclass
 class SeamClip(flex.Flexing):
@@ -980,7 +937,7 @@ class SeamClip(flex.Flexing):
     a printable 0.8 barb hooking 0.5 behind each lip:
 
         clip = SeamClip(lip_edge=7, lip_t=2, chamfer=2.5, plate_t=1.2, barb=0.5, barb_t=0.8, length=12)
-        part = clip.solid()                                   # or seam_clip(...) for the solid alone
+        part = clip.solid()
     """
     lip_edge: float = 7.0
     lip_t: float = 2.0
@@ -1073,15 +1030,6 @@ class SeamClip(flex.Flexing):
                 "lever_mm": [round(L, 3), round(a, 3)], **self.strain_report()}
 
 
-def seam_clip(**kw):
-    """SeamClip(**kw).solid(): the clip that locks two neighbours across their seam, its section
-    extruded `length` up z (see SeamClip).
-
-        clip = seam_clip(lip_edge=7, lip_t=2, chamfer=2.5, plate_t=1.2, barb=0.5, length=12)
-    """
-    return SeamClip(**kw).solid()
-
-
 # ---------------------------------------------------------------- snap pegs
 @dataclass
 class SnapPeg(flex.Flexing):
@@ -1103,11 +1051,9 @@ class SnapPeg(flex.Flexing):
     the neck is checked against the limit for material / use / layers (PLA, "repeated": 2 %;
     max_strain sets it outright): a short, fat peg with a big barb would crack, so it's refused.
 
-    arm: the prongs' lever, from the slit's root to where the neck pushes them (see strain()):
-    "barb" (None, the default; makerlib 0.24: to the barb's land, where the neck touches it) or
-    "tip" (0.23: the prong's whole length, slit_h, which put the strain 1.3-1.8x low; only for a
-    peg that has printed and held). A peg over its limit measured to the barb is refused (d 5,
-    h 9, barb 0.3, snug: 2.3 %): the default h is 12 since 0.25 for that reason."""
+    The strain is measured with the prongs' lever, from the slit's root to where the neck pushes
+    them (see strain()). A peg over its limit is refused (d 5, h 9, barb 0.3, snug: 2.3 %): the
+    default h is 12 since 0.25 for that reason."""
     d: float = 5.0
     h: float = 12.0
     barb: float = 0.3
@@ -1116,7 +1062,6 @@ class SnapPeg(flex.Flexing):
     release: float = 45.0
     fit: str | float = "snug"
     tip: float = 0.5
-    arm: str | None = None
     KIND = "snap-peg"
     WHAT = "the prongs passing the neck"
     FIX = "make the peg longer or the barb smaller"
@@ -1132,8 +1077,6 @@ class SnapPeg(flex.Flexing):
             raise ValueError("release is the barb's back face from the axis: 30 to 90 degrees")
         if self.barb_z() < 1.0 or self.slit_h > self.h - 1.0:
             raise ValueError("the peg is too short for its barb and slit")
-        if self.arm not in (None, "barb", "tip"):
-            raise ValueError('arm must be None, "barb" (the lever to the barb\'s land) or "tip" (0.23\'s: the slit\'s length)')
         if self.lever() <= 0:
             raise ValueError("the slit must reach down past the barb (slit_h): the prongs don't flex")
         half = clearance(self.fit) / 2
@@ -1159,19 +1102,9 @@ class SnapPeg(flex.Flexing):
         x = 2 * (r * r - a * a) ** 1.5 / (3 * area)
         return max(r - x, x - a)
 
-    def lever(self, arm: str | None = "barb") -> float:
-        """The prong's lever (mm) from the slit's root (z = h - slit_h): to the barb's land's lower
-        edge (arm="barb"), or the slit's whole length (arm="tip", 0.23's)."""
-        if arm == "tip":
-            return self.slit_h
+    def lever(self) -> float:
+        """The prong's lever (mm): from the slit's root (z = h - slit_h) to the barb's land's lower edge."""
         return self.barb_z() + self._rise() - (self.h - self.slit_h)
-
-    def _arm(self) -> str:
-        """The arm the strain is measured with: arm, "barb" for None."""
-        return self.arm or "barb"
-
-    def _strain(self, arm: str) -> float:
-        return flex.cantilever(2 * self.prong_c(), self.travel(), self.lever(arm))
 
     def strain(self) -> float:
         """The prongs' peak bending strain as the barb passes the neck: each prong a cantilever from
@@ -1183,11 +1116,9 @@ class SnapPeg(flex.Flexing):
         everywhere beyond it, so a prong whose barb's land (the barb's widest part, 0.6 long) lies
         in the neck touches it only at the land's lower edge, where the back face meets it: L runs
         from the slit's root to there (barb_z() + the back face's rise). The prong bends past that
-        point without load. 0.23 took L as the slit's length (the prong pushed at its tip), which
-        at d 5, h 9 (L 5.35, not 6.75) is 1.59x low; the land's middle (5.65) would give 1.43x.
-        makerlib 0.22.0 also pushed it the whole barb and took the prong as a rectangle (d - slit)
-        / 2 thick: 1.5x too far and 17 % too thin at the defaults. See arm."""
-        return self._strain(self._arm())
+        point without load. Taking L as the slit's length (the prong pushed at its tip) would, at
+        d 5, h 9 (L 5.35, not 6.75), read 1.59x low."""
+        return flex.cantilever(2 * self.prong_c(), self.travel(), self.lever())
 
     def motion(self) -> dict | None:
         """Each prong pushed in where the neck touches it (travel())."""
@@ -1224,9 +1155,6 @@ class SnapPeg(flex.Flexing):
 
 
 # ---------------------------------------------------------------- living hinges
-HINGE_MATERIALS = ("PETG", "TPU", "nylon")       # yield and keep flexing where PLA cracks (0007)
-
-
 @dataclass
 class LivingHinge(flex.Flexing):
     """A fold line in a part printed flat and folded afterwards (a case that rolls round what it
@@ -1338,12 +1266,12 @@ class LivingHinge(flex.Flexing):
 
     def elastic_land(self) -> float:
         """The land that keeps the film within its limit (an elastic hinge), mm."""
-        return self.film * math.radians(self.fold) / (2 * flex.block_limit(self))
+        return self.film * math.radians(self.fold) / (2 * flex._block_limit(self))
 
     def regime(self) -> str:
         """"elastic" (within the limit), "yielding" (over it, in PETG, TPU or nylon, no max_strain),
         or "over" (refused)."""
-        if self.strain() <= flex.block_limit(self) + 1e-12:
+        if self.strain() <= flex._block_limit(self) + 1e-12:
             return "elastic"
         if self.max_strain is None and material_name(self.material) in HINGE_MATERIALS:
             return "yielding"
@@ -1531,7 +1459,7 @@ class FinGrip(flex.Flexing):
 
     @property
     def i_max(self) -> float:
-        return flex.block_limit(self) * self.length ** 2 * math.sin(math.radians(abs(self.lean))) / (1.5 * self.t)
+        return flex._block_limit(self) * self.length ** 2 * math.sin(math.radians(abs(self.lean))) / (1.5 * self.t)
 
     @property
     def grips(self) -> tuple[float, float]:

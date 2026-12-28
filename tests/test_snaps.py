@@ -11,7 +11,7 @@ import pytest
 from solid2 import cube, cylinder, linear_extrude, polygon, square, translate
 
 import makerlib as ml
-from makerlib.clips import FlexTab, SnapHook, SpringClip, bend_strain, flex_tab, inset_slot, snap_hook, spring_clip
+from makerlib.clips import FlexTab, SnapHook, SpringClip, inset_slot
 from makerlib.shapes import prism
 from makerlib.testing import manifold
 
@@ -56,7 +56,7 @@ def test_fluval_tab_is_refused_and_the_fixes_pass():
     assert SnapHook(**{**FLUVAL, "hook": 0.8}).strain() < 0.02
     assert SnapHook(**{**FLUVAL, "catch_at": 17.2, "length": 23.15, "gusset": (0.5, 1.5)}).strain() < 0.02
     assert SnapHook(**FLUVAL, max_strain=0.035).strain() == pytest.approx(0.03379, abs=1e-5)
-    assert bend_strain(2.7, 1.45, 13.15) == pytest.approx(0.03396, abs=1e-5)
+    assert ml.flex.cantilever(2.7, 1.45, 13.15) == pytest.approx(0.03396, abs=1e-5)
 
 
 def test_fluval_lead_in_is_34_degrees():
@@ -90,7 +90,7 @@ def test_snap_hook_shape(render):
 
 
 def test_snap_hook_rounded_gusset_and_direction(render):
-    m = render(snap_hook(**FLUVAL, max_strain=0.035, direction="-y"), "hookr", fn=32)
+    m = render(SnapHook(**FLUVAL, max_strain=0.035, direction="-y").tab(), "hookr", fn=32)
     assert m.is_watertight and len(m.split()) == 1
     assert m.bounds.flatten().tolist() == pytest.approx([-7.5, -4.15, -0.01, 7.5, 1.35, 19.1], abs=1e-4)
 
@@ -190,7 +190,8 @@ def test_flex_tab_strain():
 def test_flex_tab_frees_the_tongue(render):
     ft = FlexTab(pad_d=5, neck_w=3.76, length=7.65, plate_t=2, slot=0.5, chamfer=1)
     plate = translate([-8, -8, -2])(cube([16, 20, 2]))
-    cut, nub = flex_tab(pad_d=5, neck_w=3.76, length=7.65, plate_t=2, slot=0.5, chamfer=1)
+    ft = FlexTab(pad_d=5, neck_w=3.76, length=7.65, plate_t=2, slot=0.5, chamfer=1)
+    cut, nub = ft.cutter(), ft.nub_solid()
     m = render(plate - cut + nub, "button", fn=48)
     assert m.is_watertight and len(m.split()) == 1                       # the tongue still hangs on its root
     assert m.bounds[0][2] == pytest.approx(-3.5)
@@ -238,7 +239,7 @@ def test_spring_clip_numbers():
 
 def test_spring_clip_shape_and_preload_gap(render):
     c = SpringClip()
-    m = render(spring_clip(), "spring", fn=48)
+    m = render(SpringClip().solid(), "spring", fn=48)
     assert m.is_watertight and len(m.split()) == 1
     assert m.bounds[0].tolist() == pytest.approx([-1, 0, 0], abs=1e-6)
     assert m.bounds[1][1] == pytest.approx(30) and m.bounds[1][2] == pytest.approx(10)

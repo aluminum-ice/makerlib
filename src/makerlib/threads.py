@@ -102,15 +102,15 @@ from . import flex
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import lathe
 
-__all__ = ["THREAD_ANGLES", "THREAD_ENDS", "THREAD_PROFILES", "CURVE_POINTS", "POLYGON_POINTS",
-           "thread_depth", "FLANK_SPAN", "BORE_MODES", "Thread", "ThreadClick"]
+__all__ = ["THREAD_ANGLES", "THREAD_ENDS", "THREAD_PROFILES", "BORE_MODES",
+           "thread_depth", "Thread", "ThreadClick"]
 
 THREAD_ANGLES = {"iso": 60.0, "printable": 90.0}
 THREAD_ENDS = ("top", "bottom", "both", "none")
 THREAD_PROFILES = ("trapezoid", "round", "sine", "polygon")
 CREST, ROOT = 1 / 8, 1 / 4                  # flat crest and root, as fractions of the pitch (ISO 68-1)
-CURVE_POINTS = 16                           # points along one pitch of a "round" or "sine" profile
-POLYGON_POINTS = 36                         # points along one pitch of a "polygon" profile, besides its corners
+_CURVE_POINTS = 16                           # points along one pitch of a "round" or "sine" profile
+_POLYGON_POINTS = 36                         # points along one pitch of a "polygon" profile, besides its corners
 
 
 def _angle(angle) -> float:
@@ -158,7 +158,7 @@ def _tooth(r_major: float, pitch: float, depth: float, profile: str, angle: floa
         c, w = CREST * pitch, ROOT * pitch
         f = (pitch - c - w) / 2
         return [(c / 2, r_major), (c / 2 + f, r_major - depth), (c / 2 + f + w, r_major - depth), (pitch - c / 2, r_major)]
-    m = CURVE_POINTS
+    m = _CURVE_POINTS
     zs = [pitch * j / m for j in range(m)]
     if profile == "sine":
         return [(z, r_major - depth * (1 - math.cos(2 * math.pi * z / pitch)) / 2) for z in zs]
@@ -320,7 +320,7 @@ def _width_at(tooth, pitch: float, r: float) -> float:
     return w
 
 
-FLANK_SPAN = 0.1     # mm of height a polygon profile's flank is measured over (under a layer)
+_FLANK_SPAN = 0.1     # mm of height a polygon profile's flank is measured over (under a layer)
 
 
 def _steepest(tooth, pitch: float, span: float = 0.0) -> float:
@@ -516,7 +516,7 @@ class Thread:
         P, lead, grow = self.pitch, self.lead_per_turn, r_major - self.d / 2
         k = r_major / (self.d / 2) if scale else 1.0
         sign = -1.0 if self.hand == "right" else 1.0
-        zs = {P * j / POLYGON_POINTS for j in range(POLYGON_POINTS)}
+        zs = {P * j / _POLYGON_POINTS for j in range(_POLYGON_POINTS)}
         for x, y in self._section:                                # the corners, at their own z
             z = (sign * math.degrees(math.atan2(y, x)) * lead / 360.0) % P
             zs.add(0.0 if z > P - 1e-9 else z)
@@ -687,7 +687,7 @@ class Thread:
                           groove less the rod's tooth, measured midway down the engaged depth
           overhang_deg    the steepest face of the rod's and the hole's profile, from vertical, with
                           the axis upright (45 prints without support; ISO's 60 degree thread: 60); a
-                          polygon profile's over FLANK_SPAN (0.1 mm) of height, not facet by facet
+                          polygon profile's over 0.1 mm of height, not facet by facet
           tooth_mm        the rod's tooth width at mid-depth
         and, for partial arcs, arc_deg and the crest line's z range (arc_z_mm).
 
@@ -699,7 +699,7 @@ class Thread:
         hole = self._profile_pts(bmaj / 2, True)
         engaged = R - bmin / 2
         r_mid = R - engaged / 2
-        span = min(FLANK_SPAN, self.pitch / 8) if self.profile == "polygon" else 0.0
+        span = min(_FLANK_SPAN, self.pitch / 8) if self.profile == "polygon" else 0.0
         rec = {"engagement_mm": round(engaged, 3), "engagement": round(engaged / self.depth, 3),
                "backlash_mm": round(_width_at(hole, self.pitch, r_mid) - _width_at(rod, self.pitch, r_mid), 3),
                "overhang_deg": round(max(_steepest(rod, self.pitch, span), _steepest(hole, self.pitch, span)), 1),

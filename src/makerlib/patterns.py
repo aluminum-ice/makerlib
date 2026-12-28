@@ -23,6 +23,10 @@ from ._points import regular_polygon_points
 from .layout import place
 from .screws import screw_hole, screw_interface
 
+__all__ = ["PRESETS", "BOTTLE_CAGE_SPACING", "HolePattern", "hole_pattern", "custom_pattern", "standoffs",
+           "HOLE_KINDS", "Perforation", "KEEPOUT_MODES", "perforation", "KUMIKO_PATTERNS", "kumiko", "radial_solid",
+           "WRAP_MOTIFS", "wrap_pattern"]
+
 # name: spacing (x, y) along the long axis, screw, board/device size, source
 PRESETS = {
     # the Pi's holes from its record in devices (one table), as the drawing gives them

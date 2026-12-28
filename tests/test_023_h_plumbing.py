@@ -163,7 +163,7 @@ def test_flex_entries_is_recipe_flex(tmp_path):
 
 
 def _log(r, n, p):
-    with ml.flex.recording() as log:
+    with ml.flex._recording() as log:
         r.parts[n](p)
     return log
 
@@ -228,7 +228,7 @@ def test_numpy_fingerprint_is_the_standard_one(tmp_path):
 # ---------------------------------------------------------------- fits
 def test_fit_names_and_pip(tmp_path):
     assert F.FIT_NAMES == ("press", "snug", "slide", "thread", "groove", "free", "loose", "pip")
-    assert F.clearance("pip") == 0.8 == ml.PIP_FIT and ml.pip_clearance("pip") == F.clearance("pip")
+    assert F.clearance("pip") == 0.8
     assert F.hole(5, "pip") == 5.8 and list(F.fits()) == list(F.FIT_NAMES)
     prof = tmp_path / "p.yaml"
     prof.write_text("clearance: {pip: 0.7}\n")
@@ -283,7 +283,8 @@ def test_all_lists_the_public_names(name):
 
 def test_star_import_unchanged(tmp_path):
     """makerlib's own namespace is the integrator's (__init__); the modules' __all__ change nothing in it:
-    0.23 to 0.26 and 0.32 to 0.34 only add the names their __init__ exports."""
+    0.23 to 0.26 and 0.32 to 0.34 only add the names their __init__ exports; design 0026 takes the second
+    names and the one-design blocks out."""
     old = old_makerlib(_factory(tmp_path), "v0.22.1")
     new = {n for n, v in vars(ml).items() if not n.startswith("_") and not isinstance(v, type(ml))}
     was = {n for n, v in vars(old).items() if not n.startswith("_") and not isinstance(v, type(ml))}
@@ -301,11 +302,17 @@ def test_star_import_unchanged(tmp_path):
                          # 0.33
                          "Gear", "FoldedSpring", "path_spring", "path_spring_shape",
                              "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick",
-                         # designs 0024, 0025
-                         "RoundClip", "head_pocket"}
-    assert was - new == {"StrainWarning",                  # 0.25: the 0.22.1 shim is gone
+                         # designs 0024, 0025, 0026
+                         "RoundClip", "head_pocket", "GLAND_KINDS", "PRESSURES"}
+    assert was - new == {"StrainWarning",                 # 0.25: the 0.22.1 shim is gone
                          "AIRTAG_SIDES", "airtag_widest_z",   # design 0023: the AirTag's two sides are one
-                         "round_clip", "round_clip_2d", "clip_interface"}   # design 0024: RoundClip
+                         "round_clip", "round_clip_2d", "clip_interface",   # design 0024: RoundClip
+                         # design 0026
+                         "KeyedModule", "PIP_FIT", "SpineTray", "bend_strain", "box", "chamfer_ring", "dome_cutter",
+                         "fillet_ring", "fixed_fixed_strain", "flex_tab", "groove_ring", "groove_width", "hex_head",
+                         "panel_thickness", "peg_knob", "pip_clearance", "rail_geometry", "rail_interface",
+                         "round_ring", "rounded_cylinder", "rounded_polygon", "seam_clip", "slide_rail", "snap_hook",
+                         "spine_bin", "spine_tray", "spring_clip", "stadium", "taper_factor", "teardrop_rod"}
 
 
 def test_interface_records_have_id_and_type():

@@ -23,6 +23,8 @@ from .fit import OVERSHOOT
 from .paths import stroke_2d
 from .patterns import _bbox, _field, _kumiko_inradius
 
+__all__ = ["LINE_PATTERNS", "LinePattern", "line_pattern", "PatternFill", "pattern_fill"]
+
 LINE_PATTERNS = ("seigaiha", "blocks", "pinwheel", "herringbone", "corners", "waves", "asanoha", "kikko", "shippo")
 _SQ3 = math.sqrt(3)
 

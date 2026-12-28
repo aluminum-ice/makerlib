@@ -9,7 +9,7 @@ import pytest
 
 import makerlib as ml
 import makerlib.testing as T
-from makerlib.storage import SpineTray, hex_profile, profile_tray
+from makerlib.storage import hex_profile, profile_tray
 
 from test_snaps import old_makerlib
 
@@ -32,15 +32,6 @@ def test_profile_tray_carries_a_leaning_wall_up(render, tmp_path_factory):
     # the outside less wall / cos(atan 0.2)
     top = new.vertices[(abs(new.vertices[:, 2] - 30) < 1e-6) & (new.vertices[:, 0] > 20)]
     assert sorted(set(round(x, 4) for x in top[:, 0]))[:1] == [pytest.approx(36 - wall / math.cos(math.atan(0.2)), abs=1e-3)]
-
-
-def test_spine_tray_bins_lose_the_rim_sliver(tmp_path_factory):
-    """The HIVE Evo's bins (a hexagon's side, below its widest) change; the drawer does not."""
-    old = old_makerlib(tmp_path_factory, "v0.22.0")
-    hexagon = hex_profile(65)
-    new, was = SpineTray(hexagon), old.storage.SpineTray(hexagon)
-    assert new.tray().as_scad() == was.tray().as_scad()
-    assert new.bin(1).as_scad() != was.bin(1).as_scad()
 
 
 # ---------------------------------------------------------------- testing.py (BACKLOG, hardware.md TE1)
@@ -96,8 +87,6 @@ def test_unchanged_from_v0220(tmp_path_factory):
         ("profile_tray", ([(0, 0), (40, 0), (40, 30), (0, 30)], 50, 1.5), {}),
         ("profile_tray", (octagon, 80, 2), dict(side_h=40, straight=True)),
         ("profile_tray", (octagon, 80, 2), dict(side_h=40)),
-        ("slide_rail", (95, 30.5), dict(lip=15, back_stop=3.5, window=True, hand="right")),
-        ("slide_rail", (95, 30.5), dict(orient="mounted", hand="right")),
         ("nut_trap", ("M3",), dict(slot_to=5)),
         ("hole_pattern", ("pi_b",), {}),
     ]

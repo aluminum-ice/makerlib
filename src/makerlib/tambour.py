@@ -18,13 +18,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from solid2 import circle, cube, cylinder, hull, linear_extrude, polygon, rotate, square, translate, union
+from solid2 import linear_extrude, polygon, square, translate, union
 
 from . import flex
-from .fit import EPS, OVERSHOOT, clearance
+from .fit import OVERSHOOT, clearance
 from .paths import TrackPath, sweep_path
 from ._points import _dedupe
-from .shapes import prism, profiled_extrude, stadium_2d
+from .shapes import prism
+
+__all__ = ["RIBS", "FILM_SIDES", "Tambour"]
 
 RIBS = ("square", "trapezoid")
 FILM_SIDES = ("inside", "outside")
@@ -102,7 +104,7 @@ class Tambour(flex.Flexing):
                 f"flexes on every opening and fatigues (the 0.8 lid of the Jujumo pencil box broke). Make slat_t at "
                 f"least {need:g} (ribs {need - self.film:g} tall), e.g. 3d-printy's 1.6 slats on a 0.4 film, or a "
                 f"thinner film; or lower min_rib_ratio to accept it")
-        flex.block_limit(self)                     # a known material, use and layers
+        flex._block_limit(self)                     # a known material, use and layers
 
     # ---- sizes ----
     @property
@@ -167,7 +169,7 @@ class Tambour(flex.Flexing):
         """The tightest bend (radius of the channel's centreline) each limit allows:
         "strain": the film's strain reaches max_strain; "collide": ribs facing the centre touch
         (0 with film_side="inside": they fan apart); "fit": a flat slat's corners reach the walls."""
-        return {"strain": self.film * self.pitch / (2 * self.gap * flex.block_limit(self)) - self._film_u(),
+        return {"strain": self.film * self.pitch / (2 * self.gap * flex._block_limit(self)) - self._film_u(),
                 "collide": self._collide_radius(), "fit": self._fit_radius()}
 
     def min_radius(self) -> float:
@@ -182,7 +184,7 @@ class Tambour(flex.Flexing):
         if r < need - 1e-9:
             raise ValueError(
                 f"the path bends to r {r:g}, tighter than this shutter can follow (r {need:.2f}: the film would "
-                f"strain {100 * self.strain(r):.1f} %, limit {100 * flex.block_limit(self):g} %): use a larger corner "
+                f"strain {100 * self.strain(r):.1f} %, limit {100 * flex._block_limit(self):g} %): use a larger corner "
                 f"radius, a thinner film, or wider gaps")
 
     # ---- the shutter ----
@@ -239,123 +241,24 @@ class Tambour(flex.Flexing):
             top += [(x + w, f), (x + w - s, t), (x + s, t), (x, f)]
         return polygon(_dedupe([(0.0, 0.0), (float(length), 0.0)] + top + [(0.0, f)]))      # bare film at the tail
 
-    def shutter(self, length: float, handle=None, lead: float | None = None, lead_gap: float | None = None,
-                pad: float = 0.0):
+    def shutter(self, length: float, handle=None, lead: float | None = None, lead_gap: float | None = None):
         """The shutter, printed flat: film on the bed (z = 0), slats up, x from 0 to length (the
         leading slat at x = length), y from 0 to width. Prints without support.
 
-          lead, lead_gap  a wider leading slat after its own gap (see slats())
-          pad      fills the last `pad` mm before the leading edge solid to slat_t, across the
-                   whole width: a stiff base for a knob or grip (the pencil box's 12.5)
-          handle   on the leading end, centred across the width, standing on the slats' top:
-            ("tab", across, height[, thickness[, r]])  a wall `across` wide and `height` tall on
-                   the leading slat's top, as thick as that top (or `thickness`): the tea box's.
-                   A thickness over the slat's top widens the leading slat under the tab
-                   only, back from its front edge into the gap behind it (3d-printy's slat is
-                   2 wide beside its 3 mm tab, 3 under it); r rounds the tab's two top corners
-            ("grip", across, along, height, top[, r])  a block `along` long at the leading edge
-                   and `across` wide with round ends, `height` above the slats, its two flanks
-                   hollowed by cylinders of radius r (default 1.25 x its height from the bed)
-                   that touch the bed, so it thins to `top` at the top: the roll top's
-                   (20, 10, 6, 2.5, 8.95)
-            ("knob", across, along, height[, chamfer[, inset[, fillet]]])  a stadium `along` x
-                   `across` (round ends across the width), `inset` back from the leading edge
-                   (default 0), `height` above the slats, its top edge chamfered at 45 degrees
-                   by `chamfer`, and a fillet of radius `fillet` round its root on the slats'
-                   top (stand it on a pad): the pencil box's (24, 9, 6.8, 2, 1.5, 1), pad 12.5
-            a solid2 object: placed as it is with x = 0 at the leading edge (it should lie at
-                   x <= 0), y = 0 on the shutter's centre line, z = 0 on the bed
-          The grip and the knob stand from the film up (they fill the gaps under them).
+          lead, lead_gap  a wider leading slat after its own gap (see slats()): a stiff base for a
+                   handle, which must not stand on the film behind it (that has to bend)
+          handle   a solid for the leading end (a tab, a grip, a knob, with its pad), added as it is
+                   with x = 0 at the leading edge (it should lie at x <= 0), y = 0 on the shutter's
+                   centre line and z = 0 on the bed: the slats' top is z = slat_t, so start it
+                   EPS below that (or below the film's top, to fill the gaps under it)
 
-            tb.shutter(240, handle=("tab", 40, 5, 3), lead=3, lead_gap=1)        # the tea box's
-            tb.shutter(250.5, handle=("knob", 24, 9, 6.8, 2, 1.5), pad=12.5)     # the pencil box's
+            tab = translate([-3, -20, 1.6 - EPS])(cube([3, 40, 5 + EPS]))     # 40 across, 5 tall
+            tb.shutter(240, handle=tab, lead=3, lead_gap=1)                   # the tea box's
         """
+        if isinstance(handle, (tuple, list, str)):
+            raise ValueError("handle is a solid (or None): build the tab, grip or knob and pass it")
         body = prism(self.profile(length, lead, lead_gap), self.width, "y")
-        if pad:
-            if not 0 < pad <= length:
-                raise ValueError(f"pad must be > 0 and at most the length ({length:g})")
-            body += translate([length - pad, 0, 0])(cube([pad, self.width, self.slat_t]))
-        if handle is None:
-            return body
-        if not isinstance(handle, (tuple, list)):
-            return body + translate([length, self.width / 2, 0])(handle)
-        kind, *a = handle
-        if kind == "tab":
-            if len(a) not in (2, 3, 4):
-                raise ValueError("handle is None or ('tab', across, height[, thickness[, r]])")
-            return body + self._tab(length, lead, lead_gap, *map(float, a))
-        if kind == "grip" and len(a) in (4, 5):
-            return body + translate([length, self.width / 2, 0])(self._grip(length, *map(float, a)))
-        if kind == "knob" and len(a) in (3, 4, 5, 6):
-            return body + translate([length, self.width / 2, 0])(self._knob(length, *map(float, a)))
-        raise ValueError("handle is None, a solid, ('tab', across, height[, thickness[, r]]), "
-                         "('grip', across, along, height, top[, r]) or "
-                         "('knob', across, along, height[, chamfer[, inset[, fillet]]])")
-
-    def _tab(self, length, lead, lead_gap, across, hgt, th=None, r=0.0):
-        """The tab on the leading slat (and the slat widened under it when the tab is thicker)."""
-        slats = self.slats(length, lead, lead_gap)
-        x, w = slats[-1]
-        top = self._top(w)
-        th = top if th is None else th
-        if not 0 < across <= self.width or hgt <= 0 or th <= 0:
-            raise ValueError(f"the tab must fit on the leading slat: 0 < across <= {self.width:g}, height and thickness > 0")
-        if r < 0 or 2 * r > across + 1e-9 or r > hgt + 1e-9:
-            raise ValueError(f"the tab's corner radius must be >= 0 and fit it: r <= {min(across / 2, hgt):g}")
-        y0 = (self.width - across) / 2
-        if th <= top + 1e-9:
-            x0, foot = x + w / 2 - th / 2, None
-        else:                                           # widen the slat under the tab, back into its gap
-            front = x + w - (w - top) / 2                # the slat top's front edge
-            x0 = front - th
-            behind = slats[-2][0] + slats[-2][1] if len(slats) > 1 else 0.0
-            if x0 - behind < self.film:
-                raise ValueError(f"a tab {th:g} thick closes the gap behind the leading slat: at most "
-                                 f"{front - behind - self.film:g} (leave a film-thick gap)")
-            foot = translate([x0, y0, self.film - EPS])(cube([th, across, self.slat_t - self.film + 2 * EPS]))
-        if r <= 0:
-            tab = translate([x0, y0, self.slat_t - EPS])(cube([th, across, hgt + EPS]))
-        else:
-            t = hgt + EPS                                # its side, rounded at the top: (y, z) -> (x, y, z)
-            side = hull()(square([across, EPS]), translate([r, t - r])(circle(r=r)), translate([across - r, t - r])(circle(r=r)))
-            tab = translate([x0, y0, self.slat_t - EPS])(rotate([90, 0, 90])(linear_extrude(th)(side)))
-        return tab if foot is None else tab + foot
-
-    def _fits(self, length, across, along):
-        if not 0 < across <= self.width or not 0 < along <= length:
-            raise ValueError(f"the handle must fit on the shutter: across <= {self.width:g}, along <= {length:g}")
-
-    def _grip(self, length, across, along, height, top, r=None):
-        """The grip: its leading edge at x = 0 (it lies at x < 0), centred on y = 0, z = 0 the bed."""
-        self._fits(length, across, along)
-        h = self.slat_t + height                         # its top, from the bed
-        r = 1.25 * h if r is None else r
-        if height <= 0 or not 0 < top < along:
-            raise ValueError(f"a grip needs height > 0 and 0 < top < along ({along:g})")
-        if 2 * r <= h:
-            raise ValueError(f"the grip's flank radius r must be more than half its height from the bed ({h / 2:g})")
-        cx = top / 2 + math.sqrt(r * r - (r - h) ** 2)   # the flank cylinders touch the bed; the top is `top` thick
-        block = translate([-along, -across / 2, self.film - EPS])(linear_extrude(h - self.film + EPS)(
-            stadium_2d(along, across)))
-        cyl = rotate([90, 0, 0])(cylinder(r=r, h=across + 2 * OVERSHOOT, center=True))
-        return block - translate([-along / 2 - cx, 0, r])(cyl) - translate([-along / 2 + cx, 0, r])(cyl)
-
-    def _knob(self, length, across, along, height, chamfer=0.0, inset=0.0, fillet=0.0):
-        """The knob: its leading edge at x = -inset (it lies at x < 0), centred on y = 0, z = 0 the bed;
-        the stadium and its chamfered top one hull."""
-        self._fits(length, across, along + inset)
-        if height <= 0 or inset < 0 or not 0 <= chamfer < min(along / 2, height):
-            raise ValueError(f"a knob needs height > 0, inset >= 0 and 0 <= chamfer < {min(along / 2, height):g}")
-        if fillet < 0 or fillet + chamfer > height + 1e-9:
-            raise ValueError(f"the knob's root fillet must be >= 0 and leave room for its chamfer: fillet <= {height - chamfer:g}")
-        foot = translate([-inset - along, -across / 2])(stadium_2d(along, across))
-        h = self.slat_t + height
-        body = translate([0, 0, self.film - EPS])(profiled_extrude(foot, h - self.film + EPS, top=chamfer or None,
-                                                                   convex=True))
-        if fillet:
-            body += translate([0, 0, self.slat_t - EPS])(profiled_extrude(foot, fillet + EPS, bottom=("round", -fillet, fillet),
-                                                                         convex=True))
-        return body
+        return body if handle is None else body + translate([length, self.width / 2, 0])(handle)
 
     def length_for(self, path: TrackPath, s0, s1, overlap: float | None = None, stop: str | None = None) -> float:
         """The shutter length that closes the opening from s0 to s1 along the path, running

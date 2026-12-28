@@ -6,7 +6,8 @@ import math
 import pytest
 from solid2 import circle, cube, linear_extrude, offset, square, translate
 
-from makerlib.clips import DetentBeam, FlexStrip, RoundClip, SpringClip, fixed_fixed_strain, inset_slot, u_clip
+from makerlib import flex
+from makerlib.clips import DetentBeam, FlexStrip, RoundClip, SpringClip, inset_slot, u_clip
 from makerlib.testing import manifold
 
 
@@ -174,7 +175,7 @@ def test_inset_slot_round_tongue(render):
 # ---------------------------------------------------------------- FlexStrip
 def test_rack_floor_latch():
     latch = FlexStrip(span=58, width=8, plate_t=1.6, slot=1, edge=True, nub=None, travel=3)
-    assert latch.strain() == pytest.approx(12 * 1.6 * 3 / 58 ** 2) == fixed_fixed_strain(1.6, 3, 58)
+    assert latch.strain() == pytest.approx(12 * 1.6 * 3 / 58 ** 2) == flex.fixed_beam(1.6, 3, 58)
     assert latch.strain() == pytest.approx(0.01712, abs=1e-5)
     assert latch.interface()["held"] == "both ends"
     with pytest.raises(ValueError, match="strip"):

@@ -10,7 +10,7 @@ import pytest
 from solid2 import cube
 
 import makerlib as ml
-from makerlib.screws import (BUTTON_HEADS, HEADS, head_fits, head_size, hex_head, nut_trap, screw, screw_hole,
+from makerlib.screws import (BUTTON_HEADS, HEADS, head_fits, head_size, nut_trap, screw, screw_hole,
                              screw_interface, screw_slot)
 from test_snaps import old_makerlib
 
@@ -50,8 +50,8 @@ def test_hex_pocket(render):
     hexagon = math.sqrt(3) / 2 * af * af
     shank = math.pi * 2.2 ** 2 * (6 - h)
     assert m.volume == pytest.approx(20 * 20 * 6 - hexagon * h - shank, rel=3e-3)
-    assert hex_head("M5") == (8.0, 3.5)
-    bolt = screw_hole("M5", 6, head="hex", head_h=hex_head("M5")[1])     # a bolt head's height, not a nut's
+    assert head_size("M5", "hex") == (8.0, 3.5)
+    bolt = screw_hole("M5", 6, head="hex", head_h=head_size("M5", "hex")[1])     # a bolt head's height, not a nut's
     assert "3.5" in bolt.as_scad()
     with pytest.raises(ValueError, match="teardrop"):
         screw_hole("M4", 6, head="hex", teardrop="-y")

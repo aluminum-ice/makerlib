@@ -214,7 +214,7 @@ def test_every_example_record_reports():
 
 
 def test_blocks_record_motion_and_loads_record_driven():
-    with flex.recording() as log:
+    with flex._recording() as log:
         makerlib.SnapHook()
         flex.check_strain("tab", "a loaded tab", flex.cantilever_load(5, 10, 1.5, 6), "x", held=True)
     hook, tab = log
@@ -222,7 +222,7 @@ def test_blocks_record_motion_and_loads_record_driven():
     assert tab["driven"] == "load" and tab["modulus_mpa"] == 3500.0 and tab["held"] is True
     assert "driven" not in hook and "held" not in hook
     s = flex.cantilever_load(5, 10, 1.5, 6)
-    assert isinstance(s, flex.Loaded) and s.modulus == 3500.0 and type(s * 2) is float
+    assert isinstance(s, flex._Loaded) and s.modulus == 3500.0 and type(s * 2) is float
 
 
 def _recipe(tmp_path):
