@@ -63,8 +63,8 @@ python plate.py --t 2 --stl      # refused: a countersunk M3 needs a 3 mm plate 
 
 ## Before 1.0
 
-makerlib is a beta. A minor release (0.35 to 0.36) may remove or rename things, and its notes say what to
-write instead. A patch release (0.35.0 to 0.35.1) doesn't. Pin the minor version: `makerlib ~= 0.35.0`.
+makerlib is a beta. A minor release (0.34 to 0.35) may remove or rename things, and its notes say what to
+write instead. A patch release (0.34.1 to 0.34.2) doesn't. Pin the minor version: `makerlib ~= 0.34.1`.
 
 ## More
 
