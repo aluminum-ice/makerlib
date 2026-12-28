@@ -1,7 +1,7 @@
 # 0020: Gears, folded springs, and snap hooks a finger presses
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.33.0
 - **Supersedes:** –
 
 ## 1. Problem

@@ -1,7 +1,7 @@
 # 0022: Stops: where a living hinge folds to, and a screw cap that stops and clicks
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.33.0
 - **Supersedes:** –
 
 ## 1. Problem

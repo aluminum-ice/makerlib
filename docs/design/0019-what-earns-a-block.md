@@ -1,7 +1,7 @@
 # 0019: What earns a block, and how to look for one
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.33.0
 - **Supersedes:** –
 
 ## 1. Problem

@@ -1,7 +1,7 @@
 # 0021: Surface patterns: pattern_fill and nine ready-made line patterns
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.33.0
 - **Supersedes:** –
 
 ## 1. Problem
