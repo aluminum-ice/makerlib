@@ -7,8 +7,24 @@ authors = [
 ]
 license = "LGPL-3.0-or-later"
 license-files = ["LICENSE", "COPYING"]
-readme = "README.md"
+readme = "docs/pypi.md"            # PyPI's page (0028); README.md is the repository's
 requires-python = ">=3.10"
+keywords = ["3d-printing", "openscad", "solidpython", "parametric", "cad", "stl", "maker"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Manufacturing",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Multimedia :: Graphics :: 3D Modeling",
+    "Topic :: Scientific/Engineering",
+]
 dependencies = [
     "solidpython2 (>=2.1.3,<3.0.0)",
     "pyyaml (>=6.0,<7.0)",
@@ -16,7 +32,11 @@ dependencies = [
 ]
 
 [project.urls]
-repository = "https://git.3ntropy.io/aluminum-ice/makerlib"
+Homepage = "https://git.3ntropy.io/aluminum-ice/makerlib"
+Documentation = "https://git.3ntropy.io/aluminum-ice/makerlib#readme"
+Changelog = "https://git.3ntropy.io/aluminum-ice/makerlib/releases"
+Issues = "https://github.com/aluminum-ice/makerlib/issues"
+"AI agents guide" = "https://www.3ntropy.io/makerlib-ai-agents/"
 
 [project.optional-dependencies]
 # mesh reports in build.json (size, volume, watertight) and the port/joint tests

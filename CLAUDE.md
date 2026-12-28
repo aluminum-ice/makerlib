@@ -64,7 +64,9 @@ it has the rules, the list of what needs a doc, and the index.
   release (0010). The release commit's subject starts `makerlib X.Y.Z:`; say in it whether the
   release keeps every STL identical or changes some, and which design docs it implements (0005).
   After the PR merges: `git tag -a vX.Y.Z -m "makerlib X.Y.Z: ..."` on `main`, push that one tag,
-  then `make forgejo-release TAG=vX.Y.Z` (its notes are the release commit's body).
+  then `make forgejo-release TAG=vX.Y.Z` (its notes are the release commit's body). Stable releases
+  also go to PyPI (0028): `make dist TAG=vX.Y.Z` builds the files; the upload needs a go each time. Before
+  1.0 only a minor release may remove a public name; a patch release never does.
 - `docs/agents.md` is also the Ghost page "Working with AI agents in makerlib", published from the
   latest stable release by `tools/ghost-guide/` (its README is the runbook). Never edit that page
   in Ghost. Every stable release keeps it current (0015): in the release PR, check `docs/agents.md`

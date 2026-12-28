@@ -724,6 +724,8 @@ git tag -a v0.34.0 -m "makerlib 0.34.0: what's new"
 git push origin main v0.34.0
 make forgejo-release TAG=v0.34.0                  # the Forgejo release, its notes from the commit
 # then publish the AI-agent guide at the release: tools/ghost-guide/README.md, section 5 (0015)
+make dist TAG=v0.34.0                             # the files for PyPI, from the tag; needs build and twine (0028)
+python3 -m twine upload dist/*                    # a stable release only, and it can't be taken back
 ```
 
 Every version gets a Forgejo release; a beta (`v0.34.0-beta.1`) is marked pre-release, and

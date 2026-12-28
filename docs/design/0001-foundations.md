@@ -73,4 +73,4 @@ new release is a deliberate change, reviewed by the fingerprints that move.
 
 - Not a CAD program. makerlib produces solids for OpenSCAD and doesn't compute geometry itself,
   apart from 2D outlines and measurements.
-- No PyPI release: designs install a tag from the repository.
+- No PyPI release: designs install a tag from the repository. *(Lifted by [0028](0028-pypi.md).)*
