@@ -24,8 +24,9 @@ doesn't, and has the index of the decisions already made. For anything that need
 first, or open an issue describing the problem, before writing the code: it saves you building
 something that won't be accepted. A new block must be something the existing blocks can't make in a
 few lines, that at least three other designs would use (or a standard interface), and that gets
-right a relation that is easy to get wrong. Bug fixes that restore documented behaviour, tests and
-documentation fixes need no doc.
+right a relation that is easy to get wrong. Show it as a render first, with a number and a short
+name: the maintainer approves it from the picture, before the doc and the code. Bug fixes that
+restore documented behaviour, tests and documentation fixes need no doc.
 
 **Output is part of the interface.** Designs pin a makerlib release and expect it to rebuild the
 same STL. Say whether your change keeps every STL identical or changes some, and which; a change

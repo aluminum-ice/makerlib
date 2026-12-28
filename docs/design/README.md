@@ -20,6 +20,11 @@ makerlib is the way it is.
   be named, with its designer and licence (0016). Never include a third party's files, or a
   rebuild's recipe or STLs.
 
+## Before the doc: a render, approved
+
+A candidate for the library (a new block, an option on one, a pattern) is rendered first, with a
+number and a short name, and approved from the picture. Only then is its doc written (0019).
+
 ## When a doc is needed
 
 Write one for:

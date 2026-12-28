@@ -28,6 +28,8 @@ will not.
 - [ ] **Nothing personal, nothing third-party**: no names, emails, home-directory paths or machine
       names (check generated `.scad` files and build records), no one else's design files, and no
       rebuild's recipe or STLs; a rebuild shown as an example credits its designer and licence (0016).
+- [ ] **Approved from a render** (0019): each new block, option or pattern was drawn, numbered and
+      named, and approved before it was added.
 - [ ] **Docs updated in the same PR**: the README's module reference and gallery for a new or
       changed block, the docstrings, and `docs/design/deferred.md` for gaps found along the way.
 - [ ] Commit messages are short and imperative.

@@ -18,7 +18,9 @@ that spans many designs, so **finding nothing to add is a good, expected result*
 5. **Merge the reports.** Two groups often find one idea in two forms. Try again to build each
    survivor from existing blocks, with a fresh eye, and rerun its checks: a report isn't proof.
 6. **Draw the survivors on one sheet**, each with a number, a short name and a line on what it does,
-   and get each approved. Show what was rejected, and what makes it instead.
+   and get each approved by the owner before anything is added to the library: blocks, options and
+   patterns alike. Prototypes stay outside `src/` until then. Show what was rejected, and what
+   makes it instead.
 7. **Then a design doc** for the approved ones, and only then code.
 
 ## The brief

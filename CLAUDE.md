@@ -41,12 +41,15 @@ it has the rules, the list of what needs a doc, and the index.
   before writing the code ("Design + implement NNNN: …" only when both are small).
 - When a release ships a doc, set its Status to Implemented and its Implemented line to the tag,
   in the doc and the index.
+- **Render first, for the owner's approval (0019).** Every candidate for the library (a block, an
+  option on one, a pattern) is drawn before anything else: one picture, each candidate with a big
+  number and a short name, what it is for, and a recommendation. Its prototype stays outside `src/`.
+  Only the numbers the owner approves get a design doc and code. Approval of one covers that one.
 - **New blocks have a high bar (0019).** makerlib is a small basis that spans many designs, like
   eigenvectors. A new block must be irreducible (no existing block, option or 15 lines of them makes
   it: try, don't guess), serve at least three other named designs (or be a standard interface), hold
   knowledge that is easy to get wrong (a fit, a strain, a tooth law), and stay small. Finding nothing
-  to add is a good result. The owner approves each candidate from a numbered, named render before a
-  design doc or code.
+  to add is a good result.
 - **Going through models for ideas:** group them by concept, one subagent per group, each given the
   brief in `docs/new-blocks.md`.
 - **Look before building a tool:** `makerlib.testing`, `examples/reverse/` and `tools/` first. A tool

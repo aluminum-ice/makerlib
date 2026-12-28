@@ -34,9 +34,10 @@ one idea each.
    - **Small interface.** One job, a handful of parameters.
 3. **An option before a block.** What an existing block nearly does is an option on it, which must
    still be generative and hold knowledge.
-4. **The owner sees it first.** Candidates are drawn on one sheet, each with a number and a short
-   name, and approved one by one, before a design doc or any library code. Finding nothing to add
-   is a good result.
+4. **The owner sees it first.** Every candidate (a block, an option on one, a pattern) is rendered
+   before it is added: on one sheet, each with a number and a short name, and approved one by one.
+   Until then its prototype stays outside `src/`, with no design doc and no library code. Finding
+   nothing to add is a good result.
 5. **Tools follow the same rule.** Look in `makerlib.testing`, `examples/reverse/` and `tools/`
    before writing one. A tool that was really missing goes there, not in a scratch folder.
 6. **[docs/new-blocks.md](../new-blocks.md) is the method**, with the brief to give agents. It is
