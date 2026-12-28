@@ -235,7 +235,7 @@ GALLERIES = {
     ]),
     "release025": ("0.25: living hinges and battery cells", [
         ('LivingHinge', 'three fold lines in a TPU sheet, as printed', "cube([64, 24, 2]).translate([-32, -12, 0]) - union()(*[LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24).translate([x, 0, 0]) for x in (-16, 0, 16)])"),
-        ('LivingHinge, folded', 'folded to its stop: the flanks meet', "[(cube([16, 24, 2]).translate([-16, -12, 0]) - LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24), BLUE, 1), ((cube([16, 24, 2]).translate([0, -12, 0]) - LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24)).translate([0, 0, -0.4]).rotate([0, -90, 0]).translate([0, 0, 0.4]), ORANGE, 1)]"),
+        ('LivingHinge, folded', 'folded 90 degrees', "[(cube([16, 24, 2]).translate([-16, -12, 0]) - LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24), BLUE, 1), ((cube([16, 24, 2]).translate([0, -12, 0]) - LivingHinge(t=2, fold=90, film=0.4, land=0.4, material='TPU').groove(24)).translate([0, 0, -0.4]).rotate([0, -90, 0]).translate([0, 0, 0.4]), ORANGE, 1)]"),
         ('cell()', 'four 18650s in their pockets, halved', "[(half(rounded_box([47, 47, 40], 4).translate([-23.5, -12.5, 0]) - union()(*[cylinder(d=hole(cell('18650')['d'], 'free'), h=40).translate([x, y, 2]) for x in (-11, 11) for y in (0, 22)])), GREY, 1), (half(union()(*[cylinder(d=cell('18650')['d'], h=cell('18650')['h']).translate([x, y, 2]) for x in (-11, 11) for y in (0, 22)])), ORANGE, 1)]"),
         ('CELLS', 'the largest AAA, AA, C, D and 18650', "[(cylinder(d=cell(n)['d'], h=cell(n)['h']).translate([x, 0, 0]), c, 1) for n, x, c in [('AAA', 0, ORANGE), ('AA', 16, BLUE), ('C', 40, ORANGE), ('D', 76, BLUE), ('18650', 106, GREEN)]]"),
     ]),
@@ -245,12 +245,15 @@ GALLERIES = {
         ('FinGrip', "a cap opener's ring, halved", "half(cylinder(d=46, h=20) - FinGrip(d=(25.5, 31.9), h=20, n=38, depth=3.9, t=0.9, lean=37, interference=0.25, material='PETG').bore())"),
         ("FinGrip(side='outside')", 'a tube end plug that grips inside', "cylinder(d=22, h=3) + (cylinder(d1=16, d2=14, h=12) + FinGrip(d=(21, 19), h=12, n=10, depth=2.5, t=0.8, lean=40, side='outside', interference=0.15, material='PETG', use='once').fins()).translate([0, 0, 3])"),
     ]),
-    "release033": ("0.33: gears, folded springs and hooks a finger presses", [
+    "release033": ("0.33: gears, folded springs, hooks and stops", [
         ('Gear.mesh()', '12 and 18 teeth, set where they run', "[(Gear(12).solid(6) - cylinder(d=5, h=6), BLUE, 1), ((Gear(18).solid(6) - cylinder(d=5, h=6)).rotate([0, 0, Gear(12).mesh(Gear(18))[1]]).translate([Gear(12).mesh(Gear(18))[0], 0, 0]), ORANGE, 1)]"),
         ('Gear(internal=)', 'a herringbone pinion in its ring', "[(cylinder(r=39, h=8) - Gear(48, internal=18).cutter(8, helix=25, double=True), GREY, 1), ((Gear(18).solid(8, helix=25, double=True) - cylinder(d=5, h=8)).translate([Gear(48, internal=18).mesh(Gear(18))[0], 0, 0]), ORANGE, 1)]"),
         ('Gear.rack()', 'the rack a gear runs on', "[(Gear(12).rack(9, 6), ORANGE, 1), ((Gear(12).solid(6) - cylinder(d=5, h=6)).rotate([0, 0, -90]).translate([0, Gear(12).rack_y(), 0]), BLUE, 1)]"),
         ('FoldedSpring', 'at rest, and its tip pushed in 3 mm', "[(FoldedSpring(travel=3).solid(), BLUE, 1), (FoldedSpring(travel=3).pushed().translate([0, -16, 0]), ORANGE, 1)]"),
         ('SnapHook(travel=).stop()', 'the bent arm lies down on its stop', "[(SnapHook(width=8, length=21, thickness=1.5, catch_at=14.5, hook=1.4, land=3, tip=0.8, travel=1.8).tab(), BLUE, 1), (SnapHook(width=8, length=21, thickness=1.5, catch_at=14.5, hook=1.4, land=3, tip=0.8, travel=1.8).stop(6), ORANGE, 1), (cube([14, 8, 2]).translate([-6, -4, -2]), GREY, 1)]"),
+        ("LivingHinge(angle='stop')", 'as printed: the groove that stops at 90', "[(cube([24, 14, 2]).translate([-12, -7, 0]) - LivingHinge(t=2, fold=90, film=0.3, land=1, angle='stop', material='PETG').groove(14), BLUE, 1), (cube([24, 14, 2]).translate([-12, 12, 0]) - LivingHinge(t=2, fold=90, film=0.3, land=1, material='PETG').groove(14).translate([0, 19, 0]), GREY, 1)]"),
+        ('Thread(stop=), ThreadClick', 'the tooth ends flat, a notch before it', "[((Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2).rod() - ThreadClick(Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2), wall=2.5).notches() - cylinder(d=35, h=20, center=True)).rotate([0, 0, 180]), BLUE, 1), (cylinder(d=46, h=3).translate([0, 0, -3]), BLUE, 1)]"),
+        ('ThreadClick.bumps()', 'its cap, mouth up: a bump in the groove', "cylinder(d=46, h=10).translate([0, 0, -2]) - Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2).bore() + ThreadClick(Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2), wall=2.5).bumps()"),
     ]),
     "surface": ("0.33: patterns for a flat face", [
         ('seigaiha', 'overlapping wave fans', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'seigaiha', size=14).lines2d), ORANGE, 1)]"),

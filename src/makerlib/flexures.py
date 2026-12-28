@@ -1230,8 +1230,12 @@ class LivingHinge(flex.Flexing):
     The part is printed flat, its film on the bed side (z = 0 to film) and the groove cut down
     from its top face (z = t). The fold turns the far side up, toward the grooved face, by `fold`
     degrees (0 < fold < 180). The groove is a V with a flat bottom: `land` wide at z = film, its
-    flanks opening to the top face at an included `angle` (default `fold`, so the flanks meet when
-    the hinge has folded exactly `fold`: the groove is the stop; a larger angle folds further).
+    flanks opening to the top face at an included `angle`. The groove is also a stop: the hinge folds
+    until the flanks' top edges meet, at `.stop` degrees. That is `angle` itself only with land 0:
+    a land's film rolls round an arc and carries the flanks apart, so a groove as wide as the fold
+    (angle=None, the default) stops past it (90 degrees asked of a 2 mm sheet with a 0.3 film on a 1 mm
+    land: 105). angle="stop" cuts the narrower groove that stops at `fold`. This takes the film's bend
+    as an even arc; one that creases sharply stops a little sooner.
 
       profile()        the groove's section (x across the fold, z up), centred on x = 0, running
                        OVERSHOOT past the top face
@@ -1264,7 +1268,7 @@ class LivingHinge(flex.Flexing):
     fold: float = 360 / 7
     film: float = 0.25
     land: float = 0.25
-    angle: float | None = None
+    angle: float | str | None = None
     KIND = "living-hinge"
     WHAT = "the hinge's film"
     FIX = "a wider land, a thinner film or a smaller fold"
@@ -1278,10 +1282,38 @@ class LivingHinge(flex.Flexing):
             raise ValueError("land must be >= 0")
         if self.angle is None:
             self.angle = self.fold
-        if not self.fold - 1e-9 <= self.angle < 180:
-            raise ValueError(f"the groove's angle ({self.angle:g}) must be at least the fold ({self.fold:g}), "
-                             "or the flanks meet before it folds that far, and under 180")
+        elif self.angle == "stop":
+            k = self._meet(self.fold)
+            if k <= 0:
+                raise ValueError(f"no groove stops this hinge at {self.fold:.1f} degrees: its film rolls round wider than "
+                                 f"the groove is deep. A land under {math.radians(self.fold) * (self.t - self.film / 2):.2f}, "
+                                 "or a thicker part, or a separate stop")
+            self.angle = 2 * math.degrees(math.atan(k))
+        elif isinstance(self.angle, str):
+            raise ValueError(f'the groove\'s angle is in degrees, None or "stop", not {self.angle!r}')
+        if not 0 < self.angle < 180:
+            raise ValueError(f"the groove's angle ({self.angle:g}) must be between 0 and 180 degrees")
+        if self.stop is not None and self.stop < self.fold - 1e-6:
+            raise ValueError(f"a groove at an angle of {self.angle:g} degrees stops the hinge at {self.stop:.1f}, before it "
+                             f"has folded {self.fold:g}: a wider one, or angle=\"stop\"")
         self.check_strain()
+
+    def _meet(self, fold: float) -> float:
+        """tan(angle / 2) of the groove whose top edges meet at `fold` degrees: tan(fold / 2) (1 - r / h), the film
+        rolled to an inner radius r under a groove h deep. 0 or less: they can't meet by then."""
+        r = max(0.0, self.land / math.radians(fold) - self.film / 2)
+        return math.tan(math.radians(fold) / 2) * (1 - r / (self.t - self.film))
+
+    @property
+    def stop(self) -> float | None:
+        """How far it folds before the groove's top edges meet, degrees; None when they never do."""
+        want, lo, hi = math.tan(math.radians(self.angle) / 2), 0.0, 180.0 - 1e-6
+        if self._meet(hi) < want:
+            return None
+        for _ in range(60):
+            mid = (lo + hi) / 2
+            lo, hi = (mid, hi) if self._meet(mid) < want else (lo, mid)
+        return hi
 
     @property
     def width(self) -> float:
@@ -1342,7 +1374,7 @@ class LivingHinge(flex.Flexing):
     def interface(self, id: str = "living-hinge") -> dict:
         return {"id": id, "type": "living-hinge", "t_mm": self.t, "film_mm": self.film, "land_mm": self.land,
                 "fold_deg": round(self.fold, 4), "angle_deg": round(self.angle, 4), "width_mm": round(self.width, 4),
-                **self.strain_report()}
+                "stop_deg": None if self.stop is None else round(self.stop, 1), **self.strain_report()}
 
 
 # ---------------------------------------------------------------- fin grip

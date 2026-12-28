@@ -993,9 +993,10 @@ def vase_body(fr, zs, segments=96, vase: bool = True, wall: float = 1.0, floor: 
     floor     the floor's thickness, mm (vase=False; in vase mode it is the slicer's bottom layers)
     inner     vase=False: your own inside, fr_in(z, phi), instead of the outside moved in by wall
               (where it isn't a plain offset: a spout's flanks)
-    overhang  the steepest the outside may lean out from vertical, degrees: vase mode has nothing
-              under an overhang, so a steeper outside is refused (the original cups' 30 degree
-              bowl is fine; a 60 degree flare isn't)
+    overhang  the steepest the outside may lean from vertical, out or in, degrees, square to the
+              wall: each turn is laid on the one below, and past 45 degrees less than about half of
+              it is held up, so a steeper outside is refused (the original cups' 30 degree bowl is
+              fine; a 60 degree flare isn't, nor a shoulder that closes in as fast)
 
     Frame: the axis is z, the bottom on z = 0.
 
@@ -1010,13 +1011,20 @@ def vase_body(fr, zs, segments=96, vase: bool = True, wall: float = 1.0, floor: 
         raise ValueError("overhang must be between 0 and 90 degrees")
     phis = [2 * math.pi * i / segments for i in range(segments)] if isinstance(segments, int) else [float(v) for v in segments]
     k = math.tan(math.radians(overhang))
-    for z0, z1 in zip(zs, zs[1:]):
-        for ph in phis:
-            lean = (fr(z1, ph) - fr(z0, ph)) / (z1 - z0)
-            if lean > k + 1e-9:
-                raise ValueError(f"the outside leans out {math.degrees(math.atan(lean)):.1f} degrees from vertical "
-                                 f"between z {z0:g} and {z1:g}: over {overhang:g}, it would droop (vase mode has "
-                                 "nothing under it)")
+
+    def lean(p, q, r):
+        """The facet pqr's lean from vertical as a slope, + out (its corners run round its outside)."""
+        u, v = [q[i] - p[i] for i in range(3)], [r[i] - p[i] for i in range(3)]
+        n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]
+        return -n[2] / max(math.hypot(n[0], n[1]), 1e-12)
+    rings = [[(fr(z, ph) * math.cos(ph), fr(z, ph) * math.sin(ph), z) for ph in phis] for z in zs]
+    for low, high in zip(rings, rings[1:]):
+        for i in range(-1, len(phis) - 1):
+            for tilt in (lean(low[i], low[i + 1], high[i]), lean(high[i + 1], high[i], low[i + 1])):
+                if abs(tilt) > k + 1e-6:
+                    raise ValueError(f"the outside leans {'out' if tilt > 0 else 'in'} {math.degrees(math.atan(abs(tilt))):.1f} "
+                                     f"degrees from vertical between z {low[0][2]:g} and {high[0][2]:g}: over {overhang:g}, it "
+                                     "would droop (vase mode has nothing under it)")
     outer = radial_solid(fr, zs, phis, angle)
     if vase:
         return outer

@@ -38,6 +38,8 @@ h.strain()   # 0.45
 - **The groove** is a V with a flat bottom: the bottom `land` wide at z = `film`, the flanks opening
   to the top face. Its included angle is `angle`, by default `fold`, so the flanks meet when the
   hinge has folded exactly `fold`: the groove is the stop. A larger `angle` lets it fold further.
+  (Corrected 2026-12-28 by [0022](0022-stops.md): that is so only for a land of 0. With a land the
+  flanks meet later.)
 - **`.profile()`** is the groove's cross-section (x across the fold, z up), centred on x = 0, running
   `OVERSHOOT` past the top face. **`.groove(length, axis="y")`** is the cutting tool: the profile
   extruded `length` along the fold line, centred on the origin, running `OVERSHOOT` past both ends.

@@ -300,7 +300,7 @@ def test_star_import_unchanged(tmp_path):
                          "TubeSocket", "COLLETS", "filament_channel", "merge_paths",
                          # 0.33
                          "Gear", "FoldedSpring", "path_spring", "path_spring_shape",
-                             "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS"}
+                             "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick"}
     assert was - new == {"StrainWarning"}                 # 0.25: the 0.22.1 shim is gone
 
 

@@ -112,7 +112,7 @@ from .features import (port_cutout, port_size, window, tube_window, rounded_cuto
                        LABEL_FONT, LABEL_STYLES, PegKnob, peg_knob, label_2d)
 from .storage import (profile_tray, DrawerFit, hex_profile, FIT_SIDES, KeyedModule, SpineTray, spine_tray, spine_bin, cell_tray,
                       Nesting, vase_body)
-from .threads import Thread, thread_depth, THREAD_ANGLES, THREAD_ENDS, THREAD_PROFILES, BORE_MODES
+from .threads import Thread, ThreadClick, thread_depth, THREAD_ANGLES, THREAD_ENDS, THREAD_PROFILES, BORE_MODES
 from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G
 from .cords import CORDS, cord_d, bundle_d, cord_hole_d, cord_hole, cord_tunnel, bail, cord_interface
 from .knurl import knurl, knurl_aligned, knurl_offsets, knurl_lead, KNURL_KINDS
