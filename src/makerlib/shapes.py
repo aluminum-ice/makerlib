@@ -4,7 +4,8 @@ and solids made from two or three views.
 
 Conventions (match the existing designs):
   - millimetres, Z up, parts modelled in print orientation sitting on z = 0;
-  - boxes are corner-anchored (origin at the min corner) unless center=True;
+  - boxes are corner-anchored (origin at the min corner) unless center="xy" (centred in x and y,
+    still sitting on z = 0) or center=True (centred in z too; a 2D shape has only x and y);
   - 2D functions return 2D solid2 objects, 3D functions return 3D ones.
 """
 from __future__ import annotations
@@ -74,11 +75,19 @@ def _corner_hull(x, y, radii):
     return hull()(*pieces)
 
 
-def rounded_box(size, r: float = 2.0, center: bool = False):
-    """Box with rounded vertical edges (the old roundedcube(x, y, z, r))."""
+def _centred(body, center, x: float, y: float, z: float):
+    """A solid x by y by z, its min corner at the origin, put where center says (see the module)."""
+    if center not in (False, True, "xy"):
+        raise ValueError(f'center must be False, True or "xy", not {center!r}')
+    return translate([-x / 2, -y / 2, 0 if center == "xy" else -z / 2])(body) if center else body
+
+
+def rounded_box(size, r: float = 2.0, center: bool | str = False):
+    """Box with rounded vertical edges (the old roundedcube(x, y, z, r)). center="xy" centres it in
+    x and y and leaves it on z = 0; True centres it in z too."""
     x, y, z = map(float, size)
     b = linear_extrude(z)(rounded_rect([x, y], r))
-    return translate([-x / 2, -y / 2, -z / 2])(b) if center else b
+    return _centred(b, center, x, y, z)
 
 
 def round_corners(shape2d, r: float = 2.0, side: str = "both"):
@@ -105,7 +114,7 @@ def stadium_2d(length: float, width: float):
 
 
 def stadium(length: float, width: float, h: float, center: bool = False):
-    """Extruded slot / arm (hull of two cylinders)."""
+    """Extruded slot / arm (hull of two cylinders). center=True or "xy": in x and y, on z = 0."""
     s = linear_extrude(h)(stadium_2d(length, width))
     return translate([-length / 2, -width / 2, 0])(s) if center else s
 
@@ -115,10 +124,12 @@ def slab(shape2d, z0: float, h: float):
     return translate([0, 0, z0])(linear_extrude(h)(shape2d))
 
 
-def shell(size, wall: float = 1.5, floor: float = 1.5, r: float = 2.0, top: float = 0.0):
+def shell(size, wall: float = 1.5, floor: float = 1.5, r: float = 2.0, top: float = 0.0,
+          center: bool | str = False):
     """Open-top (or closed, top > 0) box with uniform walls: the inner pocket is a true inset of
     the outer outline, so the wall thickness is the same everywhere, corners included.
-    Corner-anchored. The pocket runs from z = floor to z = size_z - top."""
+    Corner-anchored, or centred as rounded_box is (center="xy": in x and y, on z = 0). The pocket
+    runs from z = floor to z = size_z - top (before center=True moves it)."""
     x, y, z = map(float, size)
     if 2 * wall >= min(x, y) or floor + top >= z:
         raise ValueError("walls/floor leave no pocket")
@@ -126,13 +137,14 @@ def shell(size, wall: float = 1.5, floor: float = 1.5, r: float = 2.0, top: floa
     ri = max(r - wall, 0.0)
     pocket_h = z - floor - top if top > 0 else z - floor + EPS     # open top: cut slightly past the rim
     inner = translate([wall, wall, floor])(rounded_box([x - 2 * wall, y - 2 * wall, pocket_h], ri))
-    return outer - inner
+    return _centred(outer - inner, center, x, y, z)
 
 
-def chamfer_corners_2d(size, c: float = 8.0):
-    """Rectangle (corner-anchored) with its four corners cut at 45 degrees by c."""
+def chamfer_corners_2d(size, c: float = 8.0, center: bool = False):
+    """Rectangle (corner-anchored, or centred on the origin) with its four corners cut at 45 degrees by c."""
     x, y = _xy(size)
-    return polygon([(c, 0), (x - c, 0), (x, c), (x, y - c), (x - c, y), (c, y), (0, y - c), (0, c)])
+    s = polygon([(c, 0), (x - c, 0), (x, c), (x, y - c), (x - c, y), (c, y), (0, y - c), (0, c)])
+    return translate([-x / 2, -y / 2])(s) if center else s
 
 
 def gusset(a: float, b: float, t: float):
@@ -237,9 +249,10 @@ def flatted_circle(d: float, across_flats: float, sides: int = 2, axis: str = "y
     return circle(d=d) & band
 
 
-def rounded_cuboid(size, r: float = 2.0, center: bool = False):
+def rounded_cuboid(size, r: float = 2.0, center: bool | str = False):
     """Box with EVERY edge and corner rounded by r (a hull of eight spheres). With one side equal
-    to 2r it is a pillow: rounded right across that side, like a phone or an earbud case.
+    to 2r it is a pillow: rounded right across that side, like a phone or an earbud case. center is
+    rounded_box's.
 
         rounded_cuboid([60.6, 45.2, 22.6], 11.3)        # an AirPods Pro 2 case, lying flat
     """
@@ -249,7 +262,7 @@ def rounded_cuboid(size, r: float = 2.0, center: bool = False):
     ball = sphere(r=r)
     xs, ys, zs = {r, x - r}, {r, y - r}, {r, z - r}
     body = hull()(*[translate([a, b, c])(ball) for a in sorted(xs) for b in sorted(ys) for c in sorted(zs)])
-    return translate([-x / 2, -y / 2, -z / 2])(body) if center else body
+    return _centred(body, center, x, y, z)
 
 
 _FAR = 1e4                    # a half-plane's extent: bigger than any part

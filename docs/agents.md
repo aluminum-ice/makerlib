@@ -250,7 +250,8 @@ inside, and let everything else follow.
 2. **Give each parameter a unit, a default and a range.** They become the `--help`, the
    `--schema` and the build record.
 3. **Write a rule for every size that can't work**, with the reason and what to change:
-   `r.rule(test, message)`. An agent can act on "each half must be at least 16 mm tall outside",
+   `r.rule(test, message)`. The test may simply build a makerlib block: if the block refuses its
+   numbers, its reason follows the message. An agent can act on "each half must be at least 16 mm tall outside",
    where a broken STL teaches it nothing.
 4. **Ship presets** (`params/*.yaml`) for the common sizes, and test a few extremes.
 

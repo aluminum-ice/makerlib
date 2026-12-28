@@ -29,7 +29,7 @@ Modules
   tambour   Tambour: a slatted shutter and its channel, bend and strain checks, lead slat, grip/knob handles,
             hard stop
   screws    screw_hole (countersunk, button, socket or hex heads; pin-hex/pin-Torx security), screw_slot, nut_trap,
-            bolt_length, head_fits and the screw table
+            bolt_length, head_fits, head_pocket (the pocket a head gets) and the screw table
   seals     ORingGland (face/piston/rod O-ring grooves with a hard stop), FlatGasket, oring/pick_ring (AS568, ISO 3601-1)
   cords     cord sizes, cord_hole, cord_tunnel, bail
   layout    place, corners, grid, line, polar, mirror_copy, row (n items with walls between), hex_grid, orient
@@ -101,7 +101,7 @@ from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadi
 from .paths import TrackPath, outline_path, sweep_path, stroke_2d
 from .tambour import Tambour
 from .screws import (screw_interface, screw_hole, screw_slot, nut_trap, screw, shank_d, bolt_length, head_fits, SCREWS, BOLT_LENGTHS, hex_head,
-                     head_size)
+                     head_size, head_pocket)
 from .layout import place, corners, grid, line, polar, mirror_copy, row, Row, hex_grid, HexGrid
 from .patterns import (hole_pattern, custom_pattern, standoffs, HolePattern, PRESETS, perforation, Perforation, HOLE_KINDS,
                        KEEPOUT_MODES, wrap_pattern, WRAP_MOTIFS, BOTTLE_CAGE_SPACING, radial_solid, kumiko,
