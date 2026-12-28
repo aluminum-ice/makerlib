@@ -302,8 +302,9 @@ The steps:
 4. **Build it like any recipe:** render, test and read the `flex` section. A refusal is the
    design pushing back, so change the design, not the limit.
 5. **Change the description when use shows what it should have said**, and let the plan follow.
-6. **Add a block to makerlib only** when a second design needs it or it's a standard interface.
-   Otherwise it stays in the recipe.
+6. **Add a block to makerlib only** when existing blocks can't make it in a few lines, at least
+   three other designs would use it (or it's a standard interface), and it gets something right
+   that is easy to get wrong. Otherwise it stays in the recipe.
 
 **Sample prompt.**
 
@@ -353,8 +354,11 @@ scaffolding: a brief per agent, separate files, and one review before anything i
    "guess"), the designer's intent, and the blocks makerlib lacks. Read together, the reports
    show what designs share: four boxes with one sliding shutter, three MOLLE parts with one strap
    slot.
-2. **Grow the library once.** A feature becomes a block when a second design needs it, or when
-   it's a standard interface. Agents working on makerlib each own separate modules, in their own
+2. **Grow the library once, and little.** A feature becomes a block only when existing
+   blocks can't make it, at least three other designs would use it (or it's a standard interface),
+   and it holds a rule that is easy to get wrong, such as a fit or a strain. Have each candidate
+   rendered with a number and a name, and approve them one by one. Finding none is a good result.
+   Agents working on makerlib each own separate modules, in their own
    git worktree; one party integrates the shared files. Existing blocks must give identical
    output with their defaults: rebuild earlier designs and check their fingerprints before
    releasing.

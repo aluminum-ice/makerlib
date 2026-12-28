@@ -2,7 +2,8 @@
 Flexures: parts that spring, cut into a part or standing on it, and clips that hold by springing.
 
   SnapHook     a flat cantilever snap-fit tab with a hook, and the window it springs into
-               (snap_hook: the tab alone)   (Fluval Flex inlet covers)
+               (snap_hook: the tab alone); pressed by a finger to let go (travel=), with a
+               stop behind it   (Fluval Flex inlet covers)
   FlexTab      a push button cut into a plate: the U slot and the press nub (flex_tab)
                (Flipper Wi-Fi devboard cap)
   FlexStrip    a strip held at both ends, cut into a plate, with a nub: prints as a bridge in a
@@ -22,6 +23,8 @@ Flexures: parts that spring, cut into a part or standing on it, and clips that h
                PETG, TPU or nylon) yielding   (Roll Case)
   FinGrip      a bore lined with leaning fins, or a plug standing in them, that grips round things
                of a range of sizes, harder one way than the other   (a 2-in-1 bottle opener)
+  FoldedSpring a flat spring folded back and forth that pushes along its own length: a button's
+               return, a click wheel's nose, a contact's preload
   bend_strain  1.5 * t * deflection / L^2 (flex.cantilever): a cantilever's strain (SnapHook's,
                without a gusset)
   fixed_fixed_strain  12 * t * deflection / L^2 (flex.fixed_beam): a beam held at both ends, pushed
@@ -41,7 +44,8 @@ from dataclasses import KW_ONLY, dataclass
 from solid2 import circle, cube, cylinder, translate, hull, mirror, polygon, linear_extrude, rotate, square, offset, union
 
 from . import flex
-from .fit import EPS, OVERSHOOT, clearance, material_name
+from .fit import EPS, OVERSHOOT, clearance, material_name, modulus
+from .paths import TrackPath, stroke_2d
 from .shapes import _outside_circle, arc_points, lathe, prism
 from .slidekey import _bump_pts
 
@@ -95,6 +99,14 @@ class SnapHook(flex.Flexing):
 
     window(wall) is the mating side: the hole in a wall the hook springs into.
 
+    A hook that a finger presses to let go (a buckle, a battery door) is pushed further than
+    `hook`, by whatever room is behind it. travel= says how far back the catch may be pushed (at
+    least `hook`, the default) and the strain is checked there. stop(depth) stands behind the arm
+    with the bent arm's own curve as its face, so at that push the arm lies on it all along and a
+    harder one bends it no further; a flat block behind would be met by the tip first, because the
+    tip goes further than the catch. room(z) is that curve: how far back the arm goes at height z.
+    interface()'s flex_room_mm is the most room it needs behind it, at the tip.
+
         hook = SnapHook(width=15, thickness=1.5, length=19.1, catch_at=13.15, hook=1.45, tip=0.45)
         cover += hook.tab().translate([39.05, 0, floor])
     """
@@ -109,6 +121,8 @@ class SnapHook(flex.Flexing):
     corner_r: float | None = None
     gusset: tuple | None = None
     direction: str = "+x"
+    _: KW_ONLY
+    travel: float | None = None
     KIND = "snap-hook"
     WHAT = "the tab"
     FIX = "make the hook smaller, the tab thinner, its arm (catch_at) longer or the gusset shorter"
@@ -137,19 +151,50 @@ class SnapHook(flex.Flexing):
             gd, gh = self.gusset
             if gd <= 0 or gh <= 0 or gh >= self.catch_at:
                 raise ValueError("the gusset (depth, height) needs both > 0 and its height below the catch")
+        if self.travel is not None and self.travel < self.hook:
+            raise ValueError(f"travel ({self.travel:g}) is less than the hook ({self.hook:g}): it could never let go")
         self.check_strain()
+
+    def _push(self) -> float:
+        """How far back the catch is pushed: travel, or the hook as it passes the edge."""
+        return self.hook if self.travel is None else self.travel
 
     def _drop(self) -> float:
         return 0.0 if self.release >= 90 else self.hook / math.tan(math.radians(self.release))
 
     def strain(self) -> float:
-        """Peak bending strain as the hook passes the edge (pushed back by `hook`): at the root,
-        or with a gusset wherever along the arm it peaks (flex.gusset_cantilever)."""
-        return flex.gusset_cantilever(self.thickness, self.hook, self.catch_at, self.gusset)[0]
+        """Peak bending strain as the hook passes the edge (pushed back by `hook`, or by travel):
+        at the root, or with a gusset wherever along the arm it peaks (flex.gusset_cantilever)."""
+        return flex.gusset_cantilever(self.thickness, self._push(), self.catch_at, self.gusset)[0]
 
     def motion(self) -> dict | None:
-        """The hook pushed back as it passes the edge (`hook`)."""
-        return flex.motion(self.hook, "hook pushed back")
+        """The hook pushed back as it passes the edge (`hook`), or as far as travel lets it."""
+        return flex.motion(self._push(), "hook pushed back")
+
+    def room(self, z: float, push: float | None = None) -> float:
+        """How far back (toward -x in its frame) the arm goes at height z, its catch pushed back
+        `push` (default travel, or hook)."""
+        if not 0 <= z <= self.length:
+            raise ValueError(f"room is asked for along the tab: z from 0 to {self.length:g}")
+        return flex._gusset_shape(z, self.thickness, self._push() if push is None else push, self.catch_at, self.gusset)
+
+    def stop(self, depth: float, gap: float = 0.4, height: float | None = None, steps: int = 24):
+        """What stops the arm at travel: a block behind it, from x = -depth, as wide as the tab and
+        `height` tall (default the tab's length), its face the bent arm's curve. `gap` keeps it
+        clear of the arm near the root, where the arm hardly moves, so the two print apart."""
+        if self.travel is None:
+            raise ValueError("a stop needs travel=: how far back the catch may be pushed")
+        if self.gusset is not None:
+            raise ValueError("a gusset stands where the stop goes: use one or the other")
+        h = self.length if height is None else height
+        if not self.catch_at <= h <= self.length:
+            raise ValueError(f"the stop must reach the catch: height {self.catch_at:g} to {self.length:g}")
+        if depth <= max(gap, self.room(h)):
+            raise ValueError(f"the stop needs a depth over {max(gap, self.room(h)):.2f}, the room the arm takes")
+        zs = [h * i / steps for i in range(steps + 1)]
+        face = [(-max(gap, self.room(z)), z) for z in zs]
+        body = prism(polygon([(-depth, -EPS), (-gap, -EPS), *face, (-depth, h)]), self.width, "y")
+        return self._turn(translate([0, -self.width / 2, 0])(body))
 
     def lead_angle(self) -> float:
         """The lead-in ramp, degrees from the tab's axis."""
@@ -202,7 +247,8 @@ class SnapHook(flex.Flexing):
     def interface(self, id: str = "snap-hook") -> dict:
         return {"id": id, "type": "snap-hook", "width_mm": self.width, "thickness_mm": self.thickness,
                 "catch_at_mm": self.catch_at, "hook_mm": self.hook, "land_mm": self.land,
-                "release_deg": self.release, "flex_room_mm": self.hook, **self.strain_report()}
+                "release_deg": self.release, "travel_mm": self._push(),
+                "flex_room_mm": round(self.room(self.length), 4), **self.strain_report()}
 
 
 def snap_hook(**kw):
@@ -1567,3 +1613,131 @@ class FinGrip(flex.Flexing):
                 "t_mm": self.t, "lean_deg": self.lean, "curve_mm": self.curve, "turn": self.turn,
                 "grips_mm": [round(v, 3) for v in self.grips], "interference_mm": self.interference,
                 "i_max_mm": round(self.i_max, 4), "gap_mm": round(self.gap(), 4), **self.strain_report()}
+
+
+# ---------------------------------------------------------------- folded spring
+@dataclass
+class FoldedSpring(flex.Flexing):
+    """A flat spring folded back and forth that pushes along its own length: a button's return, the
+    nose of a click wheel, a battery contact, a catch's preload. It moves far in a short slot,
+    where a tab (1.5 t d / L^2) or a held strip (12 t d / L^2) would have to be long.
+
+      length    from its root to its tip, along x
+      height    across the folds (y), over all
+      legs      the folds' long runs, 2 or more: more of them, softer and less strain
+      t         the strip's thickness: two extrusion lines or more
+      width     how tall it stands (z): it sets the force, not the strain
+      travel    how far the tip is pushed in; the strain is checked there
+      lead      the straight run at each end
+      end       "guided": the tip is part of something that slides straight; "free": a bare tip
+      min_gap   the least gap between folds as printed; half of it must be left at full travel
+
+    Frame: the root on x = 0, the tip at x = length, the folds centred on y = 0, z from 0 to width.
+    It prints lying flat, so it bends along the layers. solid(sink) runs on into the parts at both
+    ends; pocket() is the room to leave round it, which also keeps it from buckling sideways.
+
+    The strain and the stiffness come from flex.path_spring. The bends strain more than a straight
+    strip bent the same (1.3 times at t 0.8 on a 1.2 radius), and the folds close up by more than
+    travel / legs, because the legs lean and bow: closing() works that out, and folds that would
+    touch are refused.
+
+        sp = FoldedSpring(length=18, height=12, legs=6, travel=3)      # 1.2 %, 1.4 N/mm in PLA
+        button = plunger + sp.solid().translate([plunger_end, 0, 0])
+    """
+    length: float = 18.0
+    height: float = 12.0
+    legs: int = 6
+    t: float = 0.8
+    width: float = 7.5
+    travel: float = 3.0
+    lead: float = 1.0
+    end: str = "guided"
+    min_gap: float = 0.4
+    KIND = "folded-spring"
+    WHAT = "the spring's bends"
+    FIX = "more or taller folds, a thinner strip or less travel"
+
+    def __post_init__(self):
+        if self.legs != int(self.legs) or self.legs < 2 or self.lead < 0:
+            raise ValueError("FoldedSpring needs 2 or more legs (a whole number) and lead >= 0")
+        if min(self.length, self.height, self.t, self.width, self.travel) <= 0:
+            raise ValueError("FoldedSpring needs length, height, t, width and travel > 0")
+        if self.pitch - self.t < self.min_gap - 1e-9:
+            raise ValueError(f"the folds are {self.pitch - self.t:.2f} apart, under min_gap ({self.min_gap:g}): they "
+                             "would print fused. Fewer legs or a longer spring")
+        if self.height - self.t < 2 * self.pitch - 1e-9:
+            raise ValueError(f"the folds are too short for their bends: a height of at least {2 * self.pitch + self.t:.2f}")
+        if self.closing() < self.min_gap / 2 - 1e-9:
+            raise ValueError(f"the folds would touch: {max(0.0, self.closing()):.2f} left between them at full travel. "
+                             "A longer spring, fewer legs or less travel")
+        self.check_strain()
+
+    @property
+    def pitch(self) -> float:
+        """From one leg to the next."""
+        return (self.length - 2 * self.lead) / self.legs
+
+    def path(self) -> TrackPath:
+        """Its centreline."""
+        r = self.pitch / 2
+        a = (self.height - self.t) / 2 - r                     # a leg's straight run goes from -a to a
+        half = [a - r] if a - r > 1e-9 else []
+        moves, turn = [(r, 90), *half], -180
+        for _ in range(self.legs - 1):
+            moves += [(r, turn), 2 * a]
+            turn = -turn
+        moves[-1:] = [*half, (r, 90 if turn > 0 else -90)]
+        lead = [self.lead] if self.lead else []
+        return TrackPath.walk((0, 0), 0, *lead, *moves, *lead)
+
+    def _moved(self, n: int):
+        return flex.path_spring_shape(self.path(), self.t, self.travel, axis=(-1.0, 0.0), end=self.end, n=n)
+
+    def closing(self) -> float:
+        """The narrowest gap left between its folds at full travel (under 0: they would cross)."""
+        was, now = self._moved(8)
+        at = [0.0]
+        for p, q in zip(was, was[1:]):
+            at.append(at[-1] + math.dist(p, q))
+        far = self.pitch * math.pi / 2 + 1e-6                  # further along it than one bend
+        return min(math.dist(now[i], now[j]) for i in range(len(now)) for j in range(i) if at[i] - at[j] > far) - self.t
+
+    def strain(self) -> float:
+        return flex.path_spring(self.path(), self.t, self.travel, end=self.end)[0]
+
+    def motion(self) -> dict | None:
+        """The tip's travel."""
+        return flex.motion(self.travel, "tip pushed in")
+
+    def rate(self) -> float:
+        """Its stiffness, N per mm the tip is pushed in, from the material's modulus (fit.modulus: a
+        starting point, which a fit profile can set)."""
+        return flex.path_spring(self.path(), self.t, 1.0, end=self.end)[1] * modulus(self.material) * self.width
+
+    def _strip(self, points, sink):
+        """The strip along points, square at both ends and `sink` past them (a stroke's ends are round)."""
+        x0, x1 = points[0][0] - sink, points[-1][0] + sink
+        half = self.height                                     # wider than it goes sideways
+        body = stroke_2d(points, self.t) & translate([x0, -half])(square([x1 - x0, 2 * half]))
+        for x, y in (points[0], points[-1]):
+            body += translate([x0 if x == points[0][0] else x - self.t / 2, y - self.t / 2])(square([sink + self.t / 2, self.t]))
+        return linear_extrude(self.width)(body)
+
+    def solid(self, sink: float = 0.3):
+        """The spring, running `sink` into the parts at both ends."""
+        return self._strip(self.path().points(), sink)
+
+    def pushed(self, sink: float = 0.3):
+        """The spring with its tip pushed in by travel: to check it against the parts round it, not to print."""
+        return self._strip(self._moved(16)[1], sink)
+
+    def pocket(self, side: float = 0.6, above: float = 0.5):
+        """Cutter for the room round it: `side` past the folds, `above` over it, from OVERSHOOT
+        under z = 0; length long, for the spring at rest."""
+        return translate([0, -self.height / 2 - side, -OVERSHOOT])(
+            cube([self.length, self.height + 2 * side, self.width + above + OVERSHOOT]))
+
+    def interface(self, id: str = "folded-spring") -> dict:
+        return {"id": id, "type": "folded-spring", "length_mm": self.length, "height_mm": self.height, "legs": self.legs,
+                "t_mm": self.t, "width_mm": self.width, "travel_mm": self.travel, "rate_n_mm": round(self.rate(), 4),
+                "gap_left_mm": round(self.closing(), 4), **self.strain_report()}

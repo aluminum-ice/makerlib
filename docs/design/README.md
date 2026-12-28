@@ -20,6 +20,11 @@ makerlib is the way it is.
   be named, with its designer and licence (0016). Never include a third party's files, or a
   rebuild's recipe or STLs.
 
+## Before the doc: a render, approved
+
+A candidate for the library (a new block, an option on one, a pattern) is rendered first, with a
+number and a short name, and approved from the picture. Only then is its doc written (0019).
+
 ## When a doc is needed
 
 Write one for:
@@ -81,3 +86,5 @@ commit lists the docs it implements.
 | 0016 | [Rebuilds of other people's designs as examples](0016-rebuilds-as-examples.md) | Implemented | v0.30.0 | A rebuild may be shown as an example (renders, numbers) with credit; its recipe, STLs and the original's files stay private |
 | 0017 | [A geometry fingerprint that tolerates OpenSCAD's slivers](0017-tolerant-fingerprint.md) | Implemented | v0.30.0 | Fingerprint version 2 merges points within 1 µm and drops zero-area triangles; records name the version |
 | 0018 | [Bowden tube sockets, filament paths and a printer-chamber environment](0018-bowden-and-printer-chamber.md) | Implemented | v0.32.0 | bowden: TubeSocket (an ECAS04 collet's pocket, barb groove, tube bore and stop), filament_channel, merge_paths; ENVIRONMENTS gains "printer chamber" (65 °C) |
+| 0019 | [What earns a block, and how to look for one](0019-what-earns-a-block.md) | Accepted | – | A new block must be irreducible, serve three more designs, hold knowledge and stay small; the owner approves each from a render |
+| 0020 | [Gears, folded springs, and snap hooks a finger presses](0020-gears-folded-springs-hook-travel.md) | Accepted | – | Gear (spur, helical, ring, rack, with mesh distances); flex.path_spring and FoldedSpring; SnapHook gains travel=, stop() and room() |

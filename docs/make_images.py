@@ -245,6 +245,13 @@ GALLERIES = {
         ('FinGrip', "a cap opener's ring, halved", "half(cylinder(d=46, h=20) - FinGrip(d=(25.5, 31.9), h=20, n=38, depth=3.9, t=0.9, lean=37, interference=0.25, material='PETG').bore())"),
         ("FinGrip(side='outside')", 'a tube end plug that grips inside', "cylinder(d=22, h=3) + (cylinder(d1=16, d2=14, h=12) + FinGrip(d=(21, 19), h=12, n=10, depth=2.5, t=0.8, lean=40, side='outside', interference=0.15, material='PETG', use='once').fins()).translate([0, 0, 3])"),
     ]),
+    "release033": ("0.33: gears, folded springs and hooks a finger presses", [
+        ('Gear.mesh()', '12 and 18 teeth, set where they run', "[(Gear(12).solid(6) - cylinder(d=5, h=6), BLUE, 1), ((Gear(18).solid(6) - cylinder(d=5, h=6)).rotate([0, 0, Gear(12).mesh(Gear(18))[1]]).translate([Gear(12).mesh(Gear(18))[0], 0, 0]), ORANGE, 1)]"),
+        ('Gear(internal=)', 'a herringbone pinion in its ring', "[(cylinder(r=39, h=8) - Gear(48, internal=18).cutter(8, helix=25, double=True), GREY, 1), ((Gear(18).solid(8, helix=25, double=True) - cylinder(d=5, h=8)).translate([Gear(48, internal=18).mesh(Gear(18))[0], 0, 0]), ORANGE, 1)]"),
+        ('Gear.rack()', 'the rack a gear runs on', "[(Gear(12).rack(9, 6), ORANGE, 1), ((Gear(12).solid(6) - cylinder(d=5, h=6)).rotate([0, 0, -90]).translate([0, Gear(12).rack_y(), 0]), BLUE, 1)]"),
+        ('FoldedSpring', 'at rest, and its tip pushed in 3 mm', "[(FoldedSpring(travel=3).solid(), BLUE, 1), (FoldedSpring(travel=3).pushed().translate([0, -16, 0]), ORANGE, 1)]"),
+        ('SnapHook(travel=).stop()', 'the bent arm lies down on its stop', "[(SnapHook(width=8, length=21, thickness=1.5, catch_at=14.5, hook=1.4, land=3, tip=0.8, travel=1.8).tab(), BLUE, 1), (SnapHook(width=8, length=21, thickness=1.5, catch_at=14.5, hook=1.4, land=3, tip=0.8, travel=1.8).stop(6), ORANGE, 1), (cube([14, 8, 2]).translate([-6, -4, -2]), GREY, 1)]"),
+    ]),
 }
 
 

@@ -8,10 +8,11 @@ import sys
 import tarfile
 
 import pytest
-from solid2 import cube, cylinder, linear_extrude, square, translate
+from solid2 import cube, cylinder, linear_extrude, polygon, square, translate
 
 import makerlib as ml
 from makerlib.clips import FlexTab, SnapHook, SpringClip, bend_strain, flex_tab, inset_slot, snap_hook, spring_clip
+from makerlib.shapes import prism
 from makerlib.testing import manifold
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -105,7 +106,73 @@ def test_snap_hook_window_mates(render, release):
 
 def test_snap_hook_interface():
     i = SnapHook().interface()
-    assert i["type"] == "snap-hook" and i["catch_at_mm"] == 11 and i["flex_room_mm"] == 0.8
+    assert i["type"] == "snap-hook" and i["catch_at_mm"] == 11 and i["travel_mm"] == 0.8
+    assert i["flex_room_mm"] == pytest.approx(0.8 * (1 + 1.5 * 5 / 11), abs=1e-4)     # the tip, not the catch
+
+
+BUCKLE = dict(width=5, thickness=1.5, length=21, catch_at=14.5, hook=1.4, land=3, tip=0.8, corner_r=0)
+
+
+def bent(h, push, n=48):
+    """The hook's arm with its catch pushed back, each height moved by room(z)."""
+    t, k, c, top = h.thickness, h.hook, h.catch_at, h.catch_at + h.land
+    zs = [h.length * i / n for i in range(n + 1)]
+    out = [(t - h.room(c * i / n, push), c * i / n) for i in range(n + 1)]
+    out += [(t + k - h.room(c, push), c), (t + k - h.room(top, push), top), (h.tip - h.room(h.length, push), h.length)]
+    return translate([0, -h.width / 2, 0])(prism(polygon(out + [(-h.room(z, push), z) for z in reversed(zs)]), h.width, "y"))
+
+
+def test_snap_hook_travel_is_checked_and_defaults_to_the_hook():
+    h = SnapHook(**BUCKLE, travel=1.8)
+    assert h.strain() == pytest.approx(1.5 * 1.5 * 1.8 / 14.5 ** 2) and SnapHook().travel is None
+    assert h.interface()["travel_mm"] == 1.8 and h.motion()["value"] == 1.8
+    with pytest.raises(ValueError, match="strain|bends"):
+        SnapHook(**BUCKLE, travel=2.2)                                   # the hook alone would pass
+    with pytest.raises(ValueError, match="never let go"):
+        SnapHook(**BUCKLE, travel=1)
+
+
+@pytest.mark.parametrize("gusset", [None, (1.0, 3.0), (1.35, 5.0)])
+def test_snap_hook_room_is_the_beams_curve(gusset):
+    """room(z) against M / EI summed twice up the arm, step by step."""
+    h = SnapHook(gusset=gusset, hook=0.6)
+    n, turn, off, seen = 20000, 0.0, 0.0, {}
+    dz = h.length / n
+    for i in range(n):
+        z = (i + 0.5) * dz
+        t = h.thickness + (gusset[0] * max(0, 1 - z / gusset[1]) if gusset else 0)
+        turn += max(0.0, h.catch_at - z) / t ** 3 * dz
+        off += turn * dz
+        seen[i + 1] = off
+    at_catch = seen[round(h.catch_at / dz)]
+    for z in (1.0, 4.0, 11.0, 13.0, 16.0):
+        assert h.room(z) == pytest.approx(0.6 * seen[round(z / dz)] / at_catch, rel=1e-3)
+    assert h.room(0) == 0 and h.room(h.catch_at) == pytest.approx(0.6)
+
+
+@pytest.mark.parametrize("direction", ["+x", "-y"])
+def test_snap_hook_stop(render, direction):
+    h = SnapHook(**BUCKLE, travel=1.8, direction=direction)
+    stop = render(h.stop(6), "stop")
+    assert stop.is_watertight and shared(stop, render(h.tab(), "tab")) < 1e-6
+    if direction != "+x":
+        return
+    assert stop.bounds[0].tolist() == pytest.approx([-6, -2.5, -0.01], abs=1e-3)
+    free, on, over = (shared(stop, render(bent(h, p), f"bent{p}")) for p in (1.4, 1.8, 2.0))
+    assert free < 1e-3 and on < 0.05 and over > 5                        # it lies on the stop at travel, and no further
+    flat = render(translate([-6, -2.5, 0])(cube([6 - 1.8, 5, 21])), "flat")
+    assert shared(flat, render(bent(h, 1.4), "early")) > 1               # a flat block meets the tip before the hook lets go
+
+
+def test_snap_hook_stop_refusals():
+    with pytest.raises(ValueError, match="needs travel="):
+        SnapHook().stop(5)
+    with pytest.raises(ValueError, match="gusset"):
+        SnapHook(gusset=(0.5, 1.5), travel=0.9).stop(5)
+    with pytest.raises(ValueError, match="depth over"):
+        SnapHook(**BUCKLE, travel=1.8).stop(3)
+    with pytest.raises(ValueError, match="reach the catch"):
+        SnapHook(**BUCKLE, travel=1.8).stop(6, height=10)
 
 
 # ---------- flex tab
