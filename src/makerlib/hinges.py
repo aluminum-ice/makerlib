@@ -47,6 +47,9 @@ from .screws import bolt_length as _bolt_length, screw as _screw, shank_d as _sh
 from .shapes import arc_slot, lathe, prism
 from .shapes import teardrop as _teardrop
 
+__all__ = ["SnapPivot", "lug_profile", "hinge_pin", "pin_hole", "GRIPS", "KnuckleHinge", "TiltJoint", "PipJoint"]
+
+
 @dataclass(frozen=True)
 class SnapPivot:
     d: float = 5.0             # peg diameter at its root face
@@ -453,16 +456,6 @@ class TiltJoint:
 
 
 # ---------------------------------------------------------------- print-in-place pivots
-PIP_FIT = 0.8      # fit "pip" (fit.clearance("pip")): total clearance on a print-in-place joint's upright faces (0.4 a side)
-
-
-def pip_clearance(fit: str | float) -> float:
-    """Total clearance for a print-in-place fit: fit.clearance(), whose "pip" is 0.8 (0.4
-    radial: the toilet roll keeper's 0.25 fuses or drags; 0.35 to 0.4 is the usual starting
-    point; calibrate with a coupon). Kept as before; clearance("pip") is the same number."""
-    return clearance(fit)
-
-
 @dataclass
 class PipJoint:
     """A print-in-place rotating joint: a shaft (a lathe profile) printed inside the bore of the

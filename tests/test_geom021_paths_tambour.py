@@ -1,11 +1,11 @@
 """0.21: sweep_path's seams (no slivers), and Tambour's lead slat, handles, hard stop and polyhedron
 channel; the shutter as 0.20 made it where nothing new is asked for."""
 import hashlib
-import math
 
 import pytest
 from solid2 import cube, square, translate
 
+from makerlib import EPS
 from makerlib.paths import TrackPath, outline_path, sweep_path
 from makerlib.tambour import Tambour
 from makerlib.testing import manifold
@@ -13,10 +13,6 @@ from makerlib.testing import manifold
 # sha256 of as_scad() from makerlib 0.20.0
 GOLDEN = [
     (lambda: Tambour(27).shutter(82), "22fdff8388b499a411f184530edd4bde6cef83833ca37ab2908471b7a2b854af"),
-    (lambda: Tambour(27).shutter(83, handle=("tab", 20, 5)),
-     "e9345f2f129a7384bb3a8c5854a0fb9e8349ce33494a2bf1e8e6a3e83ca2c42a"),
-    (lambda: Tambour(75).shutter(240, handle=("tab", 40, 5, 3)),
-     "84d9fd7ef704b41fc6923c4c915019183bdccae92cdec51fded6f35b8dd3c774"),
     (lambda: Tambour(41, slat=1.5, gap=1.0, slat_t=1.0, film=0.25, rib="trapezoid", rib_top=0.5, fit=0.5,
                      end_clear=0.75).shutter(94), "ed03217efe0f2f8deacac6fc85e091893423a2a91b672468f986eb4829d6a4ba"),
     (lambda: Tambour(27).in_channel(outline_path([50, 90], 22), 10, 40),
@@ -103,7 +99,8 @@ def test_lead_slat_after_its_own_gap():
 
 def test_lead_slat_shutter_and_its_tab(render):
     tb = Tambour(20)
-    m = render(tb.shutter(40, handle=("tab", 12, 5, 2), lead=3, lead_gap=1), "lead", fn=16)
+    tab = cube([2, 12, 5 + EPS]).translate([-2.5, -6, tb.slat_t - EPS])
+    m = render(tb.shutter(40, handle=tab, lead=3, lead_gap=1), "lead", fn=16)
     assert _ok(m)
     slats = tb.slats(40, lead=3, lead_gap=1)
     ribs = sum(w for _, w in slats) * (tb.slat_t - tb.film)
@@ -126,27 +123,7 @@ def test_hard_stop_needs_no_overlap_at_that_end():
         tb.length_for(c, s0, s1, stop="front")
 
 
-def test_grip_and_knob_on_a_pad(render):
-    """The roll top's grip (concave flanks, 2.5 at its top) and the pencil box's knob (a stadium,
-    its top chamfered) on a solid pad."""
-    rt = Tambour(41, slat=1.5, gap=1.0, slat_t=1.0, film=0.25, rib="trapezoid", rib_top=0.5, fit=0.5, end_clear=0.75)
-    g = render(rt.shutter(94, handle=("grip", 20, 10, 6, 2.5, 8.95)), "grip", fn=48)
-    assert _ok(g) and g.bounds[1][2] == pytest.approx(7)
-    top = manifold(g) ^ manifold(render(translate([80, 0, 6.9])(cube([20, 41, 0.2])), "slab", fn=8))
-    lo, hi = top.bounding_box()[0], top.bounding_box()[3]
-    assert hi - lo == pytest.approx(2.5, abs=0.15)                          # thinned to its top
+def test_a_solid_handle_at_the_leading_edge(render):
     pb = Tambour(44, slat_t=1.2, film=0.4)
-    k = render(pb.shutter(100, handle=("knob", 24, 9, 6.8, 2, 1.5), pad=12.5), "knob", fn=48)
-    assert _ok(k) and k.bounds[1][2] == pytest.approx(8)
-    plain = render(pb.shutter(100), "plain", fn=48)
-    stadium = 9 * 15 + math.pi * 4.5 ** 2
-    assert k.volume - plain.volume > 12.5 * 44 * 0.8 * 0.4 + stadium * 6.8 * 0.8        # the pad and the knob
-    solid = cube([4, 6, 9]).translate([-6, -3, 0])
-    s = render(pb.shutter(100, handle=solid), "solid", fn=16)
+    s = render(pb.shutter(100, handle=cube([4, 6, 9]).translate([-6, -3, 0])), "solid", fn=16)
     assert s.bounds[1][2] == pytest.approx(9) and s.bounds[1][0] == pytest.approx(100)
-    with pytest.raises(ValueError, match="handle"):
-        pb.shutter(100, handle=("knob", 24))
-    with pytest.raises(ValueError, match="fit on the shutter"):
-        pb.shutter(100, handle=("knob", 50, 9, 6.8))
-    with pytest.raises(ValueError, match="pad"):
-        pb.shutter(100, pad=101)

@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from solid2 import cube, union
 
+__all__ = ["Slice", "slice_z", "arrange", "cut"]
+
 
 BIG = 2000.0     # size of the cutting blocks: far larger than any printable part
 

@@ -6,7 +6,7 @@ from solid2 import cube, linear_extrude, offset
 
 import makerlib as ml
 from makerlib import flex
-from makerlib.clips import DetentBeam, FlexStrip, SeamClip, SpringClip, round_clip_2d, seam_clip
+from makerlib.clips import DetentBeam, FlexStrip, SeamClip, SpringClip, round_clip_2d
 from makerlib.latches import ClipLatch
 from makerlib.testing import manifold
 
@@ -32,7 +32,6 @@ def test_clip_latch_open_hook_one_jaw():
     flipper = ClipLatch(ring_fit=0.3, clip_fit=0.3, mouth=2.6, hook="open", max_strain=0.04)
     closed = ClipLatch(ring_fit=0.3, clip_fit=0.3, mouth=2.6, max_strain=0.04)
     assert flipper.jaw_spread() == pytest.approx(0.2) == closed.jaw_spread()     # the jaw 1.3 below the pin's centre
-    assert flipper._strain_0220() == pytest.approx(0.0358, abs=1e-4)                  # 0.22.0's model
     assert flipper.strain() == pytest.approx(0.0209, abs=1e-4)                        # 0.22.1: c_ring, one jaw
 
 
@@ -100,7 +99,7 @@ def test_detent_beam_bump_without_strain():
         DetentBeam(**big)                                           # 7.2 %: refused
     base = DetentBeam(**big, flexes=False)                          # the base only carries the bump
     assert base.interface()["strain"] is None
-    with flex.recording() as log:
+    with flex._recording() as log:
         DetentBeam(length=22, t=1.2, height=1.5, gap=0.8, bump=0.4, bump_l=4, flexes=False).wall_bump()
     assert log == []
     assert base.wall_bump().as_scad() == DetentBeam(**{**big, "length": 40}).wall_bump().as_scad()
@@ -129,7 +128,7 @@ def test_round_clip_2d_fillets_leave_no_notches(render, fn):
 
 def test_round_clip_2d_jaw_r_leaves_no_sliver(render):
     m = render(linear_extrude(1)(round_clip_2d(**molle_tube(0.65))), "jaw32", fn=32)
-    assert m.is_watertight and len(m.split()) == 1                 # 0.21: a loose 0.0025 mm2 sliver
+    assert m.is_watertight and len(m.split()) == 1                 # 0.21: a loose 0.0026 mm2 sliver
 
 
 def test_round_clip_2d_profiled_has_no_grooves(render):
@@ -184,5 +183,4 @@ def test_seam_clip_fits_two_neighbours(render):
     # pulled off by 0.5 (past the barbs' fit/2 room): the barbs run into the lips
     pulled = render(clip.solid().translate([0, -0.5, 0]), "pulled", fn=32)
     assert (manifold(pulled) ^ manifold(nb)).volume() > 0.5
-    assert seam_clip().as_scad() == clip.solid().as_scad()
     assert c == clip._c

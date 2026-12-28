@@ -138,7 +138,8 @@ def test_label(old, style):
 
 def test_devboard_keeps_its_numbers(old):
     new, was = ml.FLIPPER_WIFI_DEVBOARD, old.FLIPPER_WIFI_DEVBOARD
-    assert {k: v for k, v in new.items() if k != "src"} == {**{k: v for k, v in was.items() if k != "src"},
+    case = ("post_d", "hole_d", "header_notch", "usb_c_w", "inside")       # its case's numbers, gone since design 0026
+    assert {k: v for k, v in new.items() if k != "src"} == {**{k: v for k, v in was.items() if k not in ("src", *case)},
                                                            "pcb_t": 1.6, "module_h": 3.3, "module_size": (18.0, 31.0, 3.3),
                                                            "switch_h": 2.4}
 

@@ -15,7 +15,7 @@ from makerlib.features import PegKnob, bore
 from makerlib.fit import OVERSHOOT
 from makerlib.joints import LipJoint, SplitLip, WallScrews, edge_band, mate
 from makerlib.slidekey import SlideKey, _bump_pts
-from makerlib.storage import DrawerFit, SpineTray, hex_profile
+from makerlib.storage import DrawerFit, hex_profile
 from makerlib.shapes import rounded_rect
 
 
@@ -30,8 +30,7 @@ def test_slidekey_copies_with_replace():
     k = SlideKey(detent=0.6, fit="groove")
     a, b = k.test_pair()                                        # the detent left out: a replace()d copy
     assert a.as_scad() and b.as_scad()
-    st = SpineTray(storage.KeyedModule(hex_profile(71, center=True)).drawer_profile(), 77, bin_fit=0.3, key=k)
-    assert st.bin_key == SlideKey(fit=0.3, detent=0.0) and k.detent == 0.6
+    assert dataclasses.replace(k, fit=0.3, detent=0.0) == SlideKey(fit=0.3, detent=0.0) and k.detent == 0.6
 
 
 def test_bump_section_is_slidekeys_and_detentbeams():
@@ -115,7 +114,7 @@ def test_edge_band(render):
 
 # ---------------------------------------------------------------- one clearance split
 def test_one_clearance_split():
-    assert joints.MATE_SIDES == storage.FIT_SIDES == joints.CLEAR_SIDES == ("hole", "part", "both")
+    assert storage.FIT_SIDES == joints.CLEAR_SIDES == ("hole", "part", "both")
     assert joints._split_clearance("groove", "hole") == (0.0, 0.2)
     assert joints._split_clearance(1.0, "part") == (0.5, 0.0)
     assert joints._split_clearance(1.0, "both") == (0.25, 0.25)

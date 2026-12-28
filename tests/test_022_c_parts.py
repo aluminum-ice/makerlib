@@ -8,8 +8,8 @@ import pytest
 from solid2 import circle, cube, square, translate, mirror
 
 import makerlib as ml
-from makerlib.features import PegKnob, peg_knob
-from makerlib.hinges import PipJoint, pip_clearance
+from makerlib.features import PegKnob
+from makerlib.hinges import PipJoint
 from makerlib.joints import LipJoint
 from makerlib.storage import DrawerFit, cell_tray, hex_profile
 from makerlib.testing import manifold
@@ -62,7 +62,7 @@ def test_cell_tray_refusals():
 
 # ---------------------------------------------------------------- PegKnob
 def test_hive_knob_by_hand(render):
-    k = peg_knob(hex_profile(15, center=True), 9)
+    k = PegKnob(hex_profile(15, center=True), 9)
     m = render(k.knob(), "knob", fn=96)
     assert m.is_watertight
     assert m.bounds.flatten().tolist() == pytest.approx([-8.66, -7.5, 0, 8.66, 7.5, 11.5], abs=0.01)   # O3D's 17.32 x 15 x 11.5
@@ -91,7 +91,7 @@ KEEPER = ((10, 0), (10, 5), (5.3, 9.7), (5.3, 20), (9.7, 24.4), (9.7, 30))      
 def test_pip_joint_numbers():
     pj = PipJoint(KEEPER)
     i = pj.interface()
-    assert pip_clearance("pip") == 0.8 and i["radial_gap_mm"] == 0.4
+    assert i["radial_gap_mm"] == 0.4
     assert i["first_layer_gap_mm"] == pytest.approx(2.0)                        # 0.4 + 2 x 0.8 of bed relief
     assert i["axial_play_mm"] == {"up": pytest.approx(0.3 * math.sqrt(2), abs=1e-4),
                                   "down": pytest.approx(0.3 * math.sqrt(2), abs=1e-4)}
@@ -172,7 +172,6 @@ def test_touched_modules_unchanged_from_v0210(tmp_path_factory):
         (ml.SnapPivot().socket("+x", slot="-z", slot_len=6), old.SnapPivot().socket("+x", slot="-z", slot_len=6)),
         (ml.lug_profile((11, 0), 5, drop=7), old.lug_profile((11, 0), 5, drop=7)),
         (ml.TiltJoint().cheek_cuts(), old.TiltJoint().cheek_cuts()),
-        (ml.slide_rail(60, 10), old.slide_rail(60, 10)),
     ]
     for new, was in pairs:
         assert new.as_scad() == was.as_scad()

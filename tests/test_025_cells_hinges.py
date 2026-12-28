@@ -107,14 +107,14 @@ def test_pla_yielding_hinge_is_refused_with_the_land():
 @pytest.mark.parametrize("material", ["PETG", "TPU", "nylon", "PA12"])
 def test_petg_tpu_nylon_yield(material):
     h = ml.LivingHinge(**ROLL, material=material)
-    assert h.regime() == "yielding" and h.strain() > flex.block_limit(h)
+    assert h.regime() == "yielding" and h.strain() > flex._block_limit(h)
     rec = h.interface("fold")
     assert rec["regime"] == "yielding" and rec["type"] == "living-hinge"
 
 
 def test_wide_land_is_elastic_in_pla():
     land = ml.LivingHinge(**ROLL, material="PETG").elastic_land()
-    assert land == pytest.approx(0.25 * math.radians(360 / 7) / (2 * flex.block_limit(ml.LivingHinge(**ROLL, material="PETG"))))
+    assert land == pytest.approx(0.25 * math.radians(360 / 7) / (2 * flex._block_limit(ml.LivingHinge(**ROLL, material="PETG"))))
     pla = ml.LivingHinge(t=1.0, fold=360 / 7, film=0.25, land=5.7)
     assert pla.regime() == "elastic" and pla.strain() <= 0.02
     assert pla.interface()["regime"] == "elastic"
@@ -154,7 +154,7 @@ def test_groove_is_centred_and_overshoots(render):
 
 
 def test_build_record_marks_the_regime():
-    with flex.recording() as log:
+    with flex._recording() as log:
         ml.LivingHinge(**ROLL, material="TPU")
         ml.LivingHinge(t=1.0, fold=360 / 7, film=0.25, land=5.7)
     out = _flex_entries([], {"sheet": log})

@@ -1,5 +1,4 @@
 """latches: ClipLatch and KnuckleHinge."""
-import math
 
 import pytest
 from solid2 import cylinder, rotate, translate
@@ -30,8 +29,6 @@ def pin_x(d, length, u, v):
 def test_flipper_latch_numbers():
     la = ClipLatch()
     assert la.ring_hole == pytest.approx(3.5) and la.clip_hole == pytest.approx(3.25) and la.mouth == pytest.approx(2.85)
-    t, rm = (8 - 3.25) / 2, (8 + 3.25) / 4
-    assert la._strain_0220() == pytest.approx(1.5 * t * 0.075 / (math.pi * rm / 2) ** 2)   # 0.22.0's model
     assert la.strain() == pytest.approx(0.0167, abs=1e-4)                                # 0.22.1: c_ring
     assert la.interface()["pitch_mm"] == 20
 

@@ -37,10 +37,11 @@ from typing import NamedTuple
 
 from . import fit as _fit
 from . import sources as _sources
+from .fit import HINGE_MATERIALS
 
 __all__ = ["Cited", "MOULDED", "PRINTED", "FILLED", "ENVIRONMENTS", "ENVIRONMENT_NAMES", "MOULDED_NAMES",
            "environment", "moulded", "flags", "report", "markdown", "doc", "write_reports", "REPEATED_RATIO",
-           "HINGE_MATERIALS", "CAUTIONS", "main"]
+           "CAUTIONS", "main"]
 
 
 class Cited(NamedTuple):
@@ -161,7 +162,6 @@ PRINTED = {
     },
 }
 _FIT_NAME = {"ABS": "ABS/ASA", "ASA": "ABS/ASA", "TPU 95A": "TPU"}     # PRINTED name -> fit's
-HINGE_MATERIALS = ("PETG", "TPU", "nylon")      # makerlib.flexures.HINGE_MATERIALS: yield rather than crack
 NOT_MODELLED = ("Strength under load (brackets, shelves), fatigue life in cycles, impact and chemical resistance "
                 "aren't modelled.")
 TPU_NOTE = ("TPU's limits mark where the small-deflection beam formulas stop being accurate, not where it fails, "
@@ -184,7 +184,7 @@ FILLED = {
                 "water": _c("low", ("bambu-petg-cf", "0.30 %"), ("polymaker-fiberon-petg-rcf08", "0.55 %")),
                 "note": _c("")},
     "PET-CF": {"along": _c(0.0075, _BY1, ("polymaker-fiberon-pet-cf17", "break XY 1.5 % and up"), ("bambu-pet-cf", "")),
-               "across": _c(0.0025, ("forward-am-ultrafuse-pet-cf15", "Z break 0.5 %"), ("3dxtech-pet-cf", "flat/edge/vertical")),
+               "across": _c(0.0026, ("forward-am-ultrafuse-pet-cf15", "Z break 0.5 %"), ("3dxtech-pet-cf", "flat/edge/vertical")),
                "softening": _c(74.0, ("forward-am-ultrafuse-pet-cf15", "74 °C"),
                                note="147 to 205 °C once annealed"),
                "water": _c("low", ("bambu-pet-cf", "0.37 %"), ("polymaker-fiberon-pet-cf17", "0.53 %"), ("3dxtech-pet-cf", "under 0.3 %")),
@@ -214,7 +214,7 @@ FILLED = {
                     "note": _c("about 1.6 % along and 1 % across once when conditioned",
                                ("forward-am-ultrafuse-pa6-gf30", "conditioned break 3.2 / 1.9 %"))},
     "PAHT-CF, dry": {"along": _c(0.009, _BY1, ("forward-am-ultrafuse-paht-cf15", "dry break XY 1.8 %"), ("bambu-paht-cf", "8.4 %")),
-                     "across": _c(0.0025, ("forward-am-ultrafuse-paht-cf15", "dry Z break 0.5 %")),
+                     "across": _c(0.0026, ("forward-am-ultrafuse-paht-cf15", "dry Z break 0.5 %")),
                      "softening": _c(128.0, ("forward-am-ultrafuse-paht-cf15", "128 °C conditioned"), ("bambu-paht-cf", "194 °C")),
                      "water": _c("low", ("bambu-paht-cf", "0.88 %")),
                      "note": _c("about 1.5 % along once when conditioned", ("forward-am-ultrafuse-paht-cf15", "conditioned"))},

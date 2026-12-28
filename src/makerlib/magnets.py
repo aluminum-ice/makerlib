@@ -21,7 +21,7 @@ from __future__ import annotations
 from solid2 import translate
 
 from .fit import OVERSHOOT, clearance
-from .shapes import teardrop_rod
+from .shapes import _teardrop_rod
 
 __all__ = ["MAGNETS", "magnet_size", "magnet_pocket_size", "magnet_pocket", "magnet_interface"]
 
@@ -67,7 +67,7 @@ def magnet_pocket(size="6x2", fit: str | float = "press", depth: float | None = 
                   teardrop: str | None = None):
     """Cutting tool for one disc-magnet pocket (see the module notes for its frame)."""
     pd, depth = magnet_pocket_size(size, fit, depth)
-    tool = teardrop_rod(pd, depth + OVERSHOOT, teardrop)
+    tool = _teardrop_rod(pd, depth + OVERSHOOT, teardrop)
     return translate([0, 0, -OVERSHOOT])(tool) if from_below else translate([0, 0, -depth])(tool)
 
 

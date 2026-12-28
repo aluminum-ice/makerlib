@@ -31,7 +31,7 @@ import os
 import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
-           "materials", "strain_limit", "modulus", "clearance", "hole", "slot", "pocket", "fits",
+           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "clearance", "hole", "slot", "pocket", "fits",
            "fit_value", "load_profile", "profile_info", "strain_overrides"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
@@ -47,7 +47,7 @@ _CLEARANCE = {
     "free":   (0.50, "drops in, lids and nested box walls",                      "12v_usb_a_box_wall.py:15, sean_box"),
     "loose":  (0.75, "deliberate play, trays and racks",                         "Raspberry Pi Rack v4.scad:9"),
     "pip":    (0.80, "print-in-place joints: the gap on their upright faces (0.4 a side)",
-               "hinges.PIP_FIT: the toilet roll keeper's 0.25 fuses or drags; 0.35-0.4 a side is the usual start"),
+               "the toilet roll keeper's 0.25 fuses or drags; 0.35-0.4 a side is the usual start"),
 }
 FIT_NAMES = tuple(_CLEARANCE)
 """The fit names clearance() knows, smallest first: a recipe parameter's choices=FIT_NAMES."""
@@ -56,6 +56,7 @@ FIT_NAMES = tuple(_CLEARANCE)
 USES = ("once", "repeated")
 LAYERS = ("along", "across")
 DEFAULT_MATERIAL = "PLA"
+HINGE_MATERIALS = ("PETG", "TPU", "nylon")       # yield and keep flexing where PLA cracks (0007)
 
 # name: (once, repeated, across factor, where the numbers come from). Peak bending strain, as a
 # fraction (0.02 = 2 %). Only PLA's repeated 2 % is established in the designs this library grew

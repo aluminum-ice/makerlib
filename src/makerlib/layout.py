@@ -11,6 +11,9 @@ from dataclasses import dataclass
 import numpy as np
 from solid2 import multmatrix, translate, union, mirror
 
+__all__ = ["AXES_2D", "place", "corners", "grid", "line", "polar", "mirror_copy", "Row", "row", "HexGrid", "hex_grid",
+           "orient"]
+
 
 AXES_2D = ("x", "y")
 

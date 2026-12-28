@@ -9,7 +9,7 @@ from solid2 import polygon, square
 
 from makerlib.knurl import knurl
 from makerlib.patterns import perforation
-from makerlib.shapes import lathe, rounded_cylinder
+from makerlib.shapes import chamfered_cylinder, lathe
 from makerlib.testing import manifold
 
 GOLDEN = [
@@ -126,7 +126,7 @@ def test_knurl_round_end(render):
     k = knurl(46, 20, count=36, depth=1.5, lead=138, v_angle=45.3, bottom=("round", 3), top=("chamfer", 1))
     assert _mesh_status(k) == ("NoError", True)
     a = render(k, "round", fn=64)
-    b = render(plain * rounded_cylinder(46, 20, bottom=3) * lathe([(0, 0), (30, 0), (30, 20 - 1 - 7), (23 - 1 + 7, 20), (0, 20)]),
+    b = render(plain * chamfered_cylinder(46, 20, bottom=("round", 3)) * lathe([(0, 0), (30, 0), (30, 20 - 1 - 7), (23 - 1 + 7, 20), (0, 20)]),
                "ref", fn=128)
     assert a.is_watertight and list(a.bounds.flatten()) == pytest.approx([-23, -23, 0, 23, 23, 20], abs=0.05)
     A, B = manifold(a), manifold(b)

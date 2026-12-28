@@ -70,7 +70,8 @@ def test_round_corners_any_outline(render):
 
 
 def test_stadium_and_tube(render):
-    s = render(ml.stadium(30, 6, 2), fn=256)
+    from solid2 import linear_extrude
+    s = render(linear_extrude(2)(ml.stadium_2d(30, 6)), fn=256)
     assert close(s.volume, (24 * 6 + math.pi * 9) * 2)
     t = render(ml.tube(10, 6, 4), fn=256)
     assert t.is_watertight and close(t.volume, math.pi / 4 * (100 - 36) * 4)
@@ -174,26 +175,7 @@ def test_slice_and_arrange(render):
     assert list(preview.bounds[1]) == pytest.approx([25, 45, 30])
 
 
-# ---------- 0.4: rounded_polygon, prism, row, magnets ----------
-def test_rounded_polygon_grow_matches_a_hull_of_circles(render):
-    from solid2 import circle, hull, linear_extrude, translate
-    tri = [(0, 0), (30, 0), (0, 30)]
-    grown = render(linear_extrude(2)(ml.rounded_polygon(tri, r=1)), "grown", fn=96)
-    ref = render(linear_extrude(2)(hull()(*[translate(p)(circle(r=1)) for p in tri])), "hull", fn=96)
-    assert grown.is_watertight and list(grown.bounds[0]) == pytest.approx([-1, -1, 0])
-    assert close(grown.volume, ref.volume, rel=1e-4)
-
-
-def test_rounded_polygon_keep_size_and_concave(render):
-    from solid2 import linear_extrude
-    kept = render(linear_extrude(1)(ml.rounded_polygon([(0, 0), (20, 0), (20, 10), (0, 10)], r=2, grow=False)), fn=256)
-    assert list(kept.bounds[1]) == pytest.approx([20, 10, 1])
-    assert close(kept.volume, 200 - 4 * 4 * (1 - math.pi / 4))
-    ell = [(0, 0), (20, 0), (20, 5), (5, 5), (5, 20), (0, 20)]         # concave L outline
-    m = render(linear_extrude(1)(ml.rounded_polygon(ell, r=1)), "ell")
-    assert m.is_watertight and list(m.bounds[1]) == pytest.approx([21, 21, 1])
-
-
+# ---------- 0.4: prism, row, magnets ----------
 def test_prism_axes(render):
     from solid2 import polygon
     tri = polygon([(0, 0), (10, 0), (0, 4)])                     # u up to 10, v up to 4
@@ -223,7 +205,7 @@ def test_magnet_pockets(render):
     assert ml.magnet_pocket_size((6, 2), "free", depth=3) == pytest.approx((6.5, 3.0))
     with pytest.raises(ValueError):
         ml.magnet_size("7x2")
-    block = ml.box([20, 20, 5])
+    block = ml.rounded_box([20, 20, 5], 0)
     top = render(block - ml.magnet_pocket("6x2").translate([10, 10, 5]), "top", fn=96)
     under = render(block - ml.magnet_pocket("6x2", from_below=True).translate([10, 10, 0]), "under", fn=256)
     pocket = math.pi * 3.05 ** 2 * 2.1
@@ -429,11 +411,11 @@ def ring_volume(size, R, r, outward):
 
 
 
-def test_round_ring(render):
+def test_edge_ring_round(render):
     size, R, ro, h = (40.0, 30.0), 5.0, 2.0, 10.0
     block = linear_extrude_(ml.rounded_rect(size, R, center=True), h)
-    top = render(block - ml.round_ring(size, R, ro).translate([0, 0, h]), "top", fn=96)
-    both = render(block - ml.round_ring(size, R, ro).translate([0, 0, h]) - ml.round_ring(size, R, ro, bottom=True),
+    top = render(block - ml.edge_ring(size, R, ("round", ro)).translate([0, 0, h]), "top", fn=96)
+    both = render(block - ml.edge_ring(size, R, ("round", ro)).translate([0, 0, h]) - ml.edge_ring(size, R, ("round", ro), face="bottom"),
                   "both", fn=96)
     full = render(block, "block", fn=96).volume
     removed = ring_volume(size, R, ro, outward=False)
@@ -441,24 +423,24 @@ def test_round_ring(render):
     assert close(full - both.volume, 2 * removed, rel=1e-2)
     assert list(top.extents) == pytest.approx([40, 30, 10], abs=1e-2)
     with pytest.raises(ValueError):
-        ml.round_ring(size, 1.0, 2.0)
+        ml.edge_ring(size, 1.0, ("round", 2.0))
     # the edge of a pocket: the material outside the outline is rounded
     plate = ml.rounded_box([60, 50, 6], 0).translate([-30, -25, 0])
     hole = linear_extrude_(ml.rounded_rect(size, R, center=True), 10).translate([0, 0, -2])
     sharp = render(plate - hole, "pocket", fn=96).volume
-    rounded = render(plate - hole - ml.round_ring(size, R, ro, inside=True).translate([0, 0, 6]), "pocket_r", fn=96)
+    rounded = render(plate - hole - ml.edge_ring(size, R, ("round", ro), side="inside").translate([0, 0, 6]), "pocket_r", fn=96)
     assert rounded.is_watertight and close(sharp - rounded.volume, ring_volume(size, R, ro, outward=True), rel=1e-2)
 
 
-def test_fillet_ring(render):
+def test_edge_ring_fillet(render):
     size, R, f = (40.0, 30.0), 5.0, 3.0
     base = ml.rounded_box([80, 70, 2], 0).translate([-40, -35, -2])
     wall = linear_extrude_(ml.rounded_rect(size, R, center=True), 10)
     plain = render(base + wall, "plain", fn=96)
-    filleted = render(base + wall + ml.fillet_ring(size, R, f), "fillet", fn=96)
+    filleted = render(base + wall + ml.edge_ring(size, R, ("round", -f)), "fillet", fn=96)
     assert filleted.is_watertight and len(filleted.split(only_watertight=False)) == 1
     assert close(filleted.volume - plain.volume, ring_volume(size, R, f, outward=True), rel=1e-2)
-    ring = render(ml.fillet_ring(size, R, f), "ring", fn=96)
+    ring = render(ml.edge_ring(size, R, ("round", -f)), "ring", fn=96)
     assert list(ring.extents[:2]) == pytest.approx([40 + 2 * f, 30 + 2 * f], abs=2e-2)
 
 
@@ -521,12 +503,12 @@ def test_lathe(render):
         ml.lathe([(0, 0), (-1, 1), (0, 2)])
 
 
-# ---------- 0.13: chamfer_ring, SnapPivot ----------
-def test_chamfer_ring(render):
+# ---------- 0.13: chamfered edges, SnapPivot ----------
+def test_edge_ring_chamfer(render):
     size, R, c, h = (40.0, 30.0), 5.0, 2.0, 10.0
     block = linear_extrude_(ml.rounded_rect(size, R, center=True), h)
     full = render(block, "block", fn=96).volume
-    cut = render(block - ml.chamfer_ring(size, R, c, bottom=True), "chamfered", fn=96)
+    cut = render(block - ml.edge_ring(size, R, c, face="bottom"), "chamfered", fn=96)
     lx, ly = size[0] - 2 * R, size[1] - 2 * R
     removed = c * c / 2 * (2 * (lx + ly) + 2 * math.pi * (R - c / 3))     # Pappus: the triangle's centroid path
     assert cut.is_watertight and close(full - cut.volume, removed, rel=1e-2)
@@ -534,15 +516,15 @@ def test_chamfer_ring(render):
     bottom = cut.vertices[np.abs(cut.vertices[:, 2]) < 1e-6]
     assert bottom[:, 0].max() == pytest.approx(20 - c, abs=0.02)           # the bottom face shrinks by c
     with pytest.raises(ValueError):
-        ml.chamfer_ring(size, 1.0, 2.0)
+        ml.edge_ring(size, 1.0, 2.0)
     # the floor of a pocket: chamfer the pocket's cutter, the slope stays inside the box
     box = ml.rounded_box([50, 40, 12], 6).translate([-25, -20, 0])
-    pocket = (linear_extrude_(ml.rounded_rect(size, R, center=True), 20) - ml.chamfer_ring(size, R, c, bottom=True))
+    pocket = (linear_extrude_(ml.rounded_rect(size, R, center=True), 20) - ml.edge_ring(size, R, c, face="bottom"))
     plain = render(box - linear_extrude_(ml.rounded_rect(size, R, center=True), 20).translate([0, 0, 2]), "p0", fn=96)
     sloped = render(box - pocket.translate([0, 0, 2]), "p1", fn=96)
     assert sloped.is_watertight and close(sloped.volume - plain.volume, removed, rel=1e-2)
     inside = render(box - linear_extrude_(ml.rounded_rect(size, R, center=True), 20).translate([0, 0, -2])
-                    - ml.chamfer_ring(size, R, c, inside=True).translate([0, 0, 12]), "inside", fn=96)
+                    - ml.edge_ring(size, R, c, side="inside").translate([0, 0, 12]), "inside", fn=96)
     assert inside.is_watertight and inside.bounds[1][2] == pytest.approx(12)
 
 
@@ -757,14 +739,15 @@ def test_screw_hole_teardrop(render):
 
 
 def test_magnet_pocket_teardrop(render):
+    from makerlib.shapes import _teardrop_rod
     plain = render(ml.magnet_pocket("6x2"), "mround", fn=96)
     tear = render(ml.magnet_pocket("6x2", teardrop="+y"), "mtear", fn=96)
     rad = 6.1 / 2
     assert tear.volume - plain.volume == pytest.approx(rad ** 2 * (1 - math.pi / 4) * (2.1 + ml.OVERSHOOT), rel=0.02)
     assert tear.bounds[1][1] == pytest.approx(rad * math.sqrt(2), abs=1e-3) and tear.bounds[0][1] == pytest.approx(-rad, abs=0.01)
-    assert "cylinder" in ml.teardrop_rod(5, 10).as_scad() and "polygon" in ml.teardrop_rod(5, 10, "-x").as_scad()
+    assert "cylinder" in _teardrop_rod(5, 10).as_scad() and "polygon" in _teardrop_rod(5, 10, "-x").as_scad()
     with pytest.raises(ValueError):
-        ml.teardrop_rod(5, 10, "up")
+        _teardrop_rod(5, 10, "up")
 
 
 def test_head_fits():
@@ -931,7 +914,7 @@ def test_chamfered_and_rounded_cylinders(render):
     m = render(ml.chamfered_cylinder(2 * R, h, bottom=1.0, top=0.5), "chamfered", fn=192)
     ring = lambda c: math.pi * c * c * (R - c / 3)                             # noqa: E731
     assert m.is_watertight and close(m.volume, math.pi * R * R * h - ring(1.0) - ring(0.5), rel=1e-3)
-    m = render(ml.rounded_cylinder(2 * R, h, top=1.5), "rounded", fn=192)
+    m = render(ml.chamfered_cylinder(2 * R, h, top=("round", 1.5)), "rounded", fn=192)
     a, cx = 1.5 ** 2 * (1 - math.pi / 4), 1.5 * (10 - 3 * math.pi) / (3 * (4 - math.pi))
     assert m.is_watertight and close(m.volume, math.pi * R * R * h - 2 * math.pi * (R - cx) * a, rel=1e-3)
     # ridged: the chamfer runs round the ridges too, and the first layer is one piece
@@ -945,7 +928,7 @@ def test_chamfered_and_rounded_cylinders(render):
         with pytest.raises(ValueError):
             ml.chamfered_cylinder(20, 6, **bad)
     with pytest.raises(ValueError):
-        ml.rounded_cylinder(20, 2, bottom=1.5, top=1.5)
+        ml.chamfered_cylinder(20, 2, bottom=("round", 1.5), top=("round", 1.5))
 
 
 def test_airtag_sizes():

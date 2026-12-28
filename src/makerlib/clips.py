@@ -10,8 +10,7 @@ Clips that hold round or flat objects, and the flexures (re-exported from makerl
                in makerlib.features since 0.23, still imported from here)
 
 From makerlib.flexures, imported here as before (0.22 had them in this module): SnapHook,
-snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
-SeamClip, seam_clip, bend_strain and fixed_fixed_strain.
+FlexTab, FlexStrip, DetentBeam, inset_slot, SpringClip and SeamClip.
 
 round_clip's ring flexes: it works out its bending strain with makerlib.flex (flex.c_ring) and
 refuses sizes over its limit, as every flexing block: by default PLA flexed again and again,
@@ -32,7 +31,9 @@ from .fit import EPS, OVERSHOOT, clearance, hole  # noqa: F401  (clearance: impo
 from .shapes import _BAND, _band, _corner_patch, _outside_circle, _round_end_patch, teardrop  # noqa: F401  (in shapes since 0.23)
 from .features import POLE_ENDS, pole_bore, pole_interface  # noqa: F401  (in features since 0.23)
 from .flexures import (_DIRECTIONS, DetentBeam, FlexStrip, FlexTab, SeamClip, SnapHook, SpringClip,  # noqa: F401
-                       bend_strain, fixed_fixed_strain, flex_tab, inset_slot, seam_clip, snap_hook, spring_clip)
+                       inset_slot)
+
+__all__ = ["u_clip", "opening_for", "round_clip", "round_clip_2d", "clip_interface"]
 
 
 def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: float = 25.4,
@@ -395,7 +396,7 @@ def _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, roo
     if opening is not None or opening_angle is not None:
         if wall is not None:
             return w, opening, opening_angle
-        limit = flex.block_limit(_ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers))
+        limit = flex._block_limit(_ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers))
         try:
             def over(t):
                 return _clip_strain(d, t, fit, opening, opening_angle, plate, opening_dir, root) > limit
@@ -409,7 +410,7 @@ def _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, roo
             lo, hi = (lo, mid) if over(mid) else (mid, hi)
         t = math.floor(lo * 1000) / 1000
         return (t if not over(t) else lo), opening, opening_angle
-    limit = flex.block_limit(_ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers))
+    limit = flex._block_limit(_ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers))
     top = 180.0 if root is None else min(180.0, 2 * float(root))
     try:
         def over(a):
@@ -427,7 +428,7 @@ def _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, roo
 
 
 def _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers):
-    """round_clip's strain check (flex.check_block: recorded, refused over its limit)."""
+    """round_clip's strain check (flex._check_block: recorded, refused over its limit)."""
     blk = _ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers,
                     numbers=(d, wall, fit, opening, opening_angle, plate, opening_dir, root))
     blk.check_strain(_clip_strain(d, wall, fit, opening, opening_angle, plate, opening_dir, root))

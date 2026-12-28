@@ -20,7 +20,7 @@ head chooses the pocket for the head:
     "countersink"  a 90 degree cone for a flat head
     "hex"          a hexagonal pocket (flats parallel to X) for a hex bolt's head or a nut: the
                    table's nut_af (ISO 4017 heads and ISO 4032 nuts share it, M2 to M8) + hex_fit,
-                   nut_h deep (head_h: a bolt head's, hex_head(size)[1], or your own)
+                   nut_h deep (head_h: a bolt head's, head_size(size, "hex")[1], or your own)
     "button"       a round pocket for an ISO 7380 button head, sunk `sink` mm below the face
     "socket"       a round pocket for an ISO 4762 socket head cap screw, sunk `sink` below the face
     "none"
@@ -42,9 +42,9 @@ import math
 from solid2 import cylinder, translate, hull, union
 
 from .fit import EPS, OVERSHOOT, clearance
-from .shapes import TEARDROP_POINTS, teardrop_rod as _rod
+from .shapes import TEARDROP_POINTS, _teardrop_rod
 
-__all__ = ["SCREWS", "HEADS", "SECURITY", "HEX_HEADS", "BUTTON_HEADS", "SOCKET_HEADS", "HEAD_ROOM", "hex_head",
+__all__ = ["SCREWS", "HEADS", "SECURITY", "HEX_HEADS", "BUTTON_HEADS", "SOCKET_HEADS", "HEAD_ROOM",
            "head_size", "FITS", "screw", "shank_d", "screw_hole", "screw_slot", "nut_trap", "BOLT_LENGTHS",
            "bolt_length", "head_fits", "screw_interface"]
 
@@ -104,14 +104,6 @@ SOCKET_HEADS = {"M2": (3.8, 2.0), "M2.5": (4.5, 2.5), "M3": (5.5, 3.0), "M4": (7
                 "M6": (10.0, 6.0)}                                   # ISO 4762: dk, k
 HEAD_ROOM = 0.5     # the pocket round a button or socket head: total, mm (snug, so pliers can't get in)
 _HEAD_FIT = "free"   # 0.23: the room is this fit's clearance, HEAD_ROOM by default, so a fit profile reaches it
-
-
-def hex_head(size: str) -> tuple[float, float]:
-    """A hex bolt's head (ISO 4017): (across flats, height) in mm."""
-    try:
-        return HEX_HEADS[size]
-    except KeyError:
-        raise ValueError(f"no hex head listed for {size!r}; known: {', '.join(HEX_HEADS)}") from None
 
 
 def head_size(size: str, head: str) -> tuple[float, float]:
@@ -185,15 +177,15 @@ def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=Non
         shank_d(size, fit)                                   # refuses a size with no insert
     if d is None:
         d = s["free_d"] if fit == "insert" else shank_d(size, fit)
-    shank = [translate([0, 0, bottom])(_rod(d, -bottom + OVERSHOOT, teardrop))]
+    shank = [translate([0, 0, bottom])(_teardrop_rod(d, -bottom + OVERSHOOT, teardrop))]
     pocket = []
     if fit == "insert":
         depth_i = s["insert_depth"]
-        pocket.append(translate([0, 0, -depth_i])(_rod(s["insert_d"], depth_i + OVERSHOOT, teardrop)))
+        pocket.append(translate([0, 0, -depth_i])(_teardrop_rod(s["insert_d"], depth_i + OVERSHOOT, teardrop)))
     if head == "counterbore":
         hd = s["head_d"] if head_d is None else head_d
         hh = s["head_h"] if head_h is None else head_h
-        pocket.append(translate([0, 0, -hh])(_rod(hd, hh + OVERSHOOT, teardrop)))
+        pocket.append(translate([0, 0, -hh])(_teardrop_rod(hd, hh + OVERSHOOT, teardrop)))
     elif head == "countersink":
         csk = s["csk_d"] if head_d is None else head_d
         cone_h = (csk - d) / 2 if head_h is None else head_h  # 90 degrees unless a depth is given
@@ -207,7 +199,7 @@ def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=Non
         dk, k = head_size(size, head)
         hd = dk + clearance(_HEAD_FIT) if head_d is None else head_d
         hh = k + sink if head_h is None else head_h
-        pocket.append(translate([0, 0, -hh])(_rod(hd, hh + OVERSHOOT, teardrop)))
+        pocket.append(translate([0, 0, -hh])(_teardrop_rod(hd, hh + OVERSHOOT, teardrop)))
     elif head != "none":
         raise ValueError(f"head must be one of {HEADS}")
     return shank, pocket
@@ -297,7 +289,7 @@ def head_fits(size: str, bore: float, head: str = "counterbore", margin: float =
         raise ValueError(f"head must be one of {HEADS}")
     s = screw(size)
     if head == "hex":                                       # across corners
-        across = hex_head(size)[0] * 2 / math.sqrt(3)
+        across = head_size(size, "hex")[0] * 2 / math.sqrt(3)
     elif head in ("button", "socket"):
         across = head_size(size, head)[0]
     else:

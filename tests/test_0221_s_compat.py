@@ -100,8 +100,8 @@ def test_knuckle_hinge(old, kw):
 SLIDE = dict(d=6, h=12, barb=0.4, release=90, fit="slide")
 
 
-@pytest.mark.parametrize("kw, old_kw", [(dict(h=9, arm="tip"), {}),            # 0.25: the default h is 12; no grace
-                                         (dict(SLIDE, arm="tip"), SLIDE)])
+@pytest.mark.parametrize("kw, old_kw", [(dict(h=9, max_strain=0.03), {}),      # 0.25: the default h is 12; no grace
+                                         (dict(SLIDE, max_strain=0.03), SLIDE)])
 def test_snap_peg_geometry(old, kw, old_kw):
     a, b = ml.SnapPeg(**kw), old.SnapPeg(**old_kw)
     same(a.peg(), b.peg())

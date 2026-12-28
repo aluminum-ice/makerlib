@@ -60,11 +60,10 @@ from solid2 import rotate_extrude, translate, circle
 from .fit import OVERSHOOT, clearance
 from .shapes import lathe
 
-__all__ = ["INCH", "AS568", "ISO3601_G", "SQUEEZE_RANGE", "FILL_MAX", "FILL_TARGET", "STRETCH_MAX",
-           "MIN_SQUEEZE_MM", "GLAND_KINDS", "PRESSURES", "ORing", "oring", "pick_ring",
+__all__ = ["AS568", "ISO3601_G", "SQUEEZE_RANGE", "GLAND_KINDS", "PRESSURES", "ORing", "oring", "pick_ring",
            "stretch_thinning", "ORingGland", "FlatGasket"]
 
-INCH = 25.4
+_INCH = 25.4
 
 # SAE AS568 inside diameter and cross-section (inches), as eFunda tabulates the standard.
 _AS568_CS = {0: 0.070, 1: 0.103, 2: 0.139, 3: 0.210}
@@ -114,10 +113,10 @@ ISO3601_G = {d: cs for ds, cs in _G for d in ds}
 
 # Parker ORD 5700: the rules (fractions)
 SQUEEZE_RANGE = (0.15, 0.30)       # static: about 15 % (radial, Chart 4-2 starts at 16 %) to 30 % (section 3.6)
-FILL_MAX = 0.85                    # section 3.7: 60-85 %
-FILL_TARGET = 0.75                 # section 3.7: the optimum
-STRETCH_MAX = 0.05                 # sections 3.3 and 3.5
-MIN_SQUEEZE_MM = 0.2               # section 3.6: about 0.2 mm (.007 in) whatever the section
+_FILL_MAX = 0.85                    # section 3.7: 60-85 %
+_FILL_TARGET = 0.75                 # section 3.7: the optimum
+_STRETCH_MAX = 0.05                 # sections 3.3 and 3.5
+_MIN_SQUEEZE_MM = 0.2               # section 3.6: about 0.2 mm (.007 in) whatever the section
 GLAND_KINDS = ("face", "piston", "rod")
 PRESSURES = ("external", "internal")
 
@@ -166,7 +165,7 @@ def oring(spec) -> ORing:
             raise ValueError(f"AS568-{dash} isn't in the table (it has -004 to -050, -102 to -178, -201 to -284, "
                              "-309 to -349)")
         i, c = AS568[dash]
-        return ORing(round(i * INCH, 3), round(c * INCH, 3), f"AS568-{dash}", "SAE AS568 (eFunda)")
+        return ORing(round(i * _INCH, 3), round(c * _INCH, 3), f"AS568-{dash}", "SAE AS568 (eFunda)")
     m = re.fullmatch(r"(\d+(?:[.,]\d+)?)[X×*](\d+(?:[.,]\d+)?)", s)
     if not m:
         raise ValueError(f"an O-ring is 'AS568-214', '214' or 'ID x CS' in mm ('18x2.5'), not {spec!r}")
@@ -183,7 +182,7 @@ def pick_ring(d: float, kind: str = "face", cs: float | None = None, series: str
     """The standard ring for a gland at diameter d (mm): for "face" the groove's inside diameter
     (pressure="external") or outside diameter ("internal"); for "piston" the bore it seals in; for
     "rod" the rod. It takes the ring that needs the least stretch or squeezing round, within
-    STRETCH_MAX, of cross-section cs if given (mm, to 0.05), from series "AS568", "ISO" or "any".
+    5 % stretch, of cross-section cs if given (mm, to 0.05), from series "AS568", "ISO" or "any".
 
         pick_ring(20.6, "piston", cs=2.62)       # a ring for a 20.6 bore
     """
@@ -206,10 +205,10 @@ def pick_ring(d: float, kind: str = "face", cs: float | None = None, series: str
         elif kind == "piston":                     # the groove floor ~ the bore less two cross-sections
             floor = d - 2 * r.cs * (1 - 0.2)
             st = floor / r.id - 1
-            err = math.inf if not 0 <= st <= STRETCH_MAX else st
+            err = math.inf if not 0 <= st <= _STRETCH_MAX else st
         else:                                      # rod: the ring's inside stretched onto the rod
             st = d / r.id - 1
-            err = math.inf if not 0 <= st <= STRETCH_MAX else st
+            err = math.inf if not 0 <= st <= _STRETCH_MAX else st
         if err < math.inf and (best is None or err < best[0]):
             best = (err, r)
     if best is None or (kind == "face" and best[0] > 0.02):
@@ -232,7 +231,7 @@ def stretch_thinning(stretch: float) -> float:
 @dataclass
 class ORingGland:
     """A groove for one O-ring (`ring`: an ORing or a name for oring()), sized for `squeeze` (None:
-    the middle of the kind's range: 0.25 for a face, 0.20 radial) and FILL_TARGET, and checked
+    the middle of the kind's range: 0.25 for a face, 0.20 radial) and a 75 % fill, and checked
     against squeeze_range, fill_max and stretch_max (refused outside them, saying what to change).
 
     kind      "face", "piston" or "rod" (see the module docstring), with:
@@ -240,7 +239,7 @@ class ORingGland:
     rod       "rod": the diameter of the rod the ring seals on (mm)
     pressure  "face": "external" (the default) or "internal": which wall the ring rests on
     gap       "face": how far apart the two faces stop (mm; 0: they meet on the land, the hard stop)
-    width     the groove's width (mm), instead of the one FILL_TARGET gives
+    width     the groove's width (mm), instead of the one a 75 % fill gives
     land      "face": the flat each side of the groove where the faces meet (only reported, and
               used by land_d(); the part must have it)
     seat_stretch  "face", pressure "external" (makerlib 0.24): stretch the ring onto the groove's
@@ -266,8 +265,8 @@ class ORingGland:
     gap: float = 0.0
     width: float | None = None
     land: float = 1.5
-    fill_max: float = FILL_MAX
-    stretch_max: float = STRETCH_MAX
+    fill_max: float = _FILL_MAX
+    stretch_max: float = _STRETCH_MAX
     squeeze_range: tuple = SQUEEZE_RANGE
     seat_stretch: float | None = None
     o: ORing = field(init=False, repr=False)
@@ -301,7 +300,7 @@ class ORingGland:
             self.depth = self.height - self.gap
             if self.depth <= 0:
                 raise ValueError(f"gap {self.gap} leaves no groove: the gland must be {self.height:.2f} high")
-            w = o.area / (FILL_TARGET * self.height) if self.width is None else float(self.width)
+            w = o.area / (_FILL_TARGET * self.height) if self.width is None else float(self.width)
             self.width = w
             if self.pressure == "external":
                 gid = o.id * (1 + self.stretch)
@@ -328,7 +327,7 @@ class ORingGland:
             if self.stretch < 0:
                 raise ValueError(f"{o.name} is loose on its groove ({d_f:.2f} floor, ring ID {o.id:g}): it would "
                                  "fall out; take a ring with a smaller inside diameter (pick_ring)")
-            self.width = o.area / (FILL_TARGET * self.height) if self.width is None else float(self.width)
+            self.width = o.area / (_FILL_TARGET * self.height) if self.width is None else float(self.width)
         else:
             if self.rod is None or self.bore is not None:
                 raise ValueError("a rod gland needs rod= (the rod it seals on), and no bore")
@@ -340,7 +339,7 @@ class ORingGland:
             self.height = self.cs_eff * (1 - self.squeeze)
             self.depth = self.height
             self.groove_id, self.groove_od = self.rod, self.rod + 2 * self.height
-            self.width = o.area / (FILL_TARGET * self.height) if self.width is None else float(self.width)
+            self.width = o.area / (_FILL_TARGET * self.height) if self.width is None else float(self.width)
         if self.stretch > self.stretch_max + 1e-9:
             raise ValueError(f"{o.name} would be stretched {self.stretch:.1%} (over {self.stretch_max:.0%}, Parker "
                              "ORD 5700 3.3): take a ring with a bigger inside diameter (pick_ring)")
@@ -348,8 +347,8 @@ class ORingGland:
         if self.fill > self.fill_max + 1e-9:
             raise ValueError(f"the ring fills {self.fill:.0%} of its gland (over {self.fill_max:.0%}, Parker ORD 5700 "
                              f"3.7): make the groove wider than {o.area / (self.fill_max * self.height):.2f}")
-        if self.squeeze * self.cs_eff < MIN_SQUEEZE_MM - 1e-9:
-            raise ValueError(f"a {self.squeeze * self.cs_eff:.2f} mm squeeze is under {MIN_SQUEEZE_MM} mm (Parker "
+        if self.squeeze * self.cs_eff < _MIN_SQUEEZE_MM - 1e-9:
+            raise ValueError(f"a {self.squeeze * self.cs_eff:.2f} mm squeeze is under {_MIN_SQUEEZE_MM} mm (Parker "
                              "ORD 5700 3.6): take a thicker ring or more squeeze")
         if self.kind != "face" and (self.gap or self.land != 1.5):
             raise ValueError("gap and land are for a face gland")
@@ -444,8 +443,8 @@ class FlatGasket:
     fit: str | float = "snug"                 # 0.2 (0.23: the named fit, so a fit profile reaches it)
     pressure: str = "external"
     width: float | None = None
-    fill_target: float = FILL_MAX
-    fill_max: float = FILL_MAX
+    fill_target: float = _FILL_MAX
+    fill_max: float = _FILL_MAX
     squeeze_range: tuple = SQUEEZE_RANGE
 
     def __post_init__(self):
@@ -475,8 +474,8 @@ class FlatGasket:
         if self.fill > self.fill_max + 1e-9:
             raise ValueError(f"the gasket fills {self.fill:.0%} of its recess (over {self.fill_max:.0%}): make the "
                              "recess wider or the gasket narrower")
-        if self.t * self.squeeze < MIN_SQUEEZE_MM - 1e-9:
-            raise ValueError(f"{self.t * self.squeeze:.2f} mm of squeeze is under {MIN_SQUEEZE_MM} mm: make it thicker")
+        if self.t * self.squeeze < _MIN_SQUEEZE_MM - 1e-9:
+            raise ValueError(f"{self.t * self.squeeze:.2f} mm of squeeze is under {_MIN_SQUEEZE_MM} mm: make it thicker")
 
     def recess(self):
         """The recess's cutting tool: z = 0 down to -depth, OVERSHOOT up."""

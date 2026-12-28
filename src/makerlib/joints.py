@@ -24,7 +24,7 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
 """
 from __future__ import annotations
 import math
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 from solid2 import cube, translate, rotate, offset, linear_extrude, union, polygon, polyhedron, mirror, square
 
 from . import flex as _flex
@@ -36,26 +36,11 @@ from ._points import _area, _inset, ring_sides
 from .flexures import SnapPeg  # noqa: F401  (moved to flexures in 0.23)
 from .slidekey import GENDERS, KEY_ENDS, SlideKey, _convex_polyhedron, _wedge  # noqa: F401  (moved to slidekey in 0.23)
 
+__all__ = ["PanelGroove", "WallScrews", "edge_band", "LipJoint", "SplitLip", "CLEAR_SIDES", "mate", "TongueGroove",
+           "Dovetail"]
+
 
 # ---------------------------------------------------------------- panel groove
-def groove_width(panel_t: float, fit: str | float = "groove") -> float:
-    return slot(panel_t, fit)
-
-
-def panel_thickness(groove_w: float, fit: str | float = "groove") -> float:
-    return groove_w - clearance(fit)
-
-
-def groove_ring(outer, width: float, depth: float):
-    """Rectangular ring cutter (corner-anchored at the outer corner) from z = 0 up to depth + OVERSHOOT,
-    made as one 2D ring extruded once (since 0.24)."""
-    x, y = outer
-    ring = square([x, y])
-    if x > 2 * width and y > 2 * width:
-        ring -= translate([width, width])(square([x - 2 * width, y - 2 * width]))
-    return linear_extrude(depth + OVERSHOOT)(ring)
-
-
 @dataclass
 class PanelGroove:
     outer: tuple                 # outer size of the groove ring (x, y)
@@ -66,10 +51,16 @@ class PanelGroove:
 
     def __post_init__(self):
         if self.width is None:
-            self.width = groove_width(self.panel_t, self.fit)
+            self.width = slot(self.panel_t, self.fit)
 
     def cutter(self):
-        return groove_ring(self.outer, self.width, self.depth)
+        """The groove's cutter: the ring as one 2D shape extruded once, corner-anchored at its outer
+        corner, from z = 0 (the groove's floor) up to depth + OVERSHOOT."""
+        (x, y), w = self.outer, self.width
+        ring = square([x, y])
+        if x > 2 * w and y > 2 * w:                       # else the groove takes it all: a plain block
+            ring -= translate([w, w])(square([x - 2 * w, y - 2 * w]))
+        return linear_extrude(self.depth + OVERSHOOT)(ring)
 
     def panel(self, length: float, height: float):
         """A flat panel (printed flat: length along X, height along Y, thickness along Z)."""
@@ -92,7 +83,6 @@ class WallScrews:
     fit: str = "grip"
     d: float | None = None             # override the hole diameter (your inky case uses 2.5)
     head: str = "none"
-    meta: dict = field(default_factory=dict)
 
     @staticmethod
     def spaced(start: float, end: float, z: float, n: int = 2, inset: float = 10.0, **kw) -> "WallScrews":
@@ -581,7 +571,6 @@ class SplitLip(LipJoint):
 
 # ---------------------------------------------------------------- part and hole from one outline
 CLEAR_SIDES = ("hole", "part", "both")
-MATE_SIDES = CLEAR_SIDES            # mate's name for them (storage.FIT_SIDES is DrawerFit's)
 
 
 def _split_clearance(fit: str | float, clear: str) -> tuple:
