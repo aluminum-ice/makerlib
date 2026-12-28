@@ -20,10 +20,10 @@ import math
 import warnings
 from dataclasses import dataclass
 
-from solid2 import cylinder, hull, intersection, polygon, polyhedron, rotate_extrude, union
+from solid2 import cylinder, hull, intersection, polygon, rotate_extrude, union
 
-from .fit import EPS, OVERSHOOT, clearance
-from .shapes import arc_points, lathe
+from .fit import OVERSHOOT, clearance
+from .shapes import arc_points, lathe, loft
 
 __all__ = ["LOCLINE", "NUBS", "LocLine", "twisted_vanes"]
 
@@ -213,66 +213,6 @@ class LocLine:
                 "ball_d_mm_assumed": list(LOCLINE[self.size]["ball_d"])}
 
 
-def _vane(xs, t2, levels):
-    """One vane as a polyhedron: its section, the strip from x = xs[0] to xs[-1] (along the
-    vane) and y = -t2 to t2, turned to `angle` degrees at each (z, angle) of levels; every point
-    on the helicoid, so the vane is as thick at its tip as at its root."""
-    pts, faces = _vane_mesh(xs, t2, levels)
-    return polyhedron(points=pts, faces=faces)
-
-
-def _vane_mesh(xs, t2, levels):
-    """_vane's points and faces (clockwise seen from outside)."""
-    k = len(xs)
-    pts = []
-    for z, a in levels:
-        c, s = math.cos(math.radians(a)), math.sin(math.radians(a))
-        for x in xs:
-            for y in (-t2, t2):
-                pts.append((x * c - y * s, x * s + y * c, z))
-
-    def v(level, i, side):
-        return (level * k + i) * 2 + side
-
-    faces = []
-    for lv in range(len(levels) - 1):
-        for i in range(k - 1):
-            a, b, c2, d = v(lv, i, 0), v(lv, i + 1, 0), v(lv + 1, i + 1, 0), v(lv + 1, i, 0)
-            faces += [[a, b, c2], [a, c2, d]]
-            a, b, c2, d = v(lv, i, 1), v(lv + 1, i, 1), v(lv + 1, i + 1, 1), v(lv, i + 1, 1)
-            faces += [[a, b, c2], [a, c2, d]]
-        for i, flip in ((0, True), (k - 1, False)):
-            q = [v(lv, i, 1), v(lv + 1, i, 1), v(lv + 1, i, 0), v(lv, i, 0)]
-            q = q[::-1] if flip else q
-            faces += [[q[0], q[1], q[2]], [q[0], q[2], q[3]]]
-    last = len(levels) - 1
-    ring = [v(0, i, 0) for i in range(k)] + [v(0, i, 1) for i in reversed(range(k))]
-    faces.append(ring[::-1])
-    faces.append([q + last * k * 2 for q in ring])
-    return pts, [f[::-1] for f in faces]                              # clockwise seen from outside
-
-
-def _vanes_apart(n: int, thickness: float, r: float) -> bool:
-    """Whether n vanes `thickness` thick, evenly spaced, that start r from the axis stand clear of
-    each other: their nearest corners (at r, where neighbours come closest) are at least
-    max(EPS, thickness / 10) apart."""
-    if n < 2 or r <= 0:
-        return False
-    gap = 2 * math.pi / n - 2 * math.atan2(thickness / 2, r)
-    return gap > 0 and 2 * math.hypot(r, thickness / 2) * math.sin(gap / 2) >= max(EPS, thickness / 10)
-
-
-def _one_polyhedron(meshes):
-    """Several closed meshes [(points, faces), ...] as one polyhedron with a shell each (for
-    solids that don't touch: OpenSCAD takes it as their union, without a CGAL union)."""
-    pts, faces = [], []
-    for p, f in meshes:
-        off = len(pts)
-        pts += p
-        faces += [[q + off for q in face] for face in f]
-    return polyhedron(points=pts, faces=faces)
-
-
 def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_rate: float | None = None,
                   twist: float | None = None, straight: tuple[float, float] | None = None, start_angle: float = 0.0,
                   hand: str = "right", envelope=None, r_in: float = 0.0, step: float = 1.0,
@@ -294,17 +234,14 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
                  the wall they stand in, and the core they stop short of. A profile also trims
                  the vanes' section to the radii it spans (and carries it past an r_in or r_out
                  that meets its own, so it cuts the vanes cleanly)
-    step         the most the section turns between two slices (degrees). OpenSCAD makes each
-                 slice a ruled solid between the section's corners, so each vane's long sides
-                 carry a corner every `seg` mm (default: what keeps the vane within 1 % of its
-                 thickness, about 1.7 mm for 1.5 thick at 1 degree): a twisted vane keeps its
-                 thickness however long it is
+    step         the most the section turns between two slices (degrees). Each vane is a loft of its
+                 section, whose long sides carry a corner every `seg` mm (default: what keeps
+                 the vane within 1 % of its thickness, about 1.7 mm for 1.5 thick at 1 degree):
+                 a twisted vane keeps its thickness however long it is
     seg          that spacing (mm) instead
 
     Prints upright without support while the vanes lean no more than 45 degrees from the axis:
-    r_out * twist_rate * pi / 180 <= 1. Vanes that stand clear of each other (their section starts
-    far enough from the axis) are one polyhedron with a shell each, so OpenSCAD needs no union of
-    them (0.23: the same solid, about half the render time); vanes that touch are unioned.
+    r_out * twist_rate * pi / 180 <= 1.
 
         twisted_vanes(5, 1.5, 12.4, 44.5, twist_rate=4.38, straight=(0, 11.5), start_angle=72.1, hand="left")
     """
@@ -333,11 +270,6 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
         hi_r = r_out if r_out < max(rs) - 1e-9 else max(rs) + thickness
         if hi_r <= lo_r:
             raise ValueError("the envelope leaves no room for the vanes between r_in and r_out")
-    if seg is None:                                      # a ruled strip strays seg * turn / 4 from the helicoid
-        seg = max(0.1, 0.02 * thickness / max(math.radians(step), 1e-9))
-    k = max(1, math.ceil((hi_r - lo_r) / seg))
-    xs = [lo_r + (hi_r - lo_r) * i / k for i in range(k + 1)]
-
     def theta(z):                                        # the first vane's angle at height z (degrees)
         return start_angle + rate * (min(z, z0) - z0 + max(z, z1) - z1)
 
@@ -346,14 +278,15 @@ def twisted_vanes(n: int, thickness: float, r_out: float, length: float, twist_r
         if zb - za > 1e-9:
             m = 1 if (za, zb) == (z0, z1) else max(1, math.ceil(abs(rate) * (zb - za) / step))
             zs += [za + (zb - za) * j / m for j in range(1, m + 1)]
-    meshes = [_vane_mesh(xs, thickness / 2, [(z, theta(z) + 360 * j / n) for z in zs]) for j in range(n)]
-    if _vanes_apart(n, thickness, lo_r):
-        vanes = _one_polyhedron(meshes)                  # 0.23: no CGAL union of vanes that don't touch
-    else:
-        vanes = [polyhedron(points=p, faces=f) for p, f in meshes]
-        if r_in == 0 and lo_r == 0:
-            vanes.append(cylinder(d=thickness, h=length))
-        vanes = vanes[0] if len(vanes) == 1 else union()(*vanes)
+    # a ruled side seg long strays seg * turn / 4 from the helicoid in a slice that turns by `turn`
+    turn = max(abs(math.radians(theta(b) - theta(a))) for a, b in zip(zs, zs[1:]))
+    tol = 0.005 * thickness if seg is None else seg * turn / 4
+    t2 = thickness / 2
+    strip = [(lo_r, -t2), (hi_r, -t2), (hi_r, t2), (lo_r, t2)]
+    vanes = [loft(strip, length, twist=lambda t, a=360 * j / n: theta(t * length) + a, levels=zs, tol=tol) for j in range(n)]
+    if r_in == 0 and lo_r == 0:
+        vanes.append(cylinder(d=thickness, h=length))         # where they meet on the axis
+    vanes = vanes[0] if len(vanes) == 1 else union()(*vanes)
     if envelope is None:
         return vanes
     env = lathe(envelope) if isinstance(envelope, (list, tuple)) else envelope

@@ -15,8 +15,8 @@ from makerlib.features import PegKnob, bore
 from makerlib.fit import OVERSHOOT
 from makerlib.joints import LipJoint, SplitLip, WallScrews, edge_band, mate
 from makerlib.slidekey import SlideKey, _bump_pts
-from makerlib.storage import DrawerFit, hex_profile
-from makerlib.shapes import rounded_rect
+from makerlib.storage import DrawerFit
+from makerlib.shapes import hex_profile, rounded_rect
 
 
 # ---------------------------------------------------------------- SlideKey's new home
@@ -87,8 +87,6 @@ def test_lipjoint_refusals_kept():
         split.recess(20)
     with pytest.raises(ValueError, match="use masks"):
         split.ring(12)
-    with pytest.raises(ValueError, match="without them use recess"):
-        LipJoint(outline()).masks(20)
     with pytest.raises(ValueError, match="needs stretches"):
         SplitLip(outline())
     with pytest.raises(ValueError, match="stretches or swap"):

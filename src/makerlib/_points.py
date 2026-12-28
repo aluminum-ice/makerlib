@@ -9,10 +9,10 @@ CSG (private: the public blocks are in shapes, paths, storage, patterns...).
 
 Ring stacks: `rings` rings of m points each, ring k's point j at index k * m + j of the vertex
 list. Two face conventions, both closed and outward:
-  flip=False  the rings counter-clockwise seen from above (a loft: shapes.loft, _star_solid,
-              storage's and PegKnob's lofts): sides [a, b, b1], [a, b1, a1] (a = ring k point j, b = ring
-              k + 1 point j, a1/b1 the next point), the bottom cap counter-clockwise
-              list(range(m)) and the top one reversed;
+  flip=False  the rings counter-clockwise seen from above (a loft: shapes.loft, _star_solid):
+              sides [a, b, b1], [a, b1, a1] (a = ring k point j, b = ring k + 1 point j,
+              a1/b1 the next point), the bottom cap counter-clockwise list(range(m)) and the
+              top one reversed;
   flip=True   the other hand (paths.sweep_path's points sweep): every face reversed.
 """
 from __future__ import annotations

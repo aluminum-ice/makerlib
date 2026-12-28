@@ -1,6 +1,5 @@
-"""0.23 track H: twisted vanes that don't touch as one polyhedron, the recipe's build split into a
-record builder and a render step (each STL fingerprinted once, bodies counted without splitting),
-facets(), the numpy fingerprint, the "pip" fit and FIT_NAMES, the fit-derived defaults, testing.render
+"""0.23 track H: the recipe's build split into a record builder and a render step (each STL
+fingerprinted once, bodies counted without splitting), facets(), the numpy fingerprint, the "pip" fit and FIT_NAMES, the fit-derived defaults, testing.render
 through with_fn, and each module's __all__. All of it leaves every part's geometry as in 0.22.1."""
 import importlib
 import json
@@ -13,53 +12,11 @@ from solid2 import cube, cylinder
 
 import makerlib as ml
 from makerlib import fit as F
-from makerlib import hose, meshid, recipe as R, testing as T
+from makerlib import meshid, recipe as R, testing as T
 from makerlib.meshid import stl_fingerprint
 from test_snaps import old_makerlib
 
 needs_openscad = pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
-
-
-# ---------------------------------------------------------------- twisted vanes
-def test_vanes_apart():
-    assert hose._vanes_apart(5, 1.5, 1.476)                  # the 1/2 in nozzle's fins: one polyhedron
-    assert not hose._vanes_apart(5, 1.2, 0.526)              # the 1/4 in nozzle's: they overlap near the axis
-    assert not hose._vanes_apart(4, 1.0, 0.0)                # they meet on the axis
-    assert not hose._vanes_apart(1, 1.0, 5.0)                # one vane: nothing to join
-    # six 1 mm vanes: at r 0.9 their nearest corners are 0.03 apart (under t / 10), at r 2 1.1
-    assert not hose._vanes_apart(6, 1.0, 0.9) and hose._vanes_apart(6, 1.0, 2.0)
-
-
-def _shells(obj):
-    return obj._name == "polyhedron"
-
-
-def test_vanes_one_polyhedron_when_apart():
-    env = [(4, 0), (8, 0), (8, 20), (4, 20)]                 # the section runs from r 2.5
-    v = hose.twisted_vanes(5, 1.5, 8, 20, twist_rate=4, straight=(0, 5), envelope=env)
-    assert v._name == "intersection" and _shells(v._children[0])
-    # overlapping near the axis, or meeting on it: the union as before
-    assert hose.twisted_vanes(5, 1.5, 8, 20, twist_rate=4, r_in=0.5)._children[0]._name == "polyhedron"
-    assert hose.twisted_vanes(5, 1.5, 8, 20, twist_rate=4, r_in=0.5)._name == "union"
-    assert hose.twisted_vanes(3, 1.5, 8, 20, twist_rate=4)._name == "union"
-    assert hose.twisted_vanes(1, 1.5, 8, 20, twist_rate=4, r_in=2)._name == "polyhedron"
-
-
-@needs_openscad
-def test_vanes_same_solid_as_a_union(tmp_path):
-    """The one polyhedron and the union of the n vanes (0.22.1's construction) render the same STL."""
-    kw = dict(twist_rate=6, straight=(0, 4), hand="left", envelope=[(2.0, 0), (7, 0), (7, 12), (2.0, 12)])
-    merged = hose.twisted_vanes(4, 1.2, 7, 12, **kw)
-    old = old_makerlib(_factory(tmp_path), "v0.22.1")
-    was = old.hose.twisted_vanes(4, 1.2, 7, 12, **kw)
-    assert was._children[0]._name == "union" and merged._children[0]._name == "polyhedron"
-    fps = []
-    for name, obj in (("merged", merged), ("union", was)):
-        scad, stl = tmp_path / f"{name}.scad", tmp_path / f"{name}.stl"
-        scad.write_text(R.with_fn(obj, 32).as_scad())
-        R.render(scad, stl)
-        fps.append(stl_fingerprint(stl))
-    assert fps[0] == fps[1]
 
 
 class _factory:
@@ -312,7 +269,8 @@ def test_star_import_unchanged(tmp_path):
                          "fillet_ring", "fixed_fixed_strain", "flex_tab", "groove_ring", "groove_width", "hex_head",
                          "panel_thickness", "peg_knob", "pip_clearance", "rail_geometry", "rail_interface",
                          "round_ring", "rounded_cylinder", "rounded_polygon", "seam_clip", "slide_rail", "snap_hook",
-                         "spine_bin", "spine_tray", "spring_clip", "stadium", "taper_factor", "teardrop_rod"}
+                         "spine_bin", "spine_tray", "spring_clip", "stadium", "taper_factor", "teardrop_rod",
+                         "screw_slot"}                    # design 0027: screw_hole(slot_to=)
 
 
 def test_interface_records_have_id_and_type():

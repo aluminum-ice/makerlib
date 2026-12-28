@@ -52,8 +52,7 @@ ROUND = [
     dict(d=10, wall=2.5, fit=0, opening_angle=129, opening_dir=115.5, lip=dict(length=5, angle=60, t=2),
          plate=dict(w=30, t=1, face=6)),
     dict(d=10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2),
-         outside=dict(out=2.6, walls=((270, 3), (0, 2))), plate=dict(w=30, t=1, face=6, ends="round", flush=True),
-         web_r=7, neck_r=3.5, jaw_r=0.65),
+         outside=dict(out=2.6, walls=((270, 3), (0, 2))), plate=dict(w=30, t=1, face=6, ends="round", flush=True)),
 ]
 
 

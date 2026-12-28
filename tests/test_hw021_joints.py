@@ -18,7 +18,7 @@ def shared(a, b):
 # ---------------------------------------------------------------- TongueGroove
 def test_straight_tongue_tip(render):
     """The Flipper case's tongue: 1.5 at its foot, 0.4 at its top, straight for its last 0.24."""
-    kw = dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9, squeeze=0.0)
+    kw = dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9)
     plain, tip = TongueGroove(**kw), TongueGroove(**kw, tip_h=0.24)
     a = render(plain.tongue((60, 40), 5), "t0", fn=64)
     b = render(tip.tongue((60, 40), 5), "t1", fn=64)
@@ -140,8 +140,8 @@ def test_stretches_refuse():
         stretch_joint().recess(20)
     with pytest.raises(ValueError, match="masks"):
         stretch_joint().ring(20)
-    with pytest.raises(ValueError, match="recess"):
-        LipJoint(OUTLINE).masks(10)
+    with pytest.raises(ValueError, match="owner=.upper"):
+        LipJoint(OUTLINE, wall=3, swap=LEFT).masks(10)
     with pytest.raises(ValueError, match="owner"):
         LipJoint(OUTLINE, stretches=[dict(region=LEFT, owner="top")])
     with pytest.raises(ValueError, match="not both"):

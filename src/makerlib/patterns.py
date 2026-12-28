@@ -412,6 +412,10 @@ def perforation(outline2d, hole: str = "hex", size=8.0, size_is: str = "corners"
     """A field of holes through a plate (a grille, a vented lid, a strainer), clipped to an outline
     inset by `border` and kept off `keepouts`, with its hole count and open area.
 
+    Use it for holes right through: air, water or light, or where the open area counts. For the
+    same with even bars in triangles, fitted to the field, use kumiko; for lines on a face that
+    stays closed, pattern_fill (surface).
+
     Frame: the outline lies in the xy plane; the cutter's entry surface is z = 0 and it goes down
     through `depth` (overshooting both faces), like the other cutters: translate it to the plate's
     top face. For holes in a wall, lay the outline out in the wall's plane and rotate the cutter
@@ -533,6 +537,11 @@ def kumiko(outline2d, pattern: str = "asanoha", side: float = 8.0, bar: float = 
            partial: bool = True, min_web: float = 0.6, depth: float = 2.0) -> Perforation:
     """A kumiko lattice cut through a plate: a grid of equilateral triangles, each cut into holes
     by the pattern, every bar the same width. Returns a Perforation, like perforation().
+
+    Use it where the bars are what you see, or where whole cells must meet the edges (fit=); for a
+    plain grille, perforation. For the same lattice as lines on a closed face, use pattern_fill's
+    "asanoha": its cells can be cut through too, but it has no hole count and leaves the slivers
+    at the border that kumiko drops (min_web).
 
     Frame: as perforation(): the outline in the xy plane, the cutter's entry surface at z = 0 going
     down through `depth`.

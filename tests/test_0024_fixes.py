@@ -16,7 +16,7 @@ def test_an_insert_takes_no_head_pocket(head):
     with pytest.raises(ValueError, match="flush with the face.*head='none'"):
         ml.screw_hole("M3", 10, fit="insert", head=head)
     with pytest.raises(ValueError, match="flush with the face"):
-        ml.screw_slot("M3", 5, 10, fit="insert", head=head)
+        ml.screw_hole("M3", 10, slot_to=5, fit="insert", head=head)
 
 
 def test_a_blind_insert_hole_is_as_deep_as_the_insert(render):

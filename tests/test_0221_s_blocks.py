@@ -47,7 +47,7 @@ def test_round_clip_checks_records_and_reports():
                         use="once").interface()["strain_limit"] > 0.02
     # checked once, when it is made: not again by profile(), solid() or interface()
     kw = dict(d=10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2),
-              plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7)
+              plate=dict(w=30, t=1, face=6, ends="round", flush=True))
     with flex._recording() as log:
         c = ml.RoundClip(**kw)
         c.profile(), c.solid(), c.interface()

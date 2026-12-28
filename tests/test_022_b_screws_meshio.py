@@ -11,7 +11,7 @@ from solid2 import cube
 
 import makerlib as ml
 from makerlib.screws import (BUTTON_HEADS, HEADS, head_fits, head_size, nut_trap, screw, screw_hole,
-                             screw_interface, screw_slot)
+                             screw_interface)
 from test_snaps import old_makerlib
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -34,7 +34,7 @@ def test_unchanged_from_v0210(tmp_path_factory):
             assert head_fits(size, 12, head) == old.head_fits(size, 12, head)
         for td in ("-y", "+x"):
             assert screw_hole(size, 8, teardrop=td).as_scad() == old.screw_hole(size, 8, teardrop=td).as_scad()
-        assert screw_slot(size, 10, 4).as_scad() == old.screw_slot(size, 10, 4).as_scad()
+        assert screw_hole(size, 4, slot_to=10).as_scad() == old.screw_slot(size, 10, 4).as_scad()
         assert nut_trap(size, slot_to=5).as_scad() == old.nut_trap(size, slot_to=5).as_scad()
         kw = dict(head_d=7, head_h=2, through=False, d=2.5)
         assert screw_hole(size, 5, **kw).as_scad() == old.screw_hole(size, 5, **kw).as_scad()

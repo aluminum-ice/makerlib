@@ -9,7 +9,8 @@ import pytest
 
 import makerlib as ml
 import makerlib.testing as T
-from makerlib.storage import hex_profile, profile_tray
+from makerlib.shapes import hex_profile
+from makerlib.storage import profile_tray
 
 from test_snaps import old_makerlib
 
@@ -82,7 +83,6 @@ def test_unchanged_from_v0220(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.22.0")
     octagon = ml.chamfer_corners_2d([83.5, 40], 5)
     cases = [
-        ("profile_tray", (octagon, 80, 2), dict(dividers=(2, 2))),
         ("profile_tray", (hex_profile(65), 75, 2), {}),
         ("profile_tray", ([(0, 0), (40, 0), (40, 30), (0, 30)], 50, 1.5), {}),
         ("profile_tray", (octagon, 80, 2), dict(side_h=40, straight=True)),
@@ -95,6 +95,7 @@ def test_unchanged_from_v0220(tmp_path_factory):
         if name == "hole_pattern":
             a, b = a.holes(depth=5), b.holes(depth=5)
         assert _h(a) == _h(b), (name, args, kw)
+    assert _h(ml.profile_tray(octagon, 80, 2, cells=(2, 2))) == _h(old.profile_tray(octagon, 80, 2, dividers=(2, 2)))
     g, og = ml.FlatGasket(23.0, 28.6, 1.5), old.FlatGasket(23.0, 28.6, 1.5)
     assert _h(g.recess()) == _h(og.recess()) and g.interface() == og.interface()
     assert ml.FlatGasket(23, 28.6, 1.5, pressure="internal", fit=0.3).report() == old.FlatGasket(

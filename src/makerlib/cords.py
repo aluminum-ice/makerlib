@@ -107,12 +107,12 @@ def cord_hole(cord="550", length: float = 10.0, strands: int = 1, fit: str | flo
     return lathe([(0, o), *top, *bot, (0, -L - o)])
 
 
-def _tunnel_prims(r: float, x0: float, h0: float, rb: float, point, low):
+def _tunnel_prims(r: float, x0: float, h0: float, rb: float, teardrop, low):
     """cord_tunnel's channel from primitives: the legs at x = +-x0 from z = -h0 (EPS
     lower, to join) up to OVERSHOOT, a quarter torus of centre-line radius rb at each bend (centres
     (-+(x0 - rb), -h0)), the bottom along z = -h0 - rb (EPS longer each end), and for a pointed
     roof the hulls of 45 degree cones (tangent to the channel's circle, their tips r sqrt 2 from the
-    centre line toward `point`) at the bend and bottom points `low` [(x, z)], one after the next."""
+    centre line toward `teardrop`) at the bend and bottom points `low` [(x, z)], one after the next."""
     parts = [translate([sx * x0, 0, -h0 - EPS])(cylinder(r=r, h=h0 + EPS + OVERSHOOT)) for sx in (-1, 1)]
     quarter = rotate([90, 0, 0])(rotate_extrude(angle=90)(translate([rb, 0])(circle(r=r))))
     parts.append(translate([-x0 + rb, 0, -h0])(rotate([0, -180, 0])(quarter)))    # 180 to 270 degrees round
@@ -120,8 +120,8 @@ def _tunnel_prims(r: float, x0: float, h0: float, rb: float, point, low):
     run = 2 * (x0 - rb)
     if run > 1e-9:
         parts.append(translate([-x0 + rb - EPS, 0, -h0 - rb])(rotate([0, 90, 0])(cylinder(r=r, h=run + 2 * EPS))))
-    if point is not None:
-        s = 1 if point == "+z" else -1
+    if teardrop is not None:
+        s = 1 if teardrop == "+z" else -1
         k = r / math.sqrt(2)                                   # the cone touches the circle k off the centre, k across
 
         def cone(x, z):
@@ -134,14 +134,14 @@ def _tunnel_prims(r: float, x0: float, h0: float, rb: float, point, low):
 
 
 def cord_tunnel(cord="550", spacing: float = 12.0, depth: float | None = None, strands: int = 1, fit: str | float = "free",
-                mouth: float = 0.5, bend_r: float | None = None, point: str | None = "+z", roof: float = 0.8,
+                mouth: float = 0.5, bend_r: float | None = None, teardrop: str | None = "+z", roof: float = 0.8,
                 segments: int = 8):
     """The cutting tool for a lanyard tunnel: two holes in a face, `spacing` apart (centres, on
     the x axis), joined under the face by a U-shaped channel, so a cord threads in one hole and
     out of the other (the EDC capsule's cap). depth is how far below the face the channel's
     deepest surface goes (default 6, or the least that leaves the roof where that is more: 6.23 for
     one 550 cord); bend_r the radius of its two bends' centre line (default as round as
-    the depth allows, at most spacing / 2). point: the side the channel's 45 degree roof points to,
+    the depth allows, at most spacing / 2). teardrop: the side the channel's 45 degree roof points to,
     so it prints without support: "+z" when the face prints up (the default), "-z" when the face
     prints on the bed, None for a round channel. roof: the least material left between the face
     and the channel between the holes (refused if less). mouth countersinks both holes at the face.
@@ -156,12 +156,12 @@ def cord_tunnel(cord="550", spacing: float = 12.0, depth: float | None = None, s
 
         cap - cord_tunnel("550", spacing=12, depth=7).translate([0, 0, cap_h])
     """
-    if point not in (None, "+z", "-z"):
-        raise ValueError("point must be None, '+z' or '-z'")
+    if teardrop not in (None, "+z", "-z"):
+        raise ValueError("teardrop must be None, '+z' or '-z'")
     d = cord_hole_d(cord, strands, fit)
     r = d / 2
     tip = r * math.sqrt(2)
-    down, up = (tip if point == "-z" else r), (tip if point == "+z" else r)
+    down, up = (tip if teardrop == "-z" else r), (tip if teardrop == "+z" else r)
     if spacing < d + 1.0:
         raise ValueError(f"the holes ({d:.2f}) need at least 1 mm between them: spacing >= {d + 1:.2f}")
     least = down + up + roof
@@ -170,7 +170,7 @@ def cord_tunnel(cord="550", spacing: float = 12.0, depth: float | None = None, s
         if bend_r is not None and bend_r > r:             # its bends reach in between the holes: deep enough for them
             depth = max(depth, down + bend_r + max(0.0, roof + up - math.sqrt(r * (2 * bend_r - r))))
     if depth < least - 1e-9:
-        raise ValueError(f"a {d:.2f} channel{' with a pointed roof' if point else ''} needs depth >= "
+        raise ValueError(f"a {d:.2f} channel{' with a pointed roof' if teardrop else ''} needs depth >= "
                          f"{least:.2f} to leave a {roof:g} mm roof")
     x0, rmax = spacing / 2, min(spacing / 2, depth - down)
     if bend_r is not None and not 0.5 <= bend_r <= rmax:
@@ -199,7 +199,7 @@ def cord_tunnel(cord="550", spacing: float = 12.0, depth: float | None = None, s
     else:
         raise ValueError(f"the channel comes within {left:.2f} of the face between the holes (roof {roof:g}): "
                          "make it deeper, the bends tighter (bend_r) or the holes further apart")
-    pieces = [_tunnel_prims(r, x0, h0, rb, point, [(x, z) for x, z in path if z < -h0 + 1e-9])]
+    pieces = [_tunnel_prims(r, x0, h0, rb, teardrop, [(x, z) for x, z in path if z < -h0 + 1e-9])]
     if mouth:
         for x in (-x0, x0):
             pieces.append(translate([x, 0, -mouth])(cylinder(r1=r, r2=r + mouth + OVERSHOOT, h=mouth + OVERSHOOT)))
@@ -207,10 +207,10 @@ def cord_tunnel(cord="550", spacing: float = 12.0, depth: float | None = None, s
 
 
 def bail(hole_w: float, hole_h: float, bar_t: float = 3.0, width: float = 5.0, side: float | None = None,
-         pointed: bool = True):
+         teardrop: bool = True):
     """A loop standing on a part to tie a cord to (the waterproof capsule's cap): an arch round a
     hole hole_w wide and hole_h high, its top bar bar_t thick and its legs `side` thick (default
-    bar_t), `width` deep. pointed=True gives the hole a 45 degree pointed top (a teardrop) so it
+    bar_t), `width` deep. teardrop=True gives the hole a 45 degree pointed top so it
     prints standing without support; False a round one.
 
     Frame: standing on z = 0 (EPS below, to join), the hole through it along y, centred on x = 0 and
@@ -222,12 +222,12 @@ def bail(hole_w: float, hole_h: float, bar_t: float = 3.0, width: float = 5.0, s
     if min(hole_w, hole_h, bar_t, width, side) <= 0:
         raise ValueError("a bail's hole, bar, side and width must all be > 0")
     rh = hole_w / 2
-    cz = hole_h - (rh * math.sqrt(2) if pointed else rh)  # the hole's top circle's centre
+    cz = hole_h - (rh * math.sqrt(2) if teardrop else rh)  # the hole's top circle's centre
     if cz < 0:
         raise ValueError(f"a {hole_w:g} wide hole needs to be at least {hole_h - cz:.2f} high")
     hole = hull()(translate([-rh, -OVERSHOOT])(square([hole_w, EPS])),
                   translate([0, cz])(circle(r=rh)),
-                  *([polygon([(-EPS, cz), (EPS, cz), (0, hole_h)])] if pointed else []))
+                  *([polygon([(-EPS, cz), (EPS, cz), (0, hole_h)])] if teardrop else []))
     ow, top = hole_w / 2 + side, hole_h + bar_t
     rt = ow / 2                                           # the crown: a smaller round under the top
     outside = hull()(translate([-ow, -EPS])(square([2 * ow, cz + EPS])),

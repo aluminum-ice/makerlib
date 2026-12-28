@@ -136,10 +136,10 @@ def _thickness(M, z, r0=17.5, r1=19.5, h=0.02):
 def test_twisted_vanes_keep_their_thickness_at_the_tip(render):
     """0.20 extruded the section with linear_extrude(twist=): each slice is ruled between the
     bar's corners, so a 20 mm fin 1.5 thick came out 1.527 thick at its tip half way through a
-    slice. Each vane is now a polyhedron on the helicoid."""
+    slice. Each vane is a loft of its section, its sides split to stay within 0.5 % each."""
     M = manifold(render(twisted_vanes(1, 1.5, 20, 10, twist_rate=3.0), "vane", fn=32))
     for z in (5.0, 5 + 1 / 6, 5.1):
-        assert _thickness(M, z) == pytest.approx(1.5, abs=0.003)
+        assert _thickness(M, z) == pytest.approx(1.5, rel=0.006)
     two = render(twisted_vanes(5, 1.5, 12.4, 20, twist_rate=4.38, straight=(0, 6), hand="left", start_angle=72.1,
                                envelope=[(6.0, 0), (12.4, 0), (12.4, 20), (6.0, 20)]), "env", fn=48)
     assert two.is_watertight and len(two.split()) == 5

@@ -20,7 +20,7 @@ them to the surface and subtract (or add) them.
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from solid2 import (circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, polyhedron, rotate_extrude,
+from solid2 import (circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude,
                     square, text, union)
 
 from .fit import EPS, OVERSHOOT, clearance, hole
@@ -134,6 +134,7 @@ def vent_slots(n: int, length: float = 20.0, width: float = 1.5, pitch: float = 
                depth: float = 3.0, rounded: bool = False):
     """n parallel slots, each `length` along X and `width` along Y, spaced `pitch` along Y,
     cutting from z = -OVERSHOOT up through a plate of thickness `depth`. Corner-anchored at the first slot.
+    It goes up from z = 0, not down like recess: move it to the plate's bottom face, not its top.
 
     The slots are unioned in 2D and extruded once (since 0.24): the same cut as extruding each
     slot and unioning the solids, and much faster to render with rounded slots (30 rounded
@@ -145,7 +146,7 @@ def vent_slots(n: int, length: float = 20.0, width: float = 1.5, pitch: float = 
 
 
 def bore(d: float, length: float, axis: str = "x", fit: str | float | None = None, teardrop: bool = False,
-         overshoot=OVERSHOOT):
+         overshoot=OVERSHOOT, cap: float | None = None):
     """Cutter for a round hole right through a part along x, y or z: a cylinder on that axis
     from 0 to `length`, overshooting both ends. fit adds a clearance to d (hole(d, fit)); None
     cuts d exactly. Translate it so the axis runs through the hole's centre.
@@ -154,7 +155,8 @@ def bore(d: float, length: float, axis: str = "x", fit: str | float | None = Non
         part - bore(32, 53, "y").translate([25.5, 0, 57])     # a half-round saddle in the top face
 
     teardrop=True (axis x or y) gives the hole a 45 degree point on top (+z), so a hole lying
-    down prints without support (shapes.teardrop).
+    down prints without support (shapes.teardrop). cap cuts that point off flat, cap mm above the
+    axis (a short bridge), as pole_bore's: from half the bore to its point.
 
     overshoot  how far it runs past each end (default OVERSHOOT), or (start, end): (0, OVERSHOOT)
     for a blind hole from 0 to length whose mouth is at `length` (translate it down by its depth).
@@ -164,11 +166,13 @@ def bore(d: float, length: float, axis: str = "x", fit: str | float | None = Non
         raise ValueError("bore d and length must be > 0")
     if teardrop and axis == "z":
         raise ValueError("a teardrop bore lies down: axis x or y")
+    if cap is not None and not teardrop:
+        raise ValueError("cap only applies to a teardrop bore")
     dd = d + (clearance(fit) if fit is not None else 0.0)
     lo, hi = (overshoot, overshoot) if isinstance(overshoot, (int, float)) else map(float, overshoot)
     if lo < 0 or hi < 0:
         raise ValueError("bore's overshoot must be >= 0")
-    section = _teardrop(dd) if teardrop else circle(d=dd)
+    section = _teardrop(dd, cap=cap) if teardrop else circle(d=dd)
     rod = prism(section, length + 2 * lo if lo == hi else length + lo + hi, axis)
     if not lo:
         return rod
@@ -525,6 +529,8 @@ class PegKnob:
             raise ValueError("the face's and the back's chamfers must leave some straight side: edge + back < t")
         if g and not (self.edge + g < m and m + g < self.t - b):
             raise ValueError("the groove (and the face's and back's edge chamfers) must fit in the knob's thickness")
+        if not _inset(pts, max(g, self.edge)):
+            raise ValueError("the groove or the face's chamfer goes right through the knob: a smaller one")
         room = _inset(pts, self.peg_d / 2 + 0.8 + b)
         for x, y in self.pegs:
             if not room or not _inside_convex((x, y), room):
@@ -540,12 +546,13 @@ class PegKnob:
 
     def knob(self):
         """The knob as it prints: face on z = 0, pegs up."""
-        e, g, m, t, b = self.edge, self.groove, self.mid, self.t, self.back
-        lv = [(0, e)] if e else [(0, 0)]
-        lv += [(e, 0)] if e else []
-        lv += [(m - g, 0), (m, g), (m + g, 0)] if g else []
-        lv += [(t - b, 0), (t, b)] if b else [(t, 0)]
-        body = _offset_loft(self._pts, lv)
+        e, g, m, t, b = self.edge or None, self.groove, self.mid, self.t, self.back or None
+        sec = polygon(self._pts)
+        if g:                                                # two pieces, chamfered to the groove's middle
+            body = (profiled_extrude(sec, m, top=g, bottom=e, convex=True)
+                    + translate([0, 0, m])(profiled_extrude(sec, t - m, top=b, bottom=g, convex=True)))
+        else:
+            body = profiled_extrude(sec, t, top=b, bottom=e, convex=True)
         r, L, c = self.peg_d / 2, self.peg_l, self.tip
         if self.tip_style == "dome" and c:
             n = 8                                            # the rounding's arc, in 8 steps
@@ -574,22 +581,6 @@ class PegKnob:
                     {"tip": "dome", "tip_r_mm": self.tip} if self.tip_style == "dome" else {})
 
 
-def _offset_loft(pts, levels):
-    """A solid from a convex counter-clockwise outline stacked through `levels` [(z, d)], d how
-    far the outline is moved in at height z (45 degree chamfers: d changing as fast as z). One
-    polyhedron; every level must keep every corner of the outline."""
-    from ._points import _inset, ring_caps, ring_sides
-    rings = []
-    for z, d in levels:
-        ring = _inset(pts, d) if d else list(pts)
-        if len(ring) != len(pts):
-            raise ValueError(f"moving the outline in by {d:g} loses a corner: a smaller chamfer")
-        rings.append([(x, y, float(z)) for x, y in ring])
-    n, m = len(pts), len(rings)
-    verts = [p for r in rings for p in r]
-    return polyhedron(points=verts, faces=[*ring_caps(m, n), *ring_sides(m, n, quads=True)])
-
-
 def _inside_convex(p, poly) -> bool:
     n = len(poly)
     return all((poly[(i + 1) % n][0] - poly[i][0]) * (p[1] - poly[i][1])
@@ -600,16 +591,17 @@ def _inside_convex(p, poly) -> bool:
 POLE_ENDS = ("open", "flat", "cone")
 
 
-def pole_bore(d: float, depth: float, fit: str | float = "slide", end: str = "open", teardrop_up: bool = False,
+def pole_bore(d: float, depth: float, fit: str | float = "slide", end: str = "open", teardrop: bool = False,
               cap: float | None = None, lead: float = 0.0):
     """Cutter for a socket a pole (a tube or rod of diameter d) slides into, along +z from its
-    mouth at z = 0 (overshooting below) to `depth`; the hole is d plus the fit.
+    mouth at z = 0 (overshooting below) to `depth`; the hole is d plus the fit. It goes up, as
+    the pole does, not down like screw_hole: mirror it for a socket in a top face.
 
       end="open"   it runs on through (OVERSHOOT past depth): a ring the pole passes through
       end="flat"   a flat bottom at depth
       end="cone"   a 45 degree cone beyond depth (to depth + its radius), so a socket printed
                    mouth down roofs itself without support; the pole stops at depth
-      teardrop_up  the hole's section gets a 45 degree point toward +y, for a socket printed
+      teardrop     the hole's section gets a 45 degree point toward +y, for a socket printed
                    lying on its side with +y up (shapes.teardrop); not with end="cone"
       cap          cuts the point off flat at cap above the axis (keep the wall above it: the
                    tube's outer radius less a couple of mm); a short flat bridges cleanly
@@ -621,14 +613,14 @@ def pole_bore(d: float, depth: float, fit: str | float = "slide", end: str = "op
         raise ValueError("pole_bore needs d > 0 and depth > 0")
     if end not in POLE_ENDS:
         raise ValueError(f"end must be one of {POLE_ENDS}")
-    if teardrop_up and end == "cone":
+    if teardrop and end == "cone":
         raise ValueError("a cone end roofs a socket printed upright; a teardrop one lies down: choose one")
     dd = hole(d, fit)
-    if cap is not None and not teardrop_up:
+    if cap is not None and not teardrop:
         raise ValueError("cap only applies to a teardrop bore")
     if lead < 0 or lead >= depth:
         raise ValueError("lead must be >= 0 and less than the depth")
-    section = _teardrop(dd, cap=cap) if teardrop_up else circle(d=dd)
+    section = _teardrop(dd, cap=cap) if teardrop else circle(d=dd)
     top = depth + (OVERSHOOT if end == "open" else 0.0)
     cut = translate([0, 0, -OVERSHOOT])(linear_extrude(top + OVERSHOOT)(section))
     if end == "cone":

@@ -95,17 +95,21 @@ def test_lip_joint(old, kw):
     assert _geometry_keys(a.interface()) == _geometry_keys(b.interface())
 
 
-@pytest.mark.parametrize("kw", [{}, dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9, squeeze=0.0)])
-def test_tongue_groove(old, kw, monkeypatch):
+@pytest.mark.parametrize("kw, okw", [
+    (dict(groove_w=2.33, squeeze=2 / 9), {}),              # its squeeze is a fraction since 0027
+    (dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9),
+     dict(groove_w=1.8, groove_d=2.0, tongue_w=1.5, tongue_top=0.4, tongue_h=0.9, squeeze=0.0))])
+def test_tongue_groove(old, kw, okw, monkeypatch):
     # 0.24: sweep_outline is paths.sweep_path (the same solid); its private pieces build 0.20's
     import makerlib.joints
     from makerlib.shapes import _sweep_outline
     monkeypatch.setattr(makerlib.joints, "sweep_outline",
                         lambda size, r, prof, reach=None: _sweep_outline(size, r, prof, reach, path=False))
-    a, b = ml.TongueGroove(**kw), old.TongueGroove(**kw)
-    for m in ("groove", "tongue", "gasket"):
+    a, b = ml.TongueGroove(**kw), old.TongueGroove(**okw)
+    for m in ("groove", "tongue") + (("gasket",) if "squeeze" in kw else ()):
         same(getattr(a, m)((60, 40), 5), getattr(b, m)((60, 40), 5))
-    assert _geometry_keys(a.interface()) == _geometry_keys(b.interface())
+    new = {"gasket_mm", "gasket_squeeze", "gasket_fill"}
+    assert {k: v for k, v in a.interface().items() if k not in new} == {k: v for k, v in b.interface().items() if k not in new}
 
 
 @pytest.mark.parametrize("kw", [{}, dict(ring_fit=0.3, clip_fit=0.3, mouth=2.6, max_strain=0.04),

@@ -169,7 +169,8 @@ class Gear:
         return self._body(h, helix, double, 0.0)
 
     def cutter(self, h: float, helix: float = 0.0, double: bool = False):
-        """A ring gear's opening through a body h tall from z = 0, OVERSHOOT past both faces. Leave
+        """A ring gear's opening through a body h tall, up from z = 0 as solid() is, so the pinion
+        in it needs no lifting; OVERSHOOT past both faces. Leave
         a rim outside r_out."""
         if not self.internal:
             raise ValueError("cutter() is a ring gear's (internal=): a gear is solid()")

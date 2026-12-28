@@ -118,11 +118,9 @@ def test_flipper_devboard_lost_its_cases_numbers():
 # ---------------------------------------------------------------- the same solids
 def test_what_stays_builds_what_it_built(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.33.0")
-    hexagon = ml.hex_profile(15, center=True)
     pairs = [
         (ml.PanelGroove(outer=(50, 30), panel_t=1.6, depth=5).cutter(), old.PanelGroove(outer=(50, 30), panel_t=1.6, depth=5).cutter()),
         (ml.PanelGroove(outer=(5, 5), panel_t=2.6, depth=1).cutter(), old.PanelGroove(outer=(5, 5), panel_t=2.6, depth=1).cutter()),
-        (ml.PegKnob(hexagon, 9, groove=1.5, edge=0.4).knob(), old.PegKnob(hexagon, 9, groove=1.5, edge=0.4).knob()),
         (ml.edge_ring([40, 30], 3, ("round", 2), face="bottom"), old.round_ring([40, 30], 3, 2, bottom=True)),
         (ml.edge_ring([40, 30], 3, ("chamfer", 1), side="inside"), old.chamfer_ring([40, 30], 3, 1, inside=True)),
         (ml.edge_ring([40, 30], 3, ("round", -1)), old.fillet_ring([40, 30], 3, 1)),

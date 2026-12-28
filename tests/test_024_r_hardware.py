@@ -107,9 +107,9 @@ def test_face_gland_stretched_ring_sits_on_its_wall(render):
 
 
 # ---------------------------------------------------------------- cord_tunnel from primitives
-@pytest.mark.parametrize("point", ["+z", "-z", None])
-def test_cord_tunnel_is_primitives(render, point):
-    kw = dict(spacing=12, depth=7, point=point)
+@pytest.mark.parametrize("teardrop", ["+z", "-z", None])
+def test_cord_tunnel_is_primitives(render, teardrop):
+    kw = dict(spacing=12, depth=7, teardrop=teardrop)
     blk = translate([0, 0, -11])(cylinder(d=30, h=12))
     new = ml.cord_tunnel("550", **kw)
     assert "rotate_extrude" in new.as_scad() and "sphere" not in new.as_scad()

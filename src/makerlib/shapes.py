@@ -21,7 +21,7 @@ __all__ = ["CORNERS", "corner_radii", "rounded_rect", "rounded_box", "round_corn
            "sweep_outline", "EDGE_FACES", "EDGE_SIDES", "edge_ring", "arc_slot", "teardrop", "TEARDROP_POINTS",
            "fluted_circle", "ridged_points", "ridged_circle", "chamfered_cylinder", "arc_points", "lathe",
            "SQUARE_ENDS", "profiled_extrude", "profiled_cutter", "hole_fillet", "notched_points", "notched_circle",
-           "loft", "regular_polygon_points"]
+           "loft", "regular_polygon_points", "hex_profile"]
 
 
 CORNERS = ("bottom-left", "bottom-right", "top-right", "top-left")   # the order of per-corner radii
@@ -233,6 +233,18 @@ def flatted_circle(d: float, across_flats: float, sides: int = 2, axis: str = "y
     if axis == "y":
         band = rotate(90)(band)
     return circle(d=d) & band
+
+
+def hex_profile(across_flats: float, center: bool = False):
+    """A regular hexagon standing on a flat (corners at the sides), across_flats tall: the end
+    view of a hex drawer or cell. Corner-anchored (u from 0 to across corners, v from 0), or
+    centred on (0, 0) with center=True.
+
+        drawer = profile_tray(hex_profile(65), 75, wall=2)     # a Hive drawer's trough
+    """
+    r = across_flats / math.sqrt(3)
+    dx, dy = (0.0, 0.0) if center else (r, across_flats / 2)
+    return polygon([(x + dx, y + dy) for x, y in regular_polygon_points(6, r)])
 
 
 def rounded_cuboid(size, r: float = 2.0, center: bool | str = False):
@@ -478,16 +490,19 @@ def teardrop(d: float, angle: float = 45.0, cap: float | None = None):
 TEARDROP_POINTS = {"+y": 0, "-x": 90, "-y": 180, "+x": -90}     # turn of the 2D teardrop (it points +y)
 
 
-def _teardrop_rod(d: float, h: float, point: str | None = None):
-    """A hole's cutter along +z from 0 to h: a plain cylinder (point=None), or a teardrop whose
-    point faces `point` ("+x", "-x", "+y", "-y"): the side that will be up once the tool is
+_teardrop = teardrop                     # _teardrop_rod's option of the same name hides the function
+
+
+def _teardrop_rod(d: float, h: float, teardrop: str | None = None):
+    """A hole's cutter along +z from 0 to h: a plain cylinder (teardrop=None), or a teardrop whose
+    point faces `teardrop` ("+x", "-x", "+y", "-y"): the side that will be up once the tool is
     turned into place, so the hole prints lying down without support. Used by screw_hole and
     magnet_pocket's teardrop= options."""
-    if point is None:
+    if teardrop is None:
         return cylinder(d=d, h=h)
-    if point not in TEARDROP_POINTS:
-        raise ValueError(f"point must be None or one of {tuple(TEARDROP_POINTS)}")
-    return linear_extrude(h)(rotate(TEARDROP_POINTS[point])(teardrop(d)))
+    if teardrop not in TEARDROP_POINTS:
+        raise ValueError(f"teardrop must be None or one of {tuple(TEARDROP_POINTS)}")
+    return linear_extrude(h)(rotate(TEARDROP_POINTS[teardrop])(_teardrop(d)))
 
 
 def fluted_circle(d: float, flutes: int = 16, depth: float = 0.8):
@@ -1099,80 +1114,6 @@ def loft(outline, h: float, twist=0.0, scale=1.0, slices: int | None = None, lev
         ca, sa = math.cos(a), math.sin(a)
         rings.append([(ca * x * sx - sa * y * sy, sa * x * sx + ca * y * sy, z) for x, y in pts])
     return ring_solid(rings)
-
-
-# ---------------------------------------------------------------- fillets between lines and circles
-# (RoundClip's and SpringClip's: in makerlib.clips up to 0.22)
-_BAND = 0.2      # how far into a circle (a share of its radius) a fillet's band reaches: past the
-                 # facets of a circle drawn with 5 or more of them (1 - cos(36 degrees) = 0.19)
-
-
-def _band(o, rho: float, p, q):
-    """The strip of the circle (centre o, radius rho) between the chord p-q of two points on it
-    and the same chord moved _BAND * rho in toward the centre. A fillet that meets the circle at
-    a tangent point is drawn against the true circle, but OpenSCAD draws the circle with flat
-    facets, which can sag inside the chord from the tangent point to the corner: a hairline notch
-    between the two. Adding this strip with the fillet (or taking it away with a rounded corner)
-    covers the sag."""
-    def inward(v):
-        dx, dy = v[0] - o[0], v[1] - o[1]
-        k = max(0.0, 1 - _BAND * rho / max(math.hypot(dx, dy), 1e-9))
-        return (o[0] + k * dx, o[1] + k * dy)
-    return polygon([tuple(p), tuple(q), inward(q), inward(p)])
-
-
-def _corner_patch(A, D, n, o, rho: float, r: float):
-    """The corner between a line and a circle, rounded by a circle of radius r tangent to both:
-    the line through A along the unit vector D, the rounding circle's centre on its side n (unit,
-    normal to D) and outside the circle (centre o, radius rho). Returns the region between the
-    corner, the two tangent points and the rounding arc (add it: a fillet in a concave corner;
-    subtract it: a convex corner rounded), as polygon - circle; None if r doesn't fit. The corner
-    taken is the one further along D. "band" is the strip inside the circle along the chord from
-    the tangent point to the corner (_band), to add or take away with the shape (None when the
-    line misses the circle: the shape then reaches the centre)."""
-    wx, wy = A[0] + r * n[0] - o[0], A[1] + r * n[1] - o[1]
-    wd = wx * D[0] + wy * D[1]
-    disc = wd * wd - (wx * wx + wy * wy) + (rho + r) ** 2
-    if disc < 0:
-        return None
-    lam = -wd + math.sqrt(disc)
-    c = (A[0] + r * n[0] + lam * D[0], A[1] + r * n[1] + lam * D[1])
-    t1 = (c[0] - r * n[0], c[1] - r * n[1])
-    k = rho / (rho + r)
-    t2 = (o[0] + k * (c[0] - o[0]), o[1] + k * (c[1] - o[1]))
-    vx, vy = A[0] - o[0], A[1] - o[1]
-    vd = vx * D[0] + vy * D[1]
-    disc2 = vd * vd - (vx * vx + vy * vy) + rho * rho
-    if disc2 >= 0:                                     # the line crosses the circle: the corner's point
-        mu = -vd + math.sqrt(disc2)
-        pts = [(A[0] + mu * D[0], A[1] + mu * D[1]), t1, c, t2]
-        band = _band(o, rho, t2, pts[0])
-    else:                                              # it misses it: bridge the gap from the centre
-        pts = [(A[0] - vd * D[0], A[1] - vd * D[1]), t1, c, t2, tuple(o)]
-        band = None
-    return {"shape": polygon(pts) - translate(list(c))(circle(r=r)), "lam": lam, "t1": t1, "t2": t2, "c": c,
-            "x": pts[0], "band": band}
-
-
-def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
-    """A fillet of radius r between two circles (o1, r1: a plate's rounded corner; o2, r2: the
-    ring), the one toward s along y; x is a point inside both the plate and the ring, where the
-    plate's face crosses the ring. None if r doesn't fit. "band": as _corner_patch's, on the ring
-    from the tangent point to x."""
-    dx, dy = o2[0] - o1[0], o2[1] - o1[1]
-    d = math.hypot(dx, dy)
-    a, b = r1 + r, r2 + r
-    if d < 1e-9 or d > a + b or d < abs(a - b):
-        return None
-    m = (a * a - b * b + d * d) / (2 * d)
-    h = math.sqrt(max(0.0, a * a - m * m))
-    px, py = o1[0] + m * dx / d, o1[1] + m * dy / d
-    cs = [(px - h * dy / d, py + h * dx / d), (px + h * dy / d, py - h * dx / d)]
-    c = max(cs, key=lambda q: s * q[1])
-    t1 = (o1[0] + r1 * (c[0] - o1[0]) / a, o1[1] + r1 * (c[1] - o1[1]) / a)
-    t2 = (o2[0] + r2 * (c[0] - o2[0]) / b, o2[1] + r2 * (c[1] - o2[1]) / b)
-    return {"shape": polygon([tuple(o1), t1, c, t2, tuple(x)]) - translate(list(c))(circle(r=r)), "t1": t1,
-            "band": _band(o2, r2, t2, x)}
 
 
 def _outside_circle(di: float, outside):

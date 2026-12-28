@@ -48,7 +48,7 @@ from .fit import EPS, OVERSHOOT, clearance
 from .shapes import TEARDROP_POINTS, _teardrop_rod
 
 __all__ = ["SCREWS", "HEADS", "SECURITY", "HEX_HEADS", "BUTTON_HEADS", "SOCKET_HEADS",
-           "head_size", "head_pocket", "FITS", "screw", "shank_d", "screw_hole", "screw_slot", "nut_trap", "BOLT_LENGTHS",
+           "head_size", "head_pocket", "FITS", "screw", "shank_d", "screw_hole", "nut_trap", "BOLT_LENGTHS",
            "bolt_length", "head_fits", "screw_interface"]
 
 # All diameters in mm. "src" says where the numbers come from: "yours" = measured from your
@@ -247,7 +247,7 @@ def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=Non
 def screw_hole(size: str = "M3", depth: float = 10.0, fit: str = "free", head: str = "counterbore",
                head_d: float | None = None, head_h: float | None = None, through: bool = True,
                d: float | None = None, teardrop: str | None = None, sink: float = 0.0,
-               hex_fit: str | float = "slide", security: str | None = None):
+               hex_fit: str | float = "slide", security: str | None = None, slot_to: float = 0.0):
     """Cutting tool for one screw. depth = material thickness the shank passes through (from z = 0
     down). through=False stops the shank at -depth (blind hole for a self-tapping screw, or for a
     heat-set insert, which needs at least its own length). fit="insert" needs head="none".
@@ -256,12 +256,19 @@ def screw_hole(size: str = "M3", depth: float = 10.0, fit: str = "free", head: s
     depth. d overrides the shank hole diameter. teardrop points the hole (and a round head or
     insert pocket) toward that side, for a hole printed lying down. sink: how far a "button" or
     "socket" head's top sits below the face. security ("pin-hex", "pin-torx") only checks that the
-    head can take one: see the module docstring."""
+    head can take one: see the module docstring. slot_to > 0 makes it a slot along +x, for an
+    adjustable screw: from the hole at the origin to the same hole slot_to further on (between
+    their centres), its head's pocket too."""
     if fit not in FITS:
         raise ValueError(f"fit must be one of {FITS}")
     _check_security(head, security)
+    if slot_to < 0:
+        raise ValueError(f"slot_to ({slot_to:g}) must be >= 0: the slot runs along +x")
     shank, pocket = _parts(size, depth, fit, head, head_d, head_h, through, d, teardrop, sink, hex_fit)
-    return union()(*shank, *pocket)
+    pieces = [*shank, *pocket]
+    if slot_to:
+        pieces = [hull()(a, translate([slot_to, 0, 0])(a)) for a in pieces]
+    return union()(*pieces)
 
 
 def _check_security(head, security):
@@ -272,15 +279,6 @@ def _check_security(head, security):
     if head not in ("button", "socket", "countersink"):
         raise ValueError("security screws are button, socket or countersunk heads, sunk in: "
                          "head='button', 'socket' or 'countersink'")
-
-
-def screw_slot(size: str = "M3", length: float = 10.0, depth: float = 10.0, fit: str = "free",
-               head: str = "counterbore", head_d: float | None = None, head_h: float | None = None,
-               through: bool = True):
-    """Slotted (adjustable) screw hole along +X: the first hole at the origin, the last at x = length."""
-    s0, p0 = _parts(size, depth, fit, head, head_d, head_h, through)
-    pieces = [hull()(a, translate([length, 0, 0])(a)) for a in s0 + p0]
-    return union()(*pieces)
 
 
 def nut_trap(size: str = "M3", depth: float | None = None, fit: str | float = "slide",
