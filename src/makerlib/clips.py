@@ -45,7 +45,9 @@ def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: fl
                       cr-v / wall-broom clip(height, depth, diameter, gap)). The slot opens through
                       the rounded front, so the legs start past x = 0 and the clip is a little
                       shorter than `length`: by outer_w / 2 - sqrt(outer_w^2 - gap^2) / 2 (the
-                      defaults: 46.3 long, not 50). length is at least outer_w
+                      defaults: 46.3 long, not 50). length is at least outer_w. The slot is straight
+                      as far as x = gap, or as the middle of its round end in a clip too short for
+                      that, so the legs are never thinner than (outer_w - gap) / 2
       shape="square"  a square U: a length x outer_w block minus a gap-wide slot, square inside
                       and out; its back is `back` thick (default the legs' width, (outer_w -
                       gap) / 2). The tea box's staple: legs 3.6 wide, back 2, 15.8 deep, 39.6 long,
@@ -73,7 +75,8 @@ def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: fl
                          "of its rounded ends: make it longer, narrower or shape='square'")
     c = hull()(translate([outer_w / 2, 0, 0])(cylinder(d=outer_w, h=h)),
                translate([length - outer_w / 2, 0, 0])(cylinder(d=outer_w, h=h)))
-    g = hull()(translate([-OVERSHOOT, -gap / 2, -OVERSHOOT])(cube([gap + OVERSHOOT, gap, h + 2 * OVERSHOOT])),
+    straight = min(gap, length - outer_w / 2)           # further, its square corners would cut into the round back
+    g = hull()(translate([-OVERSHOOT, -gap / 2, -OVERSHOOT])(cube([straight + OVERSHOOT, gap, h + 2 * OVERSHOOT])),
                translate([length - outer_w / 2, 0, -OVERSHOOT])(cylinder(d=gap, h=h + 2 * OVERSHOOT)))
     return c - g
 

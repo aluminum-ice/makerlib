@@ -119,6 +119,13 @@ def head_size(size: str, head: str) -> tuple[float, float]:
     return table[size]
 
 
+def _check_insert_head(fit: str, head: str) -> None:
+    """A heat-set insert takes no head pocket."""
+    if fit == "insert" and head in HEADS and head != "none":
+        raise ValueError(f"a heat-set insert sits flush with the face: a {head} pocket would cut its bore away. "
+                         "Give head='none' (the screw's head is on the other part)")
+
+
 def head_pocket(size: str = "M3", head: str = "counterbore", sink: float = 0.0, head_d: float | None = None,
                 head_h: float | None = None, hex_fit: str | float = "slide", fit: str = "free",
                 d: float | None = None) -> tuple[float, float]:
@@ -138,9 +145,7 @@ def head_pocket(size: str = "M3", head: str = "counterbore", sink: float = 0.0, 
         raise ValueError("sink must be >= 0")
     if head == "none":
         return 0.0, 0.0
-    if fit == "insert" and head in HEADS:
-        raise ValueError(f"a heat-set insert sits flush with the face: a {head} pocket would cut its bore away. "
-                         "Give head='none' (the screw's head is on the other part)")
+    _check_insert_head(fit, head)
     if head == "counterbore":
         dia, depth = s["head_d"], s["head_h"]
     elif head == "countersink":
@@ -338,9 +343,11 @@ def head_fits(size: str, bore: float, head: str = "counterbore", margin: float =
 def screw_interface(size: str, fit: str, head: str, security: str | None = None, sink: float = 0.0,
                     id: str = "screw") -> dict:
     """Metadata describing the fastener a part expects (for design.yaml / build.json), with an id and
-    type "screw" like every other interface record, so check_mate can compare two of them."""
+    type "screw" like every other interface record, so check_mate can compare two of them. Like
+    screw_hole, fit="insert" needs head="none"."""
     s = screw(size)
     _check_security(head, security)
+    _check_insert_head(fit, head)
     rec = {"id": id, "type": "screw", "size": size, "fit": fit, "head": head, "hole_d": shank_d(size, fit),
            **({"head_d": s["head_d"], "head_h": s["head_h"]} if head == "counterbore" else {}),
            **({"csk_d": s["csk_d"]} if head == "countersink" else {})}
