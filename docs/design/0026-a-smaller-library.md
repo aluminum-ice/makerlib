@@ -1,7 +1,7 @@
 # 0026: A smaller library: one name for one thing, and no blocks only one design uses
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.34.0
 - **Supersedes:** –
 
 ## 1. Problem

@@ -1,7 +1,7 @@
 # 0024: Refuse what cannot work, and one RoundClip
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.34.0
 - **Supersedes:** –
 
 ## 1. Problem

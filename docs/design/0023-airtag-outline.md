@@ -1,7 +1,7 @@
 # 0023: An AirTag's outline from Apple's size alone
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.34.0
 - **Supersedes:** –
 
 ## 1. Problem

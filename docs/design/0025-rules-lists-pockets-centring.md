@@ -1,7 +1,7 @@
 # 0025: Rules that pass on a block's reason, list parameters, head pockets, and center="xy"
 
-- **Status:** Accepted
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.34.0
 - **Supersedes:** –
 
 ## 1. Problem
