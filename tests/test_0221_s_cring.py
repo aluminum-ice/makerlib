@@ -1,5 +1,5 @@
 """0.22.1 track S: one split-ring (C-ring) strain model, flex.c_ring, a thick curved bar, used by
-ClipLatch and round_clip. Checked against the thin-ring formula it replaces (its thin limit) and a
+ClipLatch and RoundClip. Checked against the thin-ring formula it replaces (its thin limit) and a
 small plane-stress finite-element model of the ring (numpy only, QM6 quadrilaterals)."""
 import math
 

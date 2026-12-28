@@ -182,12 +182,16 @@ def pick_ring(d: float, kind: str = "face", cs: float | None = None, series: str
     """The standard ring for a gland at diameter d (mm): for "face" the groove's inside diameter
     (pressure="external") or outside diameter ("internal"); for "piston" the bore it seals in; for
     "rod" the rod. It takes the ring that needs the least stretch or squeezing round, within
-    5 % stretch, of cross-section cs if given (mm, to 0.05), from series "AS568", "ISO" or "any".
+    5 % stretch, of cross-section cs if given (mm, to 0.05), from series "AS568", "ISO" or "any",
+    that an ORingGland takes there (at its default squeeze). Where none does, it is refused, with
+    the nearest ring's reason.
 
         pick_ring(20.6, "piston", cs=2.62)       # a ring for a 20.6 bore
     """
     if kind not in GLAND_KINDS:
         raise ValueError(f"kind must be one of {GLAND_KINDS}")
+    if pressure not in PRESSURES:
+        raise ValueError(f"pressure must be one of {PRESSURES}")
     rings = []
     if series in ("AS568", "any"):
         rings += [oring(k) for k in AS568]
@@ -197,24 +201,26 @@ def pick_ring(d: float, kind: str = "face", cs: float | None = None, series: str
         raise ValueError("series must be 'AS568', 'ISO' or 'any'")
     if cs is not None:
         rings = [r for r in rings if abs(r.cs - cs) <= 0.05]
-    best = None
+    near = []                                      # (how far off, ring), the rings worth trying
     for r in rings:
         if kind == "face":
-            seat = r.id if pressure == "external" else r.od
-            err = abs(seat - d) / d
-        elif kind == "piston":                     # the groove floor ~ the bore less two cross-sections
-            floor = d - 2 * r.cs * (1 - 0.2)
-            st = floor / r.id - 1
-            err = math.inf if not 0 <= st <= _STRETCH_MAX else st
-        else:                                      # rod: the ring's inside stretched onto the rod
-            st = d / r.id - 1
-            err = math.inf if not 0 <= st <= _STRETCH_MAX else st
-        if err < math.inf and (best is None or err < best[0]):
-            best = (err, r)
-    if best is None or (kind == "face" and best[0] > 0.02):
-        raise ValueError(f"no standard ring fits a {kind} gland at {d:g} mm"
-                         + (f" with a {cs:g} mm section" if cs else "") + ": try another cross-section or series")
-    return best[1]
+            err = abs((r.id if pressure == "external" else r.od) - d) / d
+            ok = err <= 0.02
+        else:                                      # the ring's inside stretched onto its seat: a piston groove's
+            seat = d - 2 * r.cs * (1 - 0.2) if kind == "piston" else d      # floor ~ the bore less two sections, or the rod
+            err = seat / r.id - 1
+            ok = 0 <= err <= _STRETCH_MAX
+        if ok:
+            near.append((err, r))
+    why = ""
+    for _, r in sorted(near, key=lambda e: e[0]):
+        try:
+            ORingGland(r, kind=kind, pressure=pressure, **{"piston": {"bore": d}, "rod": {"rod": d}}.get(kind, {}))
+            return r
+        except ValueError as e:
+            why = why or f" ({e})"
+    raise ValueError(f"no standard ring fits a {kind} gland at {d:g} mm" + (f" with a {cs:g} mm section" if cs else "")
+                     + f": try another cross-section or series{why}")
 
 
 def stretch_thinning(stretch: float) -> float:

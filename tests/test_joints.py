@@ -77,15 +77,15 @@ def test_lip_joint_halves_fit(render):
 
 # ---------- clips ----------
 def test_round_clip_volume(render):
-    m = render(ml.round_clip(10, wall=2, length=5, fit=0.0, opening_angle=90, max_strain=1), fn=256)
+    m = render(ml.RoundClip(10, wall=2, length=5, fit=0.0, opening_angle=90, max_strain=1).solid(), fn=256)
     assert m.is_watertight and close(m.volume, math.pi * (49 - 25) * 0.75 * 5)
 
 
 def test_round_clip_opening_chord():
-    i = ml.clip_interface(10, 2, fit=0.0, opening=8)
+    i = ml.RoundClip(10, 2, fit=0.0, opening=8, max_strain=1).interface()
     assert i["opening_chord_mm"] == pytest.approx(8, abs=1e-3) and i["snap_interference_mm"] == pytest.approx(2, abs=1e-3)
     with pytest.raises(ValueError):
-        ml.round_clip(10, opening=12, fit=0.0)
+        ml.RoundClip(10, opening=12, fit=0.0).solid()
 
 
 def test_u_clip(render):

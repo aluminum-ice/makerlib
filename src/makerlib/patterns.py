@@ -108,6 +108,8 @@ def hole_pattern(name_or_spacing="pi_b", screw: str | None = None, long_axis: st
 
         cage = hole_pattern("bottle_cage")             # points (-32, 0) and (32, 0), M5
     """
+    if long_axis not in ("x", "y"):
+        raise ValueError(f"long_axis must be 'x' or 'y', not {long_axis!r}")
     if isinstance(name_or_spacing, str):
         if name_or_spacing not in PRESETS:
             raise ValueError(f"unknown pattern {name_or_spacing!r}; known: {', '.join(PRESETS)}")

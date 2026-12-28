@@ -133,13 +133,14 @@ def _tunnel_prims(r: float, x0: float, h0: float, rb: float, point, low):
     return union()(*parts)
 
 
-def cord_tunnel(cord="550", spacing: float = 12.0, depth: float = 6.0, strands: int = 1, fit: str | float = "free",
+def cord_tunnel(cord="550", spacing: float = 12.0, depth: float | None = None, strands: int = 1, fit: str | float = "free",
                 mouth: float = 0.5, bend_r: float | None = None, point: str | None = "+z", roof: float = 0.8,
                 segments: int = 8):
     """The cutting tool for a lanyard tunnel: two holes in a face, `spacing` apart (centres, on
     the x axis), joined under the face by a U-shaped channel, so a cord threads in one hole and
     out of the other (the EDC capsule's cap). depth is how far below the face the channel's
-    deepest surface goes; bend_r the radius of its two bends' centre line (default as round as
+    deepest surface goes (default 6, or the least that leaves the roof where that is more: 6.23 for
+    one 550 cord); bend_r the radius of its two bends' centre line (default as round as
     the depth allows, at most spacing / 2). point: the side the channel's 45 degree roof points to,
     so it prints without support: "+z" when the face prints up (the default), "-z" when the face
     prints on the bed, None for a round channel. roof: the least material left between the face
@@ -163,9 +164,14 @@ def cord_tunnel(cord="550", spacing: float = 12.0, depth: float = 6.0, strands: 
     down, up = (tip if point == "-z" else r), (tip if point == "+z" else r)
     if spacing < d + 1.0:
         raise ValueError(f"the holes ({d:.2f}) need at least 1 mm between them: spacing >= {d + 1:.2f}")
-    if depth < down + up + roof - 1e-9:
+    least = down + up + roof
+    if depth is None:
+        depth = max(6.0, least)
+        if bend_r is not None and bend_r > r:             # its bends reach in between the holes: deep enough for them
+            depth = max(depth, down + bend_r + max(0.0, roof + up - math.sqrt(r * (2 * bend_r - r))))
+    if depth < least - 1e-9:
         raise ValueError(f"a {d:.2f} channel{' with a pointed roof' if point else ''} needs depth >= "
-                         f"{down + up + roof:.2f} to leave a {roof:g} mm roof")
+                         f"{least:.2f} to leave a {roof:g} mm roof")
     x0, rmax = spacing / 2, min(spacing / 2, depth - down)
     if bend_r is not None and not 0.5 <= bend_r <= rmax:
         raise ValueError(f"bend_r must be from 0.5 to {rmax:.2f} (half the spacing, and what the depth allows), "

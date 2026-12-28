@@ -764,7 +764,7 @@ class SpringClip(flex.Flexing):
     def _loop_outside(self):
         """The eccentric loop outside, ((x, y) of its centre, its radius): the circle loop_out
         bigger in radius than the loop's inside, tangent to the floor (y = 0) and to the line
-        loop_side outside the loop at its side, as round_clip's eccentric outside."""
+        loop_side outside the loop at its side, as RoundClip's eccentric outside."""
         side = self.arm_t if self.loop_side is None else self.loop_side
         fl = self._floor()
         if self.loop_out <= 0 or side <= 0:
@@ -1079,12 +1079,17 @@ class SnapPeg(flex.Flexing):
             raise ValueError("the peg is too short for its barb and slit")
         if self.lever() <= 0:
             raise ValueError("the slit must reach down past the barb (slit_h): the prongs don't flex")
+        half = clearance(self.fit) / 2
+        if self.barb <= half:
+            raise ValueError(f"the barb ({self.barb:g}) must stand out more than half the clearance ({half:g}), or "
+                             "nothing snaps: a bigger barb or a tighter fit")
         self.check_strain()
 
     def travel(self) -> float:
         """How far each prong is pushed in as the barb passes the neck: barb - clearance(fit) / 2
-        (the socket is cut clearance / 2 bigger in radius than the peg; as LipJoint's bead)."""
-        return max(0.0, self.barb - clearance(self.fit) / 2)
+        (the socket is cut clearance / 2 bigger in radius than the peg; as LipJoint's bead). More
+        than 0, or the peg is refused: it would pull straight out."""
+        return self.barb - clearance(self.fit) / 2
 
     def prong_c(self) -> float:
         """How far the prong's outermost fibre is from its section's centroid (mm): the section is
@@ -1342,7 +1347,7 @@ class FinGrip(flex.Flexing):
       alternate    every other fin leans the other way: it grips both ways, more weakly
       side         "inside" or "outside"
       interference how far past first contact the object pushes a fin tip (radial, mm): the strain
-                   is checked there
+                   is checked there (default 0.1, what the default fins take in PLA)
       lead         a 45 degree lead-in cut into the tips at the mouth, mm. The mouth is the end
                    the object enters: inside, where the tips are widest; outside, narrowest; z = h
                    for a straight grip
@@ -1380,7 +1385,7 @@ class FinGrip(flex.Flexing):
     curve: float = 0.0
     alternate: bool = False
     side: str = "inside"
-    interference: float = 0.3
+    interference: float = 0.1
     lead: float = 0.5
     min_t: float = 0.8
     min_gap: float = 0.4

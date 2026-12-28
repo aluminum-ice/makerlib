@@ -375,7 +375,12 @@ class Thread:
             raise ValueError("hand must be 'right' or 'left'")
         self.d, self.pitch, self.length, self.segments = float(d), float(pitch), float(length), int(segments)
         self.starts, self.profile, self.phase, self.hand = starts, profile, float(phase), hand
-        self.angle = _angle(("printable" if profile == "round" else "iso") if angle is None else angle)
+        if profile in ("sine", "polygon"):                    # their flanks follow from the curve or the section
+            if angle is not None:
+                raise ValueError(f"angle is the trapezoid and round profiles' flanks: a {profile} thread has none to set")
+            self.angle = None
+        else:
+            self.angle = _angle(("printable" if profile == "round" else "iso") if angle is None else angle)
         self.fit = fit
         if depth is not None and depth <= 0:
             raise ValueError("depth must be > 0")
@@ -710,7 +715,8 @@ class Thread:
         report=True adds report()'s numbers."""
         bmin, bmaj = self.bore_d
         rec = {"id": id, "type": "thread", "hand": self.hand, "d_mm": self.d, "pitch_mm": self.pitch,
-               "length_mm": self.length, "angle_deg": self.angle, "depth_mm": round(self.depth, 3),
+               "length_mm": self.length, **({} if self.angle is None else {"angle_deg": self.angle}),
+               "depth_mm": round(self.depth, 3),
                "rod_mm": {"major": self.d, "minor": round(self.minor_d, 3)},
                "bore_mm": {"major": round(bmaj, 3), "minor": round(bmin, 3)},
                "fit": self.fit, "clearance_mm": self.clearance, "lead_mm": round(self.lead, 3)}

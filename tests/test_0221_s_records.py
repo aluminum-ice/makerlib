@@ -62,17 +62,17 @@ def test_interface_takes_the_first_block_built_and_says_what(tmp_path):
 def test_strain_over_its_limit_stops_the_build(tmp_path):
     """0.22.1 built a clip its new check put over the limit, with a warning in the record; 0.23 refuses it."""
     r = recipe(tmp_path)
-    r.interface(lambda p: ml.clip_interface(9.5, 2.0, "free", opening_angle=59.7, id="cable"), part="clip")
+    r.interface(lambda p: ml.RoundClip(9.5, 2.0, fit="free", opening_angle=59.7).interface("cable"), part="clip")
 
     @r.part("clip")
     def clip(p):
-        return ml.round_clip(9.5, 2.0, 10, "free", opening_angle=59.7)
+        return ml.RoundClip(9.5, 2.0, 10, "free", opening_angle=59.7).solid()
     with pytest.raises(ValueError, match=r"would bend 3\.9 %"):
         r.main(["--outdir", str(tmp_path / "out")])
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         under = recipe(tmp_path, "u")
-        under.part("c")(lambda p: ml.round_clip(10, 1.2, 10, "free", opening_angle=90))
+        under.part("c")(lambda p: ml.RoundClip(10, 1.2, 10, "free", opening_angle=90).solid())
         assert "warning" not in under.flex_report()[0]
 
 

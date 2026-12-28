@@ -25,8 +25,8 @@ def test_unchanged_from_v0210(tmp_path_factory):
     for size in old.screws.SCREWS:
         assert screw(size) == old.screws.screw(size)
         for head in ("counterbore", "countersink", "none"):
-            for fit in ("free", "grip") + (("insert",) if screw(size)["insert_d"] else ()):
-                kw = dict(depth=6, fit=fit, head=head)
+            for fit in ("free", "grip") + (("insert",) if screw(size)["insert_d"] and head == "none" else ()):
+                kw = dict(depth=6, fit=fit, head=head)                  # 0024: an insert takes no head pocket
                 assert screw_hole(size, **kw).as_scad() == old.screw_hole(size, **kw).as_scad()
                 rec = screw_interface(size, fit, head)            # 0.22.1 adds its id and type
                 assert (rec.pop("id"), rec.pop("type")) == ("screw", "screw")

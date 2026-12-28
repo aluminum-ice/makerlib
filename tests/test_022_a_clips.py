@@ -1,12 +1,12 @@
 """0.22 track A, clips and latches: SpringClip counts its floor, ClipLatch's open hook, FlexStrip
-thinned from below with a ramp-and-catch, DetentBeam's bump without a strain, round_clip_2d's
+thinned from below with a ramp-and-catch, DetentBeam's bump without a strain, RoundClip's
 fillets without notches or slivers, and SeamClip."""
 import pytest
 from solid2 import cube, linear_extrude, offset
 
 import makerlib as ml
 from makerlib import flex
-from makerlib.clips import DetentBeam, FlexStrip, SeamClip, SpringClip, round_clip_2d
+from makerlib.clips import DetentBeam, FlexStrip, RoundClip, SeamClip, SpringClip
 from makerlib.latches import ClipLatch
 from makerlib.testing import manifold
 
@@ -107,7 +107,7 @@ def test_detent_beam_bump_without_strain():
         DetentBeam(**{**big, "bump": 0.1}, flexes=False)          # the sizes are still checked
 
 
-# ---------------------------------------------------------------- round_clip_2d's fillets
+# ---------------------------------------------------------------- RoundClip's fillets
 def molle_tube(jaw_r=0.0):
     a, di = 60.0, 10
     return dict(d=10, wall=2, fit=0, opening_angle=180 - a, opening_dir=(180 + a) / 2,
@@ -116,8 +116,8 @@ def molle_tube(jaw_r=0.0):
 
 
 @pytest.mark.parametrize("fn", [32, 96])
-def test_round_clip_2d_fillets_leave_no_notches(render, fn):
-    c = round_clip_2d(**molle_tube())
+def test_round_clip_fillets_leave_no_notches(render, fn):
+    c = RoundClip(**molle_tube()).profile()
     closed = offset(r=-0.02)(offset(r=0.02)(c))                     # fills any notch narrower than 0.04
     gap = render(linear_extrude(1)(closed - c), f"notch{fn}", fn=fn)
     # 0.21: 0.0046 mm2 at $fn 32 (0.004 of it one notch 0.27 long at the neck fillet), 0.00013 at 96;
@@ -126,13 +126,13 @@ def test_round_clip_2d_fillets_leave_no_notches(render, fn):
     assert max(abs(b.volume) for b in gap.split(only_watertight=False)) < 2e-4     # 0.21: 0.004 at the neck
 
 
-def test_round_clip_2d_jaw_r_leaves_no_sliver(render):
-    m = render(linear_extrude(1)(round_clip_2d(**molle_tube(0.65))), "jaw32", fn=32)
-    assert m.is_watertight and len(m.split()) == 1                 # 0.21: a loose 0.0026 mm2 sliver
+def test_round_clip_jaw_r_leaves_no_sliver(render):
+    m = render(linear_extrude(1)(RoundClip(**molle_tube(0.65)).profile()), "jaw32", fn=32)
+    assert m.is_watertight and len(m.split()) == 1                 # 0.21: a loose 0.0025 mm2 sliver
 
 
-def test_round_clip_2d_profiled_has_no_grooves(render):
-    c = round_clip_2d(**molle_tube(0.65))
+def test_round_clip_profiled_has_no_grooves(render):
+    c = RoundClip(**molle_tube(0.65)).profile()
     a = render(ml.profiled_extrude(c, 10, top=0.6, bottom=0.6), "pe", fn=32)
     b = render(ml.profiled_extrude(offset(r=-0.02)(offset(r=0.02)(c)), 10, top=0.6, bottom=0.6), "pec", fn=32)
     assert (manifold(b) - manifold(a)).volume() < 0.1               # 0.21: 1.4 mm3 of grooves

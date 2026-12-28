@@ -338,7 +338,7 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
     270 so it never reads upside down), and, with ticks=(r0, r1), a radial tick from r0 to r1 on
     every mark. style as in label(): an engraved cutter or raised text. Turn it onto a face with
     rotate/mirror: mirrored in y, it reads right from the other side with the same angles (the
-    other cheek of a fork).
+    other cheek of a fork). A full turn (0 to 360) leaves out the last mark, which falls on the first.
 
     Neighbouring numbers need room: a digit is about `size` tall across the radius, so keep
     (r - half a number's length) * radians(step * every) above size + 0.5.
@@ -351,9 +351,13 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
     """
     if step <= 0 or a1 < a0 or every < 1:
         raise ValueError("arc_scale needs step > 0, a1 >= a0 and every >= 1")
+    if a1 - a0 > 360 + 1e-9:
+        raise ValueError(f"arc_scale goes round once at most: {a0:g} to {a1:g} would print two marks in one place")
     if style not in LABEL_STYLES:
         raise ValueError(f"label style must be one of {', '.join(LABEL_STYLES)}")
     n = int(math.floor((a1 - a0) / step + 1e-9))
+    if n * step >= 360 - 1e-9:                             # a full turn ends on its first mark: once is enough
+        n -= 1
     if height <= 0:
         raise ValueError("label size and height must be > 0")
     flat = []
