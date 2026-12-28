@@ -1,11 +1,12 @@
 """0027: one way to do each thing. TongueGroove's fit and optional gasket, twisted_vanes on loft,
 screw_hole(slot_to=), LipJoint.masks() without stretches, DrawerFit's cavity from profiled_cutter,
-teardrop= everywhere, the two ways cutters point, cells= in both trays, and a gland's land."""
+teardrop= everywhere, round_corners for RoundClip's fillets, the two ways cutters point, cells= in both
+trays, and a gland's land."""
 import inspect
 import math
 
 import pytest
-from solid2 import circle, cube, linear_extrude, offset
+from solid2 import circle, cube, linear_extrude, offset, rotate, square, translate
 
 import makerlib as ml
 from makerlib import seals
@@ -199,6 +200,33 @@ def test_teardrop_is_the_only_spelling(render):
     assert render(ml.bore(16, 30, "y", teardrop=True), "tip").bounds[1][2] == pytest.approx(8 * math.sqrt(2), abs=1e-3)
     with pytest.raises(ValueError, match="cap only applies"):
         ml.bore(16, 30, "y", cap=9)
+
+
+# ---------------------------------------------------------------- RoundClip's fillets
+MOLLE = dict(wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2),
+             outside=dict(out=2.6, walls=((270, 3), (0, 2))), plate=dict(w=30, t=1, face=6, ends="round", flush=True))
+
+
+@pytest.mark.parametrize("fn, within", [(32, 0.3), (96, 0.04)])
+def test_round_corners_makes_the_tube_clips_fillets(render, tmp_path_factory, fn, within):
+    """RoundClip's docstring's outline, against 0.33's web_r=7, neck_r=3.5, jaw_r=0.65: a mm thick, so mm3
+    are mm2 of outline (0.2 % of it at the design's $fn 96)."""
+    old = old_makerlib(tmp_path_factory, "v0.33.0")
+    c = ml.RoundClip(10, **MOLLE).profile()
+    beside = rotate([0, 0, 60])(translate([0, -40])(square(40)))
+    below = translate([-40, -40])(square([80, 40])) - beside
+    c += ml.round_corners(c, 3.5, "inside") * beside + ml.round_corners(c, 7, "inside") * below
+    c -= circle(d=10)
+    jaw = rotate([0, 0, 60])(translate([-40, -40])(square([80, 40]))) - circle(d=10)
+    c -= translate([2.5, 4.33])(circle(r=1.3)) - ml.round_corners(jaw, 0.65, "outside")
+    m = render(linear_extrude(1)(c), "now", fn=fn)
+    was = render(linear_extrude(1)(old.round_clip_2d(10, **MOLLE, web_r=7, neck_r=3.5, jaw_r=0.65)), "was", fn=fn)
+    assert m.is_watertight and len(m.split()) == 1
+    a, b = manifold(m), manifold(was)
+    assert (a - b).volume() < within and (b - a).volume() < within
+    for gone in ("web_r", "neck_r", "jaw_r"):
+        with pytest.raises(TypeError):
+            ml.RoundClip(10, **MOLLE, **{gone: 1})
 
 
 # ---------------------------------------------------------------- which way a cutter points

@@ -3,9 +3,9 @@ Clips that hold round or flat objects, and the flexures (re-exported from makerl
 
   u_clip       U clip, round-ended or square (cr-v visor clip, wall broom clip, tea box staple)
   RoundClip    C-ring that snaps over a round object, with an optional back plate, its gap
-               facing any way, an optional lead-in lip, an eccentric outside and fillets
-               (cable clip, Relic XR2 clip, MOLLE water-tube clip): .solid(), .profile() (its
-               outline) and .interface()
+               facing any way, an optional lead-in lip and an eccentric outside (cable clip,
+               Relic XR2 clip, MOLLE water-tube clip): .solid(), .profile() (its outline) and
+               .interface()
   pole_bore    the socket a pole slides into: open, flat or cone-roofed, or a teardrop to print
                lying down; pole_interface is the record parts on one pole share   (starlink;
                in makerlib.features since 0.23, still imported from here)
@@ -29,7 +29,7 @@ from solid2 import circle, cube, cylinder, translate, hull, polygon, linear_extr
 
 from . import flex
 from .fit import EPS, OVERSHOOT, clearance, hole  # noqa: F401  (clearance: importable from here as before)
-from .shapes import _BAND, _band, _corner_patch, _outside_circle, _round_end_patch, teardrop  # noqa: F401  (in shapes since 0.23)
+from .shapes import _outside_circle, teardrop  # noqa: F401  (in shapes since 0.23)
 from .features import POLE_ENDS, pole_bore, pole_interface  # noqa: F401  (in features since 0.23)
 from .flexures import (_DIRECTIONS, DetentBeam, FlexStrip, FlexTab, SeamClip, SnapHook, SpringClip,  # noqa: F401
                        inset_slot)
@@ -132,12 +132,6 @@ class RoundClip(flex.Flexing):
                    (degrees, like opening_dir): a thick floor and a thin side, say. It is added to
                    the ring (whose wall stays `wall` where the circle is inside it) and cut by the
                    gap. It must go round the inner circle.
-    web_r          fillets of this radius where the ring's outside meets the plate's front face,
-                   either side (cut away where the gap opens): the web under a clip on a spine
-    neck_r         a fillet of this radius where the lip leaves the ring, on its outer side
-    jaw_r          rounds the jaw's inside corner, where the lip leaves the inner circle, to this
-                   radius (the object slides over it)
-
     root           where the ring is held, degrees round from the middle of the gap (either way):
                    the ring past it is taken as rigid. Default: where the plate meets the ring, or
                    180 without a plate (a free ring, held only at its back). Give it when the ring
@@ -171,11 +165,19 @@ class RoundClip(flex.Flexing):
         RoundClip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
                   lip=dict(length=5.4, angle=60, t=2), plate=dict(w=30, t=1, face=6)).solid()
 
-    and its outline with the original's 3 floor, fillets and rounded jaw:
+    and its outline with the original's 3 floor, a 3.5 fillet where the lip leaves the ring, a 7 one
+    under the ring down to the plate, and the jaw's inside corner rounded to 0.65. round_corners
+    makes them, each kept to its own side, or it would fill the gap too:
 
-        RoundClip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
-                  lip=dict(length=5.4, angle=60, t=2), outside=dict(out=2.6, walls=((270, 3), (0, 2))),
-                  plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7, neck_r=3.5, jaw_r=0.65).profile()
+        c = RoundClip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
+                      lip=dict(length=5.4, angle=60, t=2), outside=dict(out=2.6, walls=((270, 3), (0, 2))),
+                      plate=dict(w=30, t=1, face=6, ends="round", flush=True)).profile()
+        beside = rotate([0, 0, 60])(translate([0, -40])(square(40)))             # the lip's outer side
+        below = translate([-40, -40])(square([80, 40])) - beside
+        c += round_corners(c, 3.5, "inside") * beside + round_corners(c, 7, "inside") * below
+        c -= circle(d=10)                                       # a fillet can fill the tube's hole
+        jaw = rotate([0, 0, 60])(translate([-40, -40])(square([80, 40]))) - circle(d=10)
+        c -= translate([2.5, 4.33])(circle(r=1.3)) - round_corners(jaw, 0.65, "outside")
     """
     d: float
     wall: float | None = None
@@ -187,9 +189,6 @@ class RoundClip(flex.Flexing):
     opening_dir: float = 0.0
     lip: dict | tuple | None = None
     outside: dict | None = None
-    web_r: float = 0.0
-    neck_r: float = 0.0
-    jaw_r: float = 0.0
     root: float | None = None
     KIND = "round-clip"
     WHAT = "the ring opening over the object"
@@ -221,7 +220,7 @@ class RoundClip(flex.Flexing):
 
     def profile(self):
         return _round_clip_2d(self.d, self.wall, self.fit, self.opening_angle, self.plate, self.opening_dir, self.lip,
-                              self.outside, self.web_r, self.neck_r, self.jaw_r)
+                              self.outside)
 
     def solid(self):
         clip = linear_extrude(self.length)(self.profile())
@@ -265,93 +264,28 @@ def _wedge_2d(opening_angle: float, opening_dir: float, R: float):
     return rotate([0, 0, opening_dir])(wedge) if opening_dir else wedge
 
 
-def _round_clip_2d(d, wall, fit, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r):
+def _round_clip_2d(d, wall, fit, opening_angle, plate, opening_dir, lip, outside):
     """RoundClip's outline (see it), without the strain check."""
     di = hole(d, fit)
     ro = di / 2 + wall
-    if min(web_r, neck_r, jaw_r) < 0:
-        raise ValueError("web_r, neck_r and jaw_r must be >= 0")
     circles = [((0.0, 0.0), ro)]
     if outside is not None:
         circles.append(_outside_circle(di, outside))
     body = union()(*[translate(list(o))(circle(r=r)) for o, r in circles])
     reach = 2 * max(math.hypot(*o) + r for o, r in circles) + OVERSHOOT
-    wedge = _wedge_2d(opening_angle, opening_dir, reach) if opening_angle > 0 else None
-    if wedge is not None:
-        body -= wedge
+    if opening_angle > 0:
+        body -= _wedge_2d(opening_angle, opening_dir, reach)
     if plate:
-        plate2d = _plate_2d(plate, d, wall, fit)
-        face, t, w = plate.get("face") or ro, plate["t"], plate["w"]
-        if web_r > 0:
-            fills = []
-            for s in (-1.0, 1.0):
-                for o, r in circles:
-                    p = _corner_patch((-face + t, 0.0), (0.0, s), (1.0, 0.0), o, r, web_r)
-                    if p is None:
-                        continue
-                    straight = w / 2 - (t if plate.get("ends") == "round" else 0.0)
-                    if abs(p["t1"][1]) > straight + 1e-9 and plate.get("ends") == "round":
-                        corner = (-face, s * straight)                      # it meets the rounded end instead
-                        p = _round_end_patch(corner, t, o, r, web_r, s, p["x"])
-                        if p is not None and p["t1"][0] < -face - 1e-9:     # past the corner, on the end face
-                            p = None
-                    if p is None or abs(p["t1"][1]) > w / 2 + 1e-9:
-                        raise ValueError(f"the web fillet (web_r={web_r:g}) runs off the plate's end: a smaller web_r "
-                                         "or a wider plate")
-                    fills.append(p["shape"])
-                    if p["band"] is not None:
-                        fills.append(p["band"])
-            if fills:
-                fill = union()(*fills)
-                body += fill - wedge if wedge is not None else fill
-        body += plate2d
-    elif web_r > 0:
-        raise ValueError("web_r fillets the ring onto its plate: give a plate")
-    lip_info = None
+        body += _plate_2d(plate, d, wall, fit)
     if lip:
         if opening_angle <= 0:
             raise ValueError("a lip needs a gap to lead into: give an opening")
         body += _lip_2d(di, ro, wall, opening_angle, opening_dir, lip)
-        lip_info = _lip_frame(di, wall, opening_angle, opening_dir, lip)
-    elif neck_r or jaw_r:
-        raise ValueError("neck_r and jaw_r round where the lip leaves the ring: give a lip")
-    if lip_info is not None:
-        p0, D, nrm, length, t = lip_info
-        if neck_r > 0:
-            A = (p0[0] + t * nrm[0], p0[1] + t * nrm[1])
-            for o, r in circles:
-                p = _corner_patch(A, D, nrm, o, r, neck_r)
-                if p is None:
-                    continue
-                if p["lam"] > length + 1e-9:
-                    raise ValueError(f"the neck fillet (neck_r={neck_r:g}) runs past the lip's end: a smaller neck_r")
-                body += p["shape"]
-                if p["band"] is not None:
-                    body += p["band"] - wedge if wedge is not None else p["band"]
-        if jaw_r > 0:
-            p = _corner_patch(p0, D, nrm, (0.0, 0.0), di / 2, jaw_r)
-            if p is None or p["lam"] > length:
-                raise ValueError("jaw_r is too big for the lip")
-            body -= p["shape"] if p["band"] is None else p["shape"] + p["band"]
     body -= circle(d=di)
     if plate and plate.get("flush"):
         face = plate.get("face") or ro
         body *= translate([-face, -reach])(square([2 * reach, 2 * reach]))
     return body
-
-
-def _lip_frame(di: float, wall: float, opening_angle: float, opening_dir: float, lip):
-    """The lip's start p0 (the jaw's inner corner), direction D, the normal n away from the gap,
-    its length and thickness (as _lip_2d reads them)."""
-    if isinstance(lip, dict):
-        length, angle, t, side = float(lip["length"]), float(lip["angle"]), float(lip.get("t") or wall), lip.get("side", "-")
-    else:
-        length, angle, *rest = lip
-        t, side = (float(rest[0]) if rest else wall), "-"
-    s = 1.0 if side == "+" else -1.0
-    phi = math.radians(opening_dir + s * opening_angle / 2)
-    D = (math.cos(math.radians(angle)), math.sin(math.radians(angle)))
-    return ((di / 2 * math.cos(phi), di / 2 * math.sin(phi)), D, (-s * D[1], s * D[0]), float(length), t)
 
 
 def _lip_2d(di: float, ro: float, wall: float, opening_angle: float, opening_dir: float, lip):

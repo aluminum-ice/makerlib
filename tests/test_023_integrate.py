@@ -15,8 +15,7 @@ def test_moved_names_still_import_from_where_they_were():
     assert hinges.orient is layout.orient is ml.orient
     assert clips.pole_bore is features.pole_bore is ml.pole_bore
     assert clips.pole_interface is features.pole_interface and clips.POLE_ENDS is features.POLE_ENDS
-    for name in ("_band", "_corner_patch", "_round_end_patch", "_outside_circle", "_BAND"):
-        assert getattr(clips, name) is getattr(shapes, name)
+    assert clips._outside_circle is shapes._outside_circle
     for name in ("_inset", "_clean", "_area", "_ccw", "_clip_half", "_is_convex", "_rotated"):
         assert getattr(patterns, name) is getattr(_points, name)
     assert ml.clearance("pip") == 0.8

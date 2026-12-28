@@ -21,6 +21,8 @@ and one idea under several names:
 - `screw_slot` is `screw_hole` without five of its options.
 - A hole's 45° point is spelled `teardrop`, `teardrop_up`, `point`, `pointed` and `up`. `profile_tray(dividers=)`
   counts compartments, which `cell_tray` calls `cells`.
+- `RoundClip`'s `web_r`, `neck_r` and `jaw_r` are three fillets with their own geometry code, for one clip.
+  `round_corners` rounds any outline.
 - Which way a cutter points, and which of three pattern blocks to use, was written nowhere.
 
 ## 2. Evidence
@@ -55,6 +57,10 @@ through it. `hex_profile` moves to `shapes`, since it isn't about storage; it is
 
 **`screw_hole(..., slot_to=)`** makes any screw hole a slot along +x, as `nut_trap` does. `screw_slot` is removed.
 
+**`RoundClip`** has no `web_r`, `neck_r` or `jaw_r`. Its `profile()` is an outline like any other:
+`round_corners(c, r, "inside")` fills its corners, kept to the side it is for by a mask, or it would fill the
+gap too. The class's docstring has the one clip that used all three.
+
 **`teardrop=`** is the one name: `True` where the side that is up is fixed (`bore`, `pole_bore`, `pin_hole`,
 `bail`), its direction where it isn't (`screw_hole`, `magnet_pocket`, `cord_tunnel`, `TiltJoint.tongue_holes`).
 `bore` gains `cap=`, as `pole_bore` has.
@@ -82,6 +88,9 @@ Unchanged, to the character of the `.scad`: the groove, tongue and gasket at the
 | `DrawerFit.cavity()`, convex | under 0.2 mm³ of a 40 × 40 × 80 bay | `profiled_cutter`'s slices are 0.001 thick |
 | `DrawerFit.cavity()`, concave | its lead-in in 0.2 mm steps, 4.6 mm³ each way on a U-shaped bay | `profiled_cutter` is only exact round a convex outline |
 | `PegKnob.knob()` | under 0.2 mm³ | as above |
+| `RoundClip`'s fillets, by `round_corners` | 0.03 mm² of a 105 mm² outline | OpenSCAD's `offset` draws the arcs with its own facets |
+
+A `RoundClip` without fillets has the same `.scad`.
 
 A cavity's overshoot above the mouth now goes straight up at the lead-in's full size, where it used to go on
 widening: only air is cut there. Vanes that don't touch are no longer one polyhedron, so they need
@@ -114,7 +123,7 @@ The insert holes ([0024](0024-refuse-what-cannot-work.md)) and which blocks leav
 
 `tests/test_joins.py`: each refusal with the call that used to pass; the solids against v0.33.0's, by text where
 they are identical and by subtraction both ways where they aren't; `masks()` against `recess()` and `ring()` on
-plain, beaded, gapped and walled joints; and every cutter the README lists rendered, to check which way it
+plain, beaded, gapped and walled joints; the docstring's filleted clip against v0.33.0's; and every cutter the README lists rendered, to check which way it
 points.
 
 ## 9. Migration
@@ -132,6 +141,7 @@ points.
 | `bail(pointed=False)` | `bail(teardrop=False)` |
 | `TiltJoint.tongue_holes(up="-x")` | `TiltJoint.tongue_holes(teardrop="-x")` |
 | `profile_tray(dividers=(2, 2))` | `profile_tray(cells=(2, 2))` |
+| `RoundClip(web_r=7, neck_r=3.5, jaw_r=0.65)` | `round_corners` on `profile()`, as `RoundClip`'s docstring shows |
 | `from makerlib.storage import hex_profile` | `from makerlib import hex_profile` |
 
 Rebuild anything with `twisted_vanes`, `DrawerFit` or `PegKnob`: its STL changes as in section 4.

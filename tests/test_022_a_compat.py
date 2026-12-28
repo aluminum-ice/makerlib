@@ -68,12 +68,6 @@ def test_round_clip_without_fillets(old, kw):
     same(ml.RoundClip(**kw, max_strain=1).profile(), old.round_clip_2d(**kw))             # 0.23 refuses some: geometry only
 
 
-def test_round_clip_with_fillets_changes(old):
-    """The fillets now carry a strip into each circle they meet (the notch fix): the outline changes."""
-    kw = dict(ROUND[3], web_r=7, neck_r=3.5)
-    assert ml.RoundClip(**kw).profile().as_scad() != old.round_clip_2d(**kw).as_scad()
-
-
 @pytest.mark.parametrize("kw", [{}, dict(span=58, width=8, plate_t=1.6, slot=1, edge=True, nub=None, travel=3),
                                 dict(nub_up=False, nub=(4, 2, 1))])
 def test_flex_strip(old, kw):
