@@ -6,9 +6,9 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
   WallScrews      screws through the side wall(s) into a panel or an inner shell   (inky, pwnagotchi)
   LipJoint        stepped lip between the two halves of a box   (battery_box); optionally a snap
                   bead, a vertical gap, and stretches where the lip changes side   (Shutter Box)
-  TongueGroove    a tongue on one half's rim in a groove round the other's, with an optional
-                  printed gasket: a dust and splash proof seal, round any outline   (rugged_box)
-  SplitLip        a LipJoint with stretches, whose halves are cut from one body by masks(z)
+  TongueGroove    a tongue on one half's rim in a groove round the other's, round any outline,
+                  and, with squeeze=, a printed gasket: dust and splash proof   (rugged_box)
+  SplitLip        a LipJoint with stretches, whose halves are only cut from one body, by masks(z)
                   (LipJoint(..., stretches=...) makes one)
   edge_band       the band along a convex outline's inside whose width changes with z: a bead or
                   a groove round a face (LipJoint's)
@@ -31,6 +31,7 @@ from . import flex as _flex
 from .features import bore
 from .fit import EPS, OVERSHOOT, clearance, slot
 from .screws import screw_hole, shank_d
+from .seals import FILL_MAX, MIN_SQUEEZE_MM, SQUEEZE_RANGE
 from .shapes import prism, profiled_extrude, sweep_outline
 from ._points import _area, _inset, ring_sides
 from .flexures import SnapPeg  # noqa: F401  (moved to flexures in 0.23)
@@ -69,6 +70,8 @@ class PanelGroove:
             self.width = groove_width(self.panel_t, self.fit)
 
     def cutter(self):
+        """The groove's cutter: up from its floor at z = 0, as the panels stand in it, OVERSHOOT
+        above depth. Move it to where the panels' bottom edges go, not to the face it opens in."""
         return groove_ring(self.outer, self.width, self.depth)
 
     def panel(self, length: float, height: float):
@@ -222,13 +225,18 @@ class LipJoint(_flex.Flexing):
       bead_z     the bead's middle (the middle of its flat), up from the bottom of the lip
                  (default lip_h / 2)
 
+    Two ways to make the halves. Modelled apart: recess() cuts the lower one and ring() is added to
+    the upper. Cut from ONE body: masks(z) gives (lower, upper) to intersect it with (any joint
+    but one with swap).
+
     Stretches (a box whose lip changes thickness and side round it, as the Shutter Box cases):
-    give stretches=[...] and LipJoint makes a SplitLip, whose two halves are cut from one body
-    with masks(z) (see SplitLip).
+    give stretches=[...] and LipJoint makes a SplitLip (see there), whose halves only masks(z)
+    makes.
 
         lj = LipJoint(rounded_rect([60, 40], 6), lip_h=4, ring_t=1.2, bead=0.5, bead_flat=1, flex=20)
         lower = lower - lj.recess(z_top=20)
         upper = upper + lj.ring(z0=12)                 # the upper half modelled rim up, as printed
+        lower, upper = (body * m for m in lj.masks(z=16))      # or both from one closed body
     """
     outline: object              # 2D outer outline of the box (solid2 2D object)
     lip_h: float = 4.0
@@ -417,9 +425,73 @@ class LipJoint(_flex.Flexing):
             return out
         return translate([0, 0, z0])(mirror([0, 0, 1])(translate([0, 0, -z0])(out)))
 
+    def _stretch_list(self):
+        """The joint's stretches as dicts with every key: a plain joint is one, all the way round."""
+        return [{"region": offset(delta=OVERSHOOT + 1 + self.end_clear)(self.outline), "ring_t": self.ring_t, "owner": "lower",
+                 "ends": False, "bead": self.bead > 0}]
+
+    def _ends(self, region, z_root: float, z_tip: float, shrink: float, slope: bool):
+        """The stretch's region as a prism from z_root to z_tip (either way up), shrunk by
+        `shrink`, and with slope by a further |z - z_root| (its ends at 45 degrees). Exact for a
+        convex region."""
+        r0 = offset(delta=-shrink)(region) if shrink else region
+        lo, hi = min(z_root, z_tip), max(z_root, z_tip)
+        if not slope:
+            return self._region(r0, lo, hi)
+        c = hi - lo - EPS                                   # EPS straight at the root, then 45 degrees
+        edge = ("chamfer", c, c)
+        piece = (profiled_extrude(r0, hi - lo, top=edge, convex=True) if z_tip > z_root
+                 else profiled_extrude(r0, hi - lo, bottom=edge, convex=True))
+        return translate([0, 0, lo])(piece)
+
     def masks(self, z: float, reach: float = 500.0):
-        """A SplitLip's (with stretches); without them use recess() and ring()."""
-        raise ValueError("masks() splits a joint with stretches; without them use recess() and ring()")
+        """(lower, upper): where each half's material is, in the box's assembled frame; z is the
+        joint (the outside's split). Intersect the one-piece body with each: lower = body * m[0].
+        Each reaches `reach` beyond z (down, up). A plain joint is one stretch all the way round:
+        the halves recess(z + lip_h) and ring() make, cut from one body. Not with swap: give that
+        joint a stretch with owner="upper" instead."""
+        if self.swap is not None:
+            raise ValueError('masks() can\'t swap sides: give stretches, one with owner="upper", instead of swap')
+        c, g, H = clearance(self.fit), self.gap, self.lip_h
+        plan = offset(delta=OVERSHOOT + 1)(self.outline)
+        lower_add, lower_cut, upper_add, upper_cut = [], [], [], []
+        for st in self._stretch_list():
+            rt, region, ends = st["ring_t"], st["region"], st["ends"]
+            lip_plan = offset(delta=-(rt + c / 2))(self.outline)
+            rec_plan = offset(delta=-rt)(self.outline)
+            if self.wall is not None:
+                lip_plan -= offset(delta=-self.wall)(self.outline)
+                rec_plan -= offset(delta=-(self.wall + OVERSHOOT))(self.outline)
+            # the bead and its groove stay within the lip's and the recess's (sloped) ends
+            if st["owner"] == "lower":
+                lip_ends = self._ends(region, z - EPS, z + H, self.end_clear, ends)
+                rec_ends = self._ends(region, z - EPS, z + H + g, 0.0, ends)
+                lip = self._region(lip_plan, z - EPS, z + H) * lip_ends
+                rec = self._region(rec_plan, z - EPS, z + H + g) * rec_ends
+                lower_add.append(lip)
+                if st["bead"]:
+                    zc = self._bead_mid(z)
+                    rec -= self._bead_any(zc, False, rt) * rec_ends
+                    lower_cut.append(self._groove_any(zc, False, rt) * lip_ends)
+                upper_cut.append(rec)
+            else:
+                lip_ends = self._ends(region, z + EPS, z - H, self.end_clear, ends)
+                rec_ends = self._ends(region, z + EPS, z - H - g, 0.0, ends)
+                lip = self._region(lip_plan, z - H, z + EPS) * lip_ends
+                rec = self._region(rec_plan, z - H - g, z + EPS) * rec_ends
+                upper_add.append(lip)
+                if st["bead"]:
+                    zc = self._bead_mid(z - H)
+                    upper_add.append(self._bead_any(zc, True, rt) * lip_ends)
+                    lower_cut.append(self._groove_any(zc, True, rt) * rec_ends)
+                lower_cut.append(rec)
+        lower = union()(self._region(plan, z - reach, z), *lower_add)
+        upper = union()(self._region(plan, z, z + reach), *upper_add)
+        if lower_cut:
+            lower -= union()(*lower_cut)
+        if upper_cut:
+            upper -= union()(*upper_cut)
+        return lower, upper
 
     def interface(self, id="lip-joint") -> dict:
         out = {"id": id, "type": "lip-joint", "lip_h_mm": self.lip_h, "ring_t_mm": self.ring_t,
@@ -506,65 +578,6 @@ class SplitLip(LipJoint):
             out.append(self._bead_strain(t) if st["bead"] else 0.0)
         return out
 
-    def _ends(self, region, z_root: float, z_tip: float, shrink: float, slope: bool):
-        """The stretch's region as a prism from z_root to z_tip (either way up), shrunk by
-        `shrink`, and with slope by a further |z - z_root| (its ends at 45 degrees). Exact for a
-        convex region."""
-        r0 = offset(delta=-shrink)(region) if shrink else region
-        lo, hi = min(z_root, z_tip), max(z_root, z_tip)
-        if not slope:
-            return self._region(r0, lo, hi)
-        c = hi - lo - EPS                                   # EPS straight at the root, then 45 degrees
-        edge = ("chamfer", c, c)
-        piece = (profiled_extrude(r0, hi - lo, top=edge, convex=True) if z_tip > z_root
-                 else profiled_extrude(r0, hi - lo, bottom=edge, convex=True))
-        return translate([0, 0, lo])(piece)
-
-    def masks(self, z: float, reach: float = 500.0):
-        """(lower, upper): where each half's material is, for a joint with stretches, in the box's
-        assembled frame; z is the joint (the outside's split). Intersect the one-piece body with
-        each: lower = body * m[0]. Each reaches `reach` beyond z (down, up)."""
-        c, g, H = clearance(self.fit), self.gap, self.lip_h
-        plan = offset(delta=OVERSHOOT + 1)(self.outline)
-        lower_add, lower_cut, upper_add, upper_cut = [], [], [], []
-        for st in self._stretch_list():
-            rt, region, ends = st["ring_t"], st["region"], st["ends"]
-            lip_plan = offset(delta=-(rt + c / 2))(self.outline)
-            rec_plan = offset(delta=-rt)(self.outline)
-            if self.wall is not None:
-                lip_plan -= offset(delta=-self.wall)(self.outline)
-                rec_plan -= offset(delta=-(self.wall + OVERSHOOT))(self.outline)
-            # the bead and its groove stay within the lip's and the recess's (sloped) ends
-            if st["owner"] == "lower":
-                lip_ends = self._ends(region, z - EPS, z + H, self.end_clear, ends)
-                rec_ends = self._ends(region, z - EPS, z + H + g, 0.0, ends)
-                lip = self._region(lip_plan, z - EPS, z + H) * lip_ends
-                rec = self._region(rec_plan, z - EPS, z + H + g) * rec_ends
-                lower_add.append(lip)
-                if st["bead"]:
-                    zc = self._bead_mid(z)
-                    rec -= self._bead_any(zc, False, rt) * rec_ends
-                    lower_cut.append(self._groove_any(zc, False, rt) * lip_ends)
-                upper_cut.append(rec)
-            else:
-                lip_ends = self._ends(region, z + EPS, z - H, self.end_clear, ends)
-                rec_ends = self._ends(region, z + EPS, z - H - g, 0.0, ends)
-                lip = self._region(lip_plan, z - H, z + EPS) * lip_ends
-                rec = self._region(rec_plan, z - H - g, z + EPS) * rec_ends
-                upper_add.append(lip)
-                if st["bead"]:
-                    zc = self._bead_mid(z - H)
-                    upper_add.append(self._bead_any(zc, True, rt) * lip_ends)
-                    lower_cut.append(self._groove_any(zc, True, rt) * rec_ends)
-                lower_cut.append(rec)
-        lower = union()(self._region(plan, z - reach, z), *lower_add)
-        upper = union()(self._region(plan, z, z + reach), *upper_add)
-        if lower_cut:
-            lower -= union()(*lower_cut)
-        if upper_cut:
-            upper -= union()(*upper_cut)
-        return lower, upper
-
     def interface(self, id="lip-joint") -> dict:
         out = super().interface(id)
         out["stretches"] = [{"ring_t_mm": st["ring_t"], "owner": st["owner"], "sloped_ends": st["ends"],
@@ -613,53 +626,67 @@ def mate(profile2d, fit: str | float = "slide", clear: str = "hole"):
     return part, hole
 
 
-# ---------------------------------------------------------------- tongue and groove seal
+# ---------------------------------------------------------------- tongue and groove
 @dataclass
 class TongueGroove:
-    """A seal between the rims of a box's two halves: a groove round one rim, a tongue round the
-    other that drops into it, and, optionally, a gasket printed in TPU that lies in the groove's
-    bottom for the tongue to press into (dust and splash proof). All three follow one closed
-    outline, the groove's centre line: a centred rounded rectangle (`size` and corner radius `r`,
-    given to each method, or outline=(size, r) once), or since 0.24 any outline, given once as
-    outline=: a list of (x, y) points or polygon() / square() / circle() (concave too).
+    """A joint between the rims of a box's two halves: a groove round one rim and a tongue round
+    the other that drops into it. With squeeze= it is a seal too: a gasket printed in TPU lies in
+    the groove's bottom for the tongue to press into (dust and splash proof). All follow one
+    closed outline, the groove's centre line: a centred rounded rectangle (`size` and corner
+    radius `r`, given to each method, or outline=(size, r) once), or since 0.24 any outline, given
+    once as outline=: a list of (x, y) points or polygon() / square() / circle() (concave too).
 
     Each piece is made at the rim, z = 0: the groove cuts down from it, the tongue stands up
     from it, and the gasket lies flat on z = 0 as it prints. The tongue tapers (tongue_w at its
     foot, tongue_top at its top) so it finds the groove; with tip_h, its last tip_h is
     straight-sided, tongue_top wide (the taper stops tip_h below the top: the Flipper Zero case's
-    0.24). The gasket fills the groove's width less the fit and stands `squeeze` above where the
-    tongue reaches.
+    0.24).
+
+      fit         the joint's total clearance: the groove is tongue_w plus it. A tapered tongue is
+                  looser toward its top
+      groove_w    the groove's width outright, in place of tongue_w plus the fit
+      squeeze     None: no gasket. A fraction (0.25 = 25 %): a gasket the tongue presses that much
+                  thinner when the rims meet (the hard stop), so it is the room under the tongue /
+                  (1 - squeeze) tall. As the seals module's: seals.SQUEEZE_RANGE and at least
+                  MIN_SQUEEZE_MM, and the gasket may fill at most seals.FILL_MAX of the groove the
+                  tongue leaves, or the lid can't shut
+      gasket_fit  the gasket's total clearance in the groove's width
 
     Round a point outline each piece is one polyhedron: the profile swept round it, every edge
     moved square to itself and the corners mitred (as offset(delta=)), so a sharp corner stays
     sharp and a rounded outline (arc_points, rounded corners as points) stays round. An inside
     corner rounder than half the groove (or the tongue, the gasket) is refused: round it more.
 
-        seal = TongueGroove()                       # 2.33 x 3 groove, 1.6 high tongue (a rugged case's)
-        base -= seal.groove(size, r).translate([0, 0, rim_z])
-        lid += seal.tongue(size, r).translate([0, 0, lid_rim_z])
+        joint = TongueGroove()                      # a 1.6 x 1.6 tongue in a 1.85 x 3 groove
+        base -= joint.groove(size, r).translate([0, 0, rim_z])
+        lid += joint.tongue(size, r).translate([0, 0, lid_rim_z])
+        seal = TongueGroove(groove_w=2.33, squeeze=0.25)      # room beside the tongue for the rubber
         gasket = seal.gasket(size, r)
-        d_seal = TongueGroove(outline=d_points)     # a D-shaped box: .groove(), .tongue(), .gasket()
+        d_joint = TongueGroove(outline=d_points)    # a D-shaped box: .groove(), .tongue()
     """
-    groove_w: float = 2.33
+    groove_w: float | None = None
     groove_d: float = 3.0
     tongue_w: float = 1.6
     tongue_top: float = 0.6
     tongue_h: float = 1.6
-    squeeze: float = 0.4
+    squeeze: float | None = None
     fit: str | float = "slide"
     tip_h: float = 0.0
     outline: object = None
+    gasket_fit: str | float = "slide"
 
     def __post_init__(self):
+        if self.groove_w is None:
+            self.groove_w = slot(self.tongue_w, self.fit)
         if not 0 <= self.tip_h < self.tongue_h:
             raise ValueError("the tongue's straight tip (tip_h) must be >= 0 and shorter than the tongue")
         if not 0 < self.tongue_top <= self.tongue_w < self.groove_w:
-            raise ValueError("the tongue must be narrower than the groove (0 < tongue_top <= tongue_w < groove_w)")
+            raise ValueError("the tongue must be narrower than the groove (0 < tongue_top <= tongue_w < groove_w): "
+                             "a fit over 0, or a wider groove_w")
         if not 0 < self.tongue_h < self.groove_d:
             raise ValueError("the tongue must be shorter than the groove is deep")
-        if self.gasket_w <= 0 or self.gasket_h <= 0:
-            raise ValueError("no room for a gasket: a wider or deeper groove, or a shorter tongue")
+        if self.squeeze is not None:
+            self._check_gasket()
         self._pts = None
         if self.outline is not None and not self._rounded_rect(self.outline):
             from .patterns import _outline_points
@@ -668,20 +695,48 @@ class TongueGroove:
                 raise ValueError("TongueGroove's outline is (size, r), a list of (x, y) points, or polygon() / "
                                  "square() / circle()")
             self._pts = pts
-            _sweep_check(pts, max(self.groove_w, self.gasket_w) / 2 + OVERSHOOT, "TongueGroove's outline")
+            _sweep_check(pts, self.groove_w / 2 + OVERSHOOT, "TongueGroove's outline")
 
     @staticmethod
     def _rounded_rect(o) -> bool:
         return isinstance(o, (tuple, list)) and len(o) == 2 and isinstance(o[1], (int, float)) \
             and isinstance(o[0], (tuple, list)) and len(o[0]) == 2
 
-    @property
-    def gasket_w(self) -> float:
-        return self.groove_w - clearance(self.fit)
+    def _check_gasket(self):
+        lo, hi = SQUEEZE_RANGE
+        if not lo <= self.squeeze <= hi:
+            raise ValueError(f"squeeze is a fraction (0.25 = 25 %) from {lo:g} to {hi:g}, or None for no gasket: "
+                             f"{self.squeeze:g} is outside it")
+        if not 0 < self.gasket_w <= self.groove_w:
+            raise ValueError(f"the gasket would be {self.gasket_w:.2f} wide in a {self.groove_w:.2f} groove: gasket_fit "
+                             "must be >= 0 and less than the groove's width")
+        by = self.gasket_h * self.squeeze
+        if by < MIN_SQUEEZE_MM - 1e-9:
+            raise ValueError(f"a {by:.2f} mm squeeze is under {MIN_SQUEEZE_MM} mm: a deeper groove (a thicker gasket) or "
+                             "more squeeze")
+        if self.gasket_fill > FILL_MAX + 1e-9:
+            raise ValueError(f"the gasket fills {self.gasket_fill:.0%} of the groove the tongue leaves (over "
+                             f"{FILL_MAX:.0%}): the lid can't shut. A wider groove (groove_w), a looser gasket_fit or "
+                             "less squeeze")
 
     @property
-    def gasket_h(self) -> float:
-        return self.groove_d - self.tongue_h + self.squeeze
+    def gasket_w(self) -> float | None:
+        """The gasket's width (mm); None without one."""
+        return None if self.squeeze is None else self.groove_w - clearance(self.gasket_fit)
+
+    @property
+    def gasket_h(self) -> float | None:
+        """The gasket's height as it prints (mm); None without one."""
+        return None if self.squeeze is None else (self.groove_d - self.tongue_h) / (1 - self.squeeze)
+
+    @property
+    def gasket_fill(self) -> float | None:
+        """How much of the groove the tongue leaves the gasket fills, the rims shut (a fraction)."""
+        if self.squeeze is None:
+            return None
+        taper = (self.tongue_w + self.tongue_top) / 2 * (self.tongue_h - self.tip_h)
+        room = self.groove_w * self.groove_d - taper - self.tongue_top * self.tip_h
+        return self.gasket_w * self.gasket_h / room
 
     def _sweep(self, size, r, prof):
         """prof [(u, z), ...] round the outline: (size, r) given here or in outline, or the points."""
@@ -709,15 +764,19 @@ class TongueGroove:
         return self._sweep(size, r, prof)
 
     def gasket(self, size=None, r: float | None = None):
+        if self.squeeze is None:
+            raise ValueError("this joint has no gasket: give squeeze= (0.25: the tongue presses it 25 % thinner)")
         a = self.gasket_w / 2
         return self._sweep(size, r, [(-a, 0), (a, 0), (a, self.gasket_h), (-a, self.gasket_h)])
 
     def interface(self, id="tongue-groove") -> dict:
         return {"id": id, "type": "tongue-groove", "groove_mm": [self.groove_w, self.groove_d],
                 "tongue_mm": [self.tongue_w, self.tongue_top, self.tongue_h],
-                "gasket_mm": [round(self.gasket_w, 3), round(self.gasket_h, 3)],
                 "room_each_side_mm": round((self.groove_w - self.tongue_w) / 2, 3)} | (
-                    {"tongue_tip_h_mm": self.tip_h} if self.tip_h else {})
+                    {"tongue_tip_h_mm": self.tip_h} if self.tip_h else {}) | (
+                    {} if self.squeeze is None else
+                    {"gasket_mm": [round(self.gasket_w, 3), round(self.gasket_h, 3)],
+                     "gasket_squeeze": round(self.squeeze, 3), "gasket_fill": round(self.gasket_fill, 3)})
 
 
 def _offset_ring(pts, u: float, what: str = "the outline"):

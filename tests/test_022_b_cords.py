@@ -50,7 +50,7 @@ def test_cord_hole(render):
 def test_tunnel_joins_two_holes(render):
     """The EDC capsule's cap: a cord in one hole and out of the other, under a 7 mm end that prints
     on the bed (so the channel's roof points away from the face: -z)."""
-    tool = cord_tunnel("550", spacing=12, depth=6.5, point="-z")
+    tool = cord_tunnel("550", spacing=12, depth=6.5, teardrop="-z")
     cap = cylinder(d=27.8, h=7, _fn=64) - tool.translate([0, 0, 7])
     m = render(cap, "cap", fn=32)
     assert m.is_watertight and len(m.split()) == 1
@@ -64,8 +64,8 @@ def test_tunnel_joins_two_holes(render):
         cord_tunnel("550", spacing=12, depth=5.3)                # a pointed roof would break the face
     with pytest.raises(ValueError, match="within 0.74"):
         cord_tunnel("550", spacing=12, depth=6.5, bend_r=4.25)
-    with pytest.raises(ValueError, match="point"):
-        cord_tunnel(point="up")
+    with pytest.raises(ValueError, match="teardrop"):
+        cord_tunnel(teardrop="up")
 
 
 def test_bail(render):

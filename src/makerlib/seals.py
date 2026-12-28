@@ -241,8 +241,6 @@ class ORingGland:
     pressure  "face": "external" (the default) or "internal": which wall the ring rests on
     gap       "face": how far apart the two faces stop (mm; 0: they meet on the land, the hard stop)
     width     the groove's width (mm), instead of the one FILL_TARGET gives
-    land      "face": the flat each side of the groove where the faces meet (only reported, and
-              used by land_d(); the part must have it)
     seat_stretch  "face", pressure "external" (makerlib 0.24): stretch the ring onto the groove's
               inside wall by this fraction (0.02: its inside 2 % bigger), so it holds itself in
               the groove (a lid opened upside down doesn't drop it) and seats against the wall
@@ -265,7 +263,6 @@ class ORingGland:
     pressure: str = "external"
     gap: float = 0.0
     width: float | None = None
-    land: float = 1.5
     fill_max: float = FILL_MAX
     stretch_max: float = STRETCH_MAX
     squeeze_range: tuple = SQUEEZE_RANGE
@@ -351,8 +348,8 @@ class ORingGland:
         if self.squeeze * self.cs_eff < MIN_SQUEEZE_MM - 1e-9:
             raise ValueError(f"a {self.squeeze * self.cs_eff:.2f} mm squeeze is under {MIN_SQUEEZE_MM} mm (Parker "
                              "ORD 5700 3.6): take a thicker ring or more squeeze")
-        if self.kind != "face" and (self.gap or self.land != 1.5):
-            raise ValueError("gap and land are for a face gland")
+        if self.kind != "face" and self.gap:
+            raise ValueError("gap is for a face gland")
 
     # ---------------------------------------------------------------- geometry
     def cutter(self):
@@ -389,14 +386,25 @@ class ORingGland:
         r0 = self.groove_id / 2
         return lathe([(r0, zc - w / 2), (r0 + h, zc - w / 2), (r0 + h, zc + w / 2), (r0, zc + w / 2)])
 
-    def land_d(self) -> tuple[float, float]:
-        """"face": the (inside, outside) diameters the flat land must span round the groove, so the
-        faces meet there: land mm each side."""
-        return self.groove_id - 2 * self.land, self.groove_od + 2 * self.land
+    def land_d(self, land: float = 1.5) -> tuple[float, float]:
+        """"face": the (inside, outside) diameters of the flat round the groove where the two faces
+        meet (the hard stop), `land` mm wide each side. The part must have it: the gland can't check."""
+        self._check_land(land)
+        return self.groove_id - 2 * land, self.groove_od + 2 * land
+
+    def _check_land(self, land):
+        if self.kind != "face":
+            raise ValueError("only a face gland has a land: a radial one's squeeze is set by the diameters")
+        if land < 0:
+            raise ValueError(f"land ({land:g}) must be >= 0")
 
     # ---------------------------------------------------------------- records
-    def report(self) -> dict:
+    def report(self, land: float | None = None) -> dict:
+        """The gland's numbers. land: the flat the part leaves beside the groove (mm, "face"), to be
+        recorded with them; not given, it isn't in the report."""
         o = self.o
+        if land is not None:
+            self._check_land(land)
         rec = {"ring": o.name, "ring_mm": {"id": o.id, "cs": o.cs, "od": round(o.od, 3)}, "ring_src": o.src,
                "kind": self.kind, "squeeze": round(self.squeeze, 3), "fill": round(self.fill, 3),
                "stretch": round(self.stretch, 4), "cs_installed_mm": round(self.cs_eff, 3),
@@ -404,16 +412,16 @@ class ORingGland:
                "groove_mm": {"id": round(self.groove_id, 3), "od": round(self.groove_od, 3),
                              "width": round(self.width, 3), "depth": round(self.depth, 3)}}
         if self.kind == "face":
-            rec.update(pressure=self.pressure, stop_gap_mm=self.gap, land_mm=self.land)
+            rec.update(pressure=self.pressure, stop_gap_mm=self.gap, **({} if land is None else {"land_mm": land}))
         elif self.kind == "piston":
             rec["bore_mm"] = self.bore
         else:
             rec["rod_mm"] = self.rod
         return rec
 
-    def interface(self, id: str = "o-ring") -> dict:
-        """The gland's record for build.json: both parts and the ring to buy."""
-        return {"id": id, "type": "o-ring-gland", **self.report()}
+    def interface(self, id: str = "o-ring", land: float | None = None) -> dict:
+        """The gland's record for build.json: both parts and the ring to buy; land as report()'s."""
+        return {"id": id, "type": "o-ring-gland", **self.report(land)}
 
 
 @dataclass

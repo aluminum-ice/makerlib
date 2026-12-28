@@ -10,7 +10,8 @@ your own is a LinePattern: the lines of one repeat, and its two steps.
     fill = pattern_fill((60, 40), "seigaiha", size=12, line=0.8, border=2, keepouts=[square([30, 10]).translate([15, 15])])
     lid = cube([60, 40, 3]) - fill.cutter.translate([0, 0, 3])
 
-Holes right through a plate: perforation and kumiko. A texture round a body: wrap_pattern.
+Holes right through a plate: perforation (a grille) and kumiko (even bars), which count them and
+drop slivers. A texture round a body: wrap_pattern.
 """
 from __future__ import annotations
 import math
@@ -223,6 +224,11 @@ def pattern_fill(outline2d, pattern="seigaiha", size: float = 12.0, line: float 
                  origin="center", keepouts=(), depth: float = 0.6, min_web: float = 0.4) -> PatternFill:
     """A pattern of lines over a flat face, clipped to an outline inset by `border` and kept off
     `keepouts`, as perforation() does with holes.
+
+    Use it on a face that stays closed: to engrave, raise or colour. For holes right through, use
+    perforation (hexagons, rounds, slots) or kumiko (triangles, asanoha): they count the holes and
+    the open area, and drop the slivers at the border that cells2d keeps. Only this one has the
+    other patterns, and your own.
 
     Frame: the outline in the xy plane; the cutters' entry surface is z = 0: translate them to the
     face. On a face that prints against the bed, turn them over.

@@ -8,8 +8,8 @@ from solid2 import cube, mirror, polygon, square, translate
 from makerlib.features import PegKnob, recess
 from makerlib.joints import Dovetail, TongueGroove
 from makerlib.patterns import radial_solid
-from makerlib.shapes import arc_points
-from makerlib.storage import Nesting, cell_tray, hex_profile, vase_body
+from makerlib.shapes import arc_points, hex_profile
+from makerlib.storage import Nesting, cell_tray, vase_body
 from makerlib.testing import manifold
 
 
@@ -56,7 +56,7 @@ def test_tongue_groove_point_outline_matches_rounded_rect(render):
 
 
 def test_tongue_groove_any_outline_mates(render):
-    seal = TongueGroove(outline=D_SHAPE)
+    seal = TongueGroove(outline=D_SHAPE, groove_w=2.33, squeeze=0.25)
     groove, tongue, gasket = (render(getattr(seal, k)(), k, fn=32) for k in ("groove", "tongue", "gasket"))
     assert groove.is_watertight and tongue.is_watertight and gasket.is_watertight
     L = sum(math.dist(D_SHAPE[i], D_SHAPE[(i + 1) % len(D_SHAPE)]) for i in range(len(D_SHAPE)))
@@ -72,7 +72,7 @@ def test_tongue_groove_any_outline_mates(render):
 
 def test_tongue_groove_refuses_a_too_tight_corner():
     with pytest.raises(ValueError, match="turns too tightly"):
-        TongueGroove(outline=[(0, 0), (10, 0), (10, 10), (5, 0.5), (0, 10)])
+        TongueGroove(groove_w=2.33, outline=[(0, 0), (10, 0), (10, 10), (5, 0.5), (0, 10)])
     with pytest.raises(ValueError, match="outline"):
         TongueGroove().groove()
     with pytest.raises(ValueError, match="outline"):

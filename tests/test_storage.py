@@ -4,7 +4,8 @@ import math
 import pytest
 from solid2 import cube, offset, square, translate
 import makerlib as ml
-from makerlib.storage import DrawerFit, hex_profile, profile_tray
+from makerlib.shapes import hex_profile
+from makerlib.storage import DrawerFit, profile_tray
 from makerlib.testing import manifold
 
 SQ2 = math.sqrt(2)
@@ -39,7 +40,7 @@ def test_square_tray_volume(render):
 def test_scifi_bin_trims_side_walls(render):
     """SciFi crates small bin: 40 x 40 octagon with 5 mm chamfers, 80 long, 2 mm walls, a cross
     divider in the middle. The side walls stop at 34.172, where the pocket's top chamfer starts."""
-    m = render(profile_tray(octagon(40, 40, 5), 80, 2, dividers=(1, 2)), fn=32)
+    m = render(profile_tray(octagon(40, 40, 5), 80, 2, cells=(1, 2)), fn=32)
     side_h = 40 - 5 - 2 * (SQ2 - 1)
     assert m.is_watertight and list(m.bounds[1]) == pytest.approx([40, 80, 40])
     assert side_top(m, 20, 1.0) == pytest.approx(side_h, abs=1e-3)
@@ -60,12 +61,12 @@ def test_lengthwise_divider_matches_the_remix(render):
     inner face (3.828 thick) to the back wall's: 5637 mm3 more."""
     prof = octagon(83.5, 40, 5)
     a = render(profile_tray(prof, 80, 2, end_t=(3.828, 2)), "a", fn=32)
-    b = render(profile_tray(prof, 80, 2, end_t=(3.828, 2), dividers=(2, 1)), "b", fn=32)
+    b = render(profile_tray(prof, 80, 2, end_t=(3.828, 2), cells=(2, 1)), "b", fn=32)
     assert b.is_watertight and b.volume - a.volume == pytest.approx(2 * 38 * (80 - 3.828 - 2), rel=2e-3)
 
 
 def test_four_way_dividers(render):
-    m = render(profile_tray(octagon(83.5, 40, 5), 80, 2, dividers=(2, 2)), fn=32)
+    m = render(profile_tray(octagon(83.5, 40, 5), 80, 2, cells=(2, 2)), fn=32)
     assert m.is_watertight and list(m.bounds[1]) == pytest.approx([83.5, 80, 40])
     v = cut_points(m, 20)
     assert v[abs(v[:, 0] - 41.75) < 1.01, 2].max() == pytest.approx(40)    # the lengthwise divider: full height
@@ -93,9 +94,9 @@ def test_tray_refuses_what_cannot_work():
     with pytest.raises(ValueError, match="no pocket"):
         profile_tray(octagon(20, 20, 3), 40, 10.5)
     with pytest.raises(ValueError, match="compartments"):
-        profile_tray(octagon(20, 20, 3), 40, 2, dividers=(9, 1))
+        profile_tray(octagon(20, 20, 3), 40, 2, cells=(9, 1))
     with pytest.raises(ValueError, match="outside the pocket"):
-        profile_tray(octagon(20, 20, 3), 40, 2, dividers=([1.0], 1))
+        profile_tray(octagon(20, 20, 3), 40, 2, cells=([1.0], 1))
     with pytest.raises(ValueError, match="side_h"):
         profile_tray(octagon(20, 20, 3), 40, 2, side_h=25)
     with pytest.raises(ValueError, match="points"):
@@ -150,9 +151,9 @@ def test_drawer_sits_in_its_cavity_and_collides_without_the_fit(render):
     big = ml.patterns._inset(f.drawer_points(), -0.75)
     grown = manifold(render(_drawer(f, big), "big", fn=32))
     assert (carcass ^ grown).volume() > 100
-    # the mouth: the lead-in widens the opening by 1 a side at the face
+    # the mouth: the lead-in widens the opening by 1 a side at the face, and goes straight up from there
     cav = render(f.cavity(), "cav", fn=32)
-    assert list(cav.bounds[0]) == pytest.approx([-0.5 - 2, -0.5 - 2, -31])
+    assert list(cav.bounds[0]) == pytest.approx([-0.5 - 1, -0.5 - 1, -31])
 
 
 def test_drawer_stops_against_the_stop(render):

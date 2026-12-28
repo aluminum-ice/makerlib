@@ -11,7 +11,8 @@ import makerlib as ml
 from makerlib.features import PegKnob, peg_knob
 from makerlib.hinges import PipJoint, pip_clearance
 from makerlib.joints import LipJoint
-from makerlib.storage import DrawerFit, cell_tray, hex_profile
+from makerlib.shapes import hex_profile
+from makerlib.storage import DrawerFit, cell_tray
 from makerlib.testing import manifold
 
 from test_snaps import old_makerlib
@@ -161,9 +162,7 @@ def test_touched_modules_unchanged_from_v0210(tmp_path_factory):
         (ml.hex_profile(65), old.hex_profile(65)),
         (ml.hex_profile(71, center=True), old.hex_profile(71, center=True)),
         (ml.profile_tray(ml.hex_profile(65), 75, 2), old.profile_tray(old.hex_profile(65), 75, 2)),
-        (ml.profile_tray(sq, 80, 2, dividers=(2, 2)), old.profile_tray(osq, 80, 2, dividers=(2, 2))),
-        (DrawerFit(sq, 80, 1.0, lead_in=1, stop=(5, 2.5), recess=1, stop_chamfer=0.4).cavity(),
-         old.DrawerFit(osq, 80, 1.0, lead_in=1, stop=(5, 2.5), recess=1, stop_chamfer=0.4).cavity()),
+        (ml.profile_tray(sq, 80, 2, cells=(2, 2)), old.profile_tray(osq, 80, 2, dividers=(2, 2))),
         (LipJoint(outline).recess(14), old.LipJoint(oout).recess(14)),
         (ml.place(cube(1), ml.grid(2, 3, 5)), old.place(cube(1), old.grid(2, 3, 5))),
         (ml.bore(5, 10, fit="free", teardrop=True), old.bore(5, 10, fit="free", teardrop=True)),

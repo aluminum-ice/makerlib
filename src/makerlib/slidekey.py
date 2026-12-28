@@ -319,8 +319,8 @@ class SlideKey(_flex.Flexing):
         return body
 
     def slot(self, length: float, ends: str = "both"):
-        """Cutter for the slot along z from 0 to length (overshooting both ends) in a part on
-        y > 0, x = u. ends: which ends flare open ("both", "start" at z = 0, "end", "none").
+        """Cutter for the slot along z from 0 to length (overshooting both ends), where rail() is, in
+        a part on y > 0, x = u. ends: which ends flare open ("both", "start" at z = 0, "end", "none").
         With a detent, the bump is left standing on the slot's floor at detent_at and the two
         slits run detent_t (+ OVERSHOOT) through the floor beside it."""
         s0, s1 = self._ends(ends)

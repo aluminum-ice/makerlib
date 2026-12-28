@@ -23,12 +23,12 @@ Modules
             arc_points, ridged_circle, chamfered_cylinder (edge specs at either end), rounded_cylinder, stadium,
             profiled_extrude,
             profiled_cutter (square= with a step or 45° end), hole_fillet, loft (twisted, scaled solids from any
-            outline), notched_circle, regular_polygon_points, ...
+            outline), notched_circle, regular_polygon_points, hex_profile, ...
   paths     TrackPath (lines and arcs by arc length, angles, offsets), outline_path, sweep_path (part of a path,
             seamless; a points profile makes one polyhedron), stroke_2d (round-capped stroke)
   tambour   Tambour: a slatted shutter and its channel, bend and strain checks, lead slat, grip/knob handles,
             hard stop
-  screws    screw_hole (countersunk, button, socket or hex heads; pin-hex/pin-Torx security), screw_slot, nut_trap,
+  screws    screw_hole (countersunk, button, socket or hex heads; pin-hex/pin-Torx security; slot_to= a slot), nut_trap,
             bolt_length, head_fits and the screw table
   seals     ORingGland (face/piston/rod O-ring grooves with a hard stop), FlatGasket, oring/pick_ring (AS568, ISO 3601-1)
   cords     cord sizes, cord_hole, cord_tunnel, bail
@@ -44,7 +44,7 @@ Modules
             (teardrop too), recess, label, label_2d, ring_slot, arc_scale (2D-first),
             pull_handle, support_wedge, PegKnob,
             pole_bore, pole_interface
-  storage   profile_tray (bins and drawers from their end view), DrawerFit (a drawer and its cavity), hex_profile,
+  storage   profile_tray (bins and drawers from their end view), DrawerFit (a drawer and its cavity),
             KeyedModule (carcasses that tile), SpineTray (spine_tray, spine_bin), cell_tray (corner_r=), Nesting
             (cups that stack), vase_body
   magnets   magnet_pocket and the disc magnet table
@@ -97,10 +97,10 @@ from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadi
                      rounded_cuboid, sweep_outline, fillet_ring, round_ring, chamfer_ring, arc_slot, fluted_circle,
                      arc_points, lathe, teardrop, teardrop_rod, ridged_circle, ridged_points, chamfered_cylinder,
                      rounded_cylinder, profiled_extrude, profiled_cutter, hole_fillet, SQUARE_ENDS, loft, notched_points,
-                     notched_circle, regular_polygon_points, edge_ring, EDGE_FACES, EDGE_SIDES)
+                     notched_circle, regular_polygon_points, edge_ring, EDGE_FACES, EDGE_SIDES, hex_profile)
 from .paths import TrackPath, outline_path, sweep_path, stroke_2d
 from .tambour import Tambour
-from .screws import (screw_interface, screw_hole, screw_slot, nut_trap, screw, shank_d, bolt_length, head_fits, SCREWS, BOLT_LENGTHS, hex_head,
+from .screws import (screw_interface, screw_hole, nut_trap, screw, shank_d, bolt_length, head_fits, SCREWS, BOLT_LENGTHS, hex_head,
                      head_size)
 from .layout import place, corners, grid, line, polar, mirror_copy, row, Row, hex_grid, HexGrid
 from .patterns import (hole_pattern, custom_pattern, standoffs, HolePattern, PRESETS, perforation, Perforation, HOLE_KINDS,
@@ -110,7 +110,7 @@ from .surface import pattern_fill, PatternFill, line_pattern, LinePattern, LINE_
 from .features import (port_cutout, port_size, window, tube_window, rounded_cutout, vent_slots, bore, recess, dome_cutter, label, ring_slot,
                        arc_scale, pull_handle, support_wedge, PORTS,
                        LABEL_FONT, LABEL_STYLES, PegKnob, peg_knob, label_2d)
-from .storage import (profile_tray, DrawerFit, hex_profile, FIT_SIDES, KeyedModule, SpineTray, spine_tray, spine_bin, cell_tray,
+from .storage import (profile_tray, DrawerFit, FIT_SIDES, KeyedModule, SpineTray, spine_tray, spine_bin, cell_tray,
                       Nesting, vase_body)
 from .threads import Thread, ThreadClick, thread_depth, THREAD_ANGLES, THREAD_ENDS, THREAD_PROFILES, BORE_MODES
 from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G

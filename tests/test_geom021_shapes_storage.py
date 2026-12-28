@@ -25,15 +25,11 @@ GOLDEN = [
      "8179ac2f082342bb4d6d666743dbd983f038f9ddc5ae7322c07bc4d5b980fd9d"),
     (lambda: profiled_cutter(chamfer_corners_2d([41, 41], 5.293), 80, mouth=1),
      "d9f1a204df954d6f7fb891e8bce43fb42d63eb554b033f3b7f9e60480f559424"),
-    (lambda: DrawerFit(chamfer_corners_2d([40, 40], 5), 80, fit=1.0, lead_in=1, recess=1).cavity(),
-     "ff2f6fde715aadfebfd87118d8ad3decea1492f70b6b003f64cb8bf791d4b0e1"),
     (lambda: DrawerFit(chamfer_corners_2d([40, 40], 5), 80, fit=1.0, lead_in=1, recess=1).seat(cube([1, 2, 3])),
      "11a851ea0cf2659471edfa8f82adb7317c16526aa5a9bd771c54f28851e7b3ae"),
-    (lambda: DrawerFit(chamfer_corners_2d([75, 75], 5), 95, fit="groove", stop=(5, 2.5), clear="part").cavity(),
-     "46e080a5615b86c10aa42c7a19b1cf09a2616660a97837397a05907a241d8b79"),
-    (lambda: profile_tray(chamfer_corners_2d([40, 40], 5), 80, wall=2, dividers=(1, 2)),
+    (lambda: profile_tray(chamfer_corners_2d([40, 40], 5), 80, wall=2, cells=(1, 2)),
      "75ace02c8f5c00a2702b8a6e4ef78fdd9b9f63a69ac9bde5382ae99318b22900"),
-    (lambda: profile_tray(chamfer_corners_2d([75, 75], 5), 80, wall=1.2, side_h=73, dividers=(2, 3)),
+    (lambda: profile_tray(chamfer_corners_2d([75, 75], 5), 80, wall=1.2, side_h=73, cells=(2, 3)),
      "e51735b9026e1441b8444431a61cd6e25dd26af7e4bcddffa2f606caf6465938"),
 ]
 

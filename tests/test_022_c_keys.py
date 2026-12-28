@@ -8,8 +8,8 @@ from solid2 import square
 
 from makerlib.joints import SlideKey
 from makerlib.layout import hex_grid
-from makerlib.shapes import prism
-from makerlib.storage import KeyedModule, SpineTray, hex_profile, profile_tray, spine_bin, spine_tray
+from makerlib.shapes import hex_profile, prism
+from makerlib.storage import KeyedModule, SpineTray, profile_tray, spine_bin, spine_tray
 from makerlib.testing import manifold
 
 NIL = 0.05          # mm3: faces that touch (the hexagon's float noise) count as no overlap

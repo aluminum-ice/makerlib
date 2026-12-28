@@ -672,6 +672,8 @@ class DetentBeam(flex.Flexing):
         return self._along_y(self._section(), self.bump_l)
 
     def cutter(self):
+        """What to take out of the part for the beam, in the part's frame: up from its bottom face at
+        z = 0, where it stands in the pocket (see the class)."""
         t, g, L, h = self.t, self.gap, self.length, self.height
         top = h + (self.top_gap if self.top_gap else OVERSHOOT)
         slot = translate([-t - g, -L / 2, -OVERSHOOT])(cube([t + g + OVERSHOOT, L, top + OVERSHOOT]))
@@ -1208,6 +1210,8 @@ class SnapPeg(flex.Flexing):
         return body - cut
 
     def socket(self):
+        """The socket's cutter: up from its mouth at z = 0, as peg() stands, so the two line up as
+        they are (a tray's peg and socket at the same x, y)."""
         g = clearance(self.fit) / 2
         r0, lead, o = self.d / 2 + g, 0.6, OVERSHOOT
         mouth = [(0, -o), (r0 + lead + o, -o), (r0, lead)]
@@ -1764,8 +1768,9 @@ class FoldedSpring(flex.Flexing):
         return self._strip(self._moved(16)[1], sink)
 
     def pocket(self, side: float = 0.6, above: float = 0.5):
-        """Cutter for the room round it: `side` past the folds, `above` over it, from OVERSHOOT
-        under z = 0; length long, for the spring at rest."""
+        """Cutter for the room round it, in the spring's frame (up from the bed it lies on, z = 0),
+        so the two print in place: `side` past the folds, `above` over it, from OVERSHOOT under
+        z = 0; length long, for the spring at rest."""
         return translate([0, -self.height / 2 - side, -OVERSHOOT])(
             cube([self.length, self.height + 2 * side, self.width + above + OVERSHOOT]))
 

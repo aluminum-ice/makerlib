@@ -6,7 +6,6 @@ Storage: bins and drawers drawn from their end view, and the slot a drawer slide
                  dividers across and along it       (SciFi crates bins, Hive drawer, Modular Drawers)
   DrawerFit      a drawer and the cavity in its carcass, from one profile: the fit between them,
                  a 45 degree lead-in at the mouth, a back stop, the drawer's front set back
-  hex_profile    a hexagon standing on a flat, the end view of a hex drawer
   KeyedModule    a carcass that tiles: a tube round a drawer's cell with a SlideKey on each face,
                  genders that let every module go the same way up, chamfered ends, a back stop,
                  the cavity and drawer from a DrawerFit                        (HIVE Evo module)
@@ -21,7 +20,7 @@ Profiles are given as numbers (a list of (u, v) points, or polygon() / square(),
 chamfer_corners_2d makes them), because the trays work out sizes from them: u runs across the
 drawer, v up it, the floor on v = 0.
 
-    bin = profile_tray(chamfer_corners_2d([40, 40], 5), 80, wall=2, dividers=(1, 2))
+    bin = profile_tray(chamfer_corners_2d([40, 40], 5), 80, wall=2, cells=(1, 2))
     fit = DrawerFit(chamfer_corners_2d([40, 40], 5), depth=80, fit=1.0, lead_in=1, recess=1)
     base = cube([50, 50, 84]) - fit.cavity().translate([5, 5, 84])
 """
@@ -29,29 +28,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, replace
 
-from solid2 import intersection, linear_extrude, mirror, polygon, polyhedron, rotate, square, translate, union
+from solid2 import intersection, linear_extrude, mirror, polygon, rotate, square, translate, union
 
 from .fit import EPS, OVERSHOOT, clearance
 from .joints import CLEAR_SIDES, _split_clearance
 from .layout import row
-from ._points import _inset, _is_convex, regular_polygon_points, ring_caps, ring_sides
+from ._points import _inset, _is_convex
 from .patterns import _bbox, _outline_points
-from .shapes import prism
+from .shapes import prism, profiled_cutter, profiled_extrude
 from .slidekey import SlideKey
-
-
-def hex_profile(across_flats: float, center: bool = False):
-    """A regular hexagon standing on a flat (corners at the sides), across_flats tall: the end
-    view of a hex drawer or cell. Corner-anchored (u from 0 to across corners, v from 0), or
-    centred on (0, 0) with center=True.
-
-        drawer = profile_tray(hex_profile(65), 75, wall=2)     # a Hive drawer's trough
-    """
-    if across_flats <= 0:
-        raise ValueError("across_flats must be > 0")
-    r = across_flats / math.sqrt(3)
-    pts = regular_polygon_points(6, r)
-    return polygon(pts if center else [(x + r, y + across_flats / 2) for x, y in pts])
 
 
 def _profile_points(profile2d, who: str):
@@ -101,7 +86,7 @@ def _positions(spec, lo: float, hi: float, t: float, what: str):
 
 
 def profile_tray(profile2d, length: float, wall: float, floor: float | None = None, end_t=None,
-                 side_h: float | None = None, dividers=(1, 1), divider_t: float | None = None,
+                 side_h: float | None = None, cells=(1, 1), divider_t: float | None = None,
                  axis: str = "y", straight: bool = False):
     """An open-top bin or drawer whose end view is `profile2d`: the end plates (and any cross
     dividers) keep the whole profile, the side walls stop at side_h so the top is open, and the
@@ -124,8 +109,9 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
                width (40 - 5 - 2 x 0.414 = 34.17 for a 40 mm octagon with 5 mm chamfers and 2 mm
                walls; half way up a hexagon). A pocket that is widest right to its top (a square)
                keeps full-height walls
-    dividers   (across, along): compartments across the width and along the length. Each is a
-               count (n equal compartments: n - 1 dividers) or a list of divider centres, in u
+    cells      (across, along): compartments across the width and along the length (cell_tray's
+               (cols, rows)): (1, 1) is one open tray. Each is a count (n equal compartments,
+               n - 1 dividers between them) or a list of the dividers' centres, in u
                for across, and from the front for along. Cross dividers keep the whole profile,
                like the end plates; lengthwise ones run front to back, the profile's full height
     divider_t  divider thickness, mm (default: wall)
@@ -133,7 +119,7 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
                side_h above that point leaves a flat-topped wall instead of one leaning in over
                the pocket (the Modular drawer's: side walls 1.5 below its top, pocket straight)
 
-        sci_fi = profile_tray(chamfer_corners_2d([83.5, 40], 5), 80, 2, dividers=(2, 2))
+        sci_fi = profile_tray(chamfer_corners_2d([83.5, 40], 5), 80, 2, cells=(2, 2))
         hive = profile_tray(hex_profile(65), 75, 2)
         modular = profile_tray(fit.drawer_profile(), 90, 1.2, side_h=73.1, straight=True)
     """
@@ -188,7 +174,9 @@ def profile_tray(profile2d, length: float, wall: float, floor: float | None = No
     def across(u):                       # a lengthwise divider: a strip of the whole profile
         return intersection()(full, translate([u - divider_t / 2, v0 - 1])(square([divider_t, v1 - v0 + 2])))
 
-    nx, ny = dividers
+    if not isinstance(cells, (tuple, list)) or len(cells) != 2:
+        raise ValueError(f"cells is (across, along), each a count or a list of divider centres: got {cells!r}")
+    nx, ny = cells
     xs = _positions(nx, pu0, pu1, divider_t, "dividers across")
     ys = _positions(ny, end_f, length - end_b, divider_t, "dividers along")
     body = along(low, 0, length) - along(cut2d, end_f, length - end_f - end_b)
@@ -208,16 +196,6 @@ def _top_lean(pocket, pv1: float, u: float, side: int) -> float:
             k = (u - q[0]) / (pv1 - q[1])
             return k if k * side > 1e-9 else 0.0
     return 0.0
-
-
-def _loft(lower, z0: float, upper, z1: float):
-    """A solid between two outlines with matching corners (counter-clockwise), lower at z0 and
-    upper at z1: a frustum along any polygon, concave ones too."""
-    n = len(lower)
-    if len(upper) != n:
-        raise ValueError("a loft needs outlines with the same corners")
-    verts = [(x, y, z0) for x, y in lower] + [(x, y, z1) for x, y in upper]
-    return polyhedron(points=verts, faces=[*ring_caps(2, n), *ring_sides(2, n)])
 
 
 FIT_SIDES = CLEAR_SIDES                 # which side takes the fit: shared with joints.mate
@@ -337,19 +315,13 @@ class DrawerFit:
         d = self.cavity_depth if depth is None else float(depth)
         if d <= self.lead_in:
             raise ValueError("the cavity must be deeper than its lead-in")
-        out = [translate([0, 0, -d])(linear_extrude(d + OVERSHOOT)(polygon(self._cavity)))]
-        if self.lead_in > 0:
-            mouth = _inset(self._cavity, -(self.lead_in + OVERSHOOT))
-            out.append(_loft(self._cavity, -self.lead_in, mouth, OVERSHOOT))
-        if self.stop is not None:
-            t = float(self.stop[0])
-            out.append(translate([0, 0, -d - t - OVERSHOOT])(linear_extrude(t + OVERSHOOT + EPS)(polygon(self._opening))))
-            c = self.stop_chamfer
-            if c > 0:
-                wide = _inset(self._opening, -(c + OVERSHOOT))
-                out.append(_loft(self._opening, -d - c, wide, -d + OVERSHOOT))
-                out.append(_loft(wide, -d - t - OVERSHOOT, self._opening, -d - t + c))
-        return union()(*out)
+        bay = profiled_cutter(polygon(self._cavity), d, mouth=self.lead_in or None, convex=_is_convex(self._cavity))
+        if self.stop is None:
+            return bay
+        c = self.stop_chamfer or None
+        opening = profiled_cutter(polygon(self._opening), float(self.stop[0]), mouth=c, floor=c, through=True,
+                                  convex=_is_convex(self._opening))
+        return bay + translate([0, 0, -d])(opening)
 
     def seat(self, drawer):
         """Move a drawer modelled as profile_tray makes it (front at y = 0, running +y, floor on
@@ -370,21 +342,6 @@ class DrawerFit:
 
 
 # ---------------------------------------------------------------- modules that tile
-def _offset_loft(pts, levels):
-    """A solid from a convex counter-clockwise outline stacked through `levels` [(z, d)], d how
-    far the outline is moved in at height z (45 degree chamfers: d changing as fast as z). One
-    polyhedron; every level must keep every corner of the outline."""
-    rings = []
-    for z, d in levels:
-        ring = _inset(pts, d) if d else list(pts)
-        if len(ring) != len(pts):
-            raise ValueError(f"moving the outline in by {d:g} loses a corner: a smaller chamfer")
-        rings.append([(x, y, float(z)) for x, y in ring])
-    n, m = len(pts), len(rings)
-    verts = [p for r in rings for p in r]
-    return polyhedron(points=verts, faces=[*ring_caps(m, n), *ring_sides(m, n, quads=True)])
-
-
 def _cut_corners(pts, c: float):
     """A convex outline with every corner cut off by a straight chamfer c along each edge."""
     if not c:
@@ -581,7 +538,7 @@ class KeyedModule:
         """The module as it prints: back on z = 0, front open at z = depth, the axis on x = y = 0."""
         c, d, k = self.end_chamfer, self.depth, self._key
         out = self.outline_points()
-        body = _offset_loft(out, [(0, c), (c, 0), (d - c, 0), (d, c)] if c else [(0, 0), (d, 0)])
+        body = profiled_extrude(polygon(out), d, top=c or None, bottom=c or None, convex=True)
         rails = [k.on_face(p0, p1, "m", length=d, ends="both", inset=c) for p0, p1, g, _ in self.faces() if g == "m"]
         slots = [k.on_face(p0, p1, "f", length=d, ends="both") for p0, p1, g, _ in self.faces() if g == "f"]
         return union()(body, *rails) - union()(*slots, self.cavity())
@@ -810,8 +767,8 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
                (w, d) size or a point list
     h          its height, mm; floor on z = 0, open top
     wall       round the outside, mm; floor: under the cells, mm
-    cells      (cols, rows): equal cells over the inside's bounding box (columns along x), each
-               clipped to the inside; or a list of cells, each (x, y, w, d) (a rectangle, in the
+    cells      (cols, rows), or [cols, rows] as YAML gives it: equal cells over the inside's
+               bounding box (columns along x), each clipped to the inside; or a list of cells, each (x, y, w, d) (a rectangle, in the
                outline's frame) or a 2D shape (a round socket, a segment), also clipped
     divider_t  between cells of a (cols, rows) grid, mm (default: wall)
     floor_r    the rectangular cells' floor edges rounded to this radius, mm (Altoids: 1.4; where
@@ -847,7 +804,7 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
     bx0, by0, bx1, by1 = _bbox(inner) if inner else tuple(v + s * wall for v, s in zip(box, (1, 1, -1, -1)))
     if bx1 <= bx0 or by1 <= by0:
         raise ValueError(f"a wall of {wall} leaves no inside")
-    if isinstance(cells, tuple) and len(cells) == 2 and all(isinstance(c, int) for c in cells):
+    if isinstance(cells, (tuple, list)) and len(cells) == 2 and all(isinstance(c, int) for c in cells):
         nx, ny = cells
         if nx < 1 or ny < 1:
             raise ValueError("cells is (cols, rows), each at least 1")
@@ -856,9 +813,9 @@ def cell_tray(outline2d, h: float, wall: float = 1.5, floor: float = 2.0, cells=
             raise ValueError(f"{nx} x {ny} cells with {t} dividers don't fit the inside")
         items = [(bx0 + i * (w + t), by0 + j * (d + t), w, d) for j in range(ny) for i in range(nx)]
     else:
-        items = list(cells)
-        if not items:
-            raise ValueError("cells is (cols, rows) or a list of (x, y, w, d) / 2D shapes")
+        items = list(cells) if isinstance(cells, (tuple, list)) else []
+        if not items or any(isinstance(c, (int, float)) for c in items):
+            raise ValueError(f"cells is (cols, rows), two whole numbers, or a list of (x, y, w, d) / 2D shapes: got {cells!r}")
     if floor_r < 0 or corner_r < 0:
         raise ValueError("floor_r and corner_r must be >= 0")
     top = h + OVERSHOOT

@@ -119,7 +119,7 @@ def test_nut_trap_hexagon(render):
 
 
 def test_screw_slot(render):
-    m = render(block_minus(ml.screw_slot("M3", length=6, depth=10, head="none"), size=(30, 20, 10)), fn=256)
+    m = render(block_minus(ml.screw_hole("M3", depth=10, head="none", slot_to=6), size=(30, 20, 10)), fn=256)
     d = ml.screw("M3")["free_d"]
     assert close(m.volume, 6000 - (6 * d + math.pi * d ** 2 / 4) * 10)
 
@@ -589,7 +589,7 @@ def _man(t):
 
 def test_tongue_groove(render):
     size, R = (60.0, 40.0), 8.0
-    seal = ml.TongueGroove()
+    seal = ml.TongueGroove(groove_w=2.33, squeeze=2 / 9)   # a rugged case's: a 2.08 x 1.8 gasket
     lx, ly = size[0] - 2 * R, size[1] - 2 * R
     path = 2 * (lx + ly) + 2 * math.pi * R                 # the centre line (each profile is centred on it)
     block = linear_extrude_(ml.rounded_rect([70, 50], 12, center=True), 10).translate([0, 0, -10])
@@ -607,10 +607,10 @@ def test_tongue_groove(render):
     assert (_man(down) ^ _man(cut)).volume() == pytest.approx(0, abs=1e-3)
     seated = render(seal.gasket(size, R).translate([0, 0, -seal.groove_d]), "seated", fn=96)
     assert (_man(seated) ^ _man(cut)).volume() == pytest.approx(0, abs=1e-3)
-    assert (_man(seated) ^ _man(down)).volume() > 0.1 * seal.squeeze * seal.tongue_top * path
+    assert (_man(seated) ^ _man(down)).volume() > 0.1 * seal.squeeze * seal.gasket_h * seal.tongue_top * path
     assert seal.interface()["room_each_side_mm"] == pytest.approx(0.365)
     with pytest.raises(ValueError):
-        ml.TongueGroove(tongue_w=3)
+        ml.TongueGroove(groove_w=2.33, tongue_w=3)
 
 
 def test_lug_profile(render):
@@ -715,11 +715,11 @@ def test_pole_bore(render):
     assert close(100000 - flat.volume, math.pi * dd ** 2 / 4 * L, rel=2e-3)
     cone = render(block - ml.pole_bore(d, L, end="cone"), "cone", fn=256)
     assert cone.is_watertight and close(flat.volume - cone.volume, math.pi * dd ** 3 / 24, rel=5e-3)
-    tear = render(block - ml.pole_bore(d, 40, teardrop_up=True), "tear", fn=256)
+    tear = render(block - ml.pole_bore(d, 40, teardrop=True), "tear", fn=256)
     assert close(opened.volume - tear.volume, (dd / 2) ** 2 * (1 - math.pi / 4) * 40, rel=0.01)
-    capped = render(block - ml.pole_bore(d, 40, teardrop_up=True, cap=18.3).translate([0, 0, 0]), "capped", fn=256)
+    capped = render(block - ml.pole_bore(d, 40, teardrop=True, cap=18.3).translate([0, 0, 0]), "capped", fn=256)
     assert opened.volume > capped.volume > tear.volume
-    rim = render(ml.pole_bore(d, 40, teardrop_up=True, cap=18.3), "rim", fn=256)
+    rim = render(ml.pole_bore(d, 40, teardrop=True, cap=18.3), "rim", fn=256)
     assert rim.bounds[1][1] == pytest.approx(18.3, abs=1e-3)
     assert ml.pole_interface(d) == {"id": "pole", "type": "pole", "pole_d_mm": 32.4, "bore_d_mm": 32.65,
                                     "clearance_total_mm": 0.25}
@@ -730,7 +730,7 @@ def test_pole_bore(render):
     with pytest.raises(ValueError):
         ml.pole_bore(d, L, lead=L)
     with pytest.raises(ValueError):
-        ml.pole_bore(d, L, end="cone", teardrop_up=True)
+        ml.pole_bore(d, L, end="cone", teardrop=True)
     with pytest.raises(ValueError):
         ml.pole_bore(d, L, end="domed")
 
@@ -799,7 +799,7 @@ def test_tilt_joint(render):
     fork = render(tj.cheeks(square([45, 45]).translate([-12, -12])) - tj.cheek_cuts(), "fork", fn=64)
     assert fork.is_watertight and fork.bounds[1][1] == pytest.approx(15) and fork.bounds[0][1] == pytest.approx(-15)
     F = _man(fork)
-    arm = ml.rounded_box([45, tj.tongue_t, 20], 0).translate([-10, -tj.tongue_t / 2, -10]) - tj.tongue_holes(up="-x")
+    arm = ml.rounded_box([45, tj.tongue_t, 20], 0).translate([-10, -tj.tongue_t / 2, -10]) - tj.tongue_holes(teardrop="-x")
     for a in (5, 45, 85):
         tongue = _man(render(tj.at(a, arm), f"arm{a}", fn=64))
         lx, lz = tj.lock_point(a)
@@ -816,7 +816,7 @@ def test_tilt_joint(render):
     with pytest.raises(ValueError):
         ml.TiltJoint(lock_r=5)
     with pytest.raises(ValueError):
-        tj.tongue_holes(up="+y")
+        tj.tongue_holes(teardrop="+y")
 
 
 def test_testing_helpers(tmp_path, render):

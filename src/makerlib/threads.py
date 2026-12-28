@@ -633,9 +633,9 @@ class Thread:
         return rod if self.stop is None else rod - self._past(self.minor_d / 2 + 0.001, False)
 
     def bore(self, mouth: str = "top"):
-        """The cutting tool for the threaded hole, z = 0 to length: its mouth end(s) ("top",
-        "bottom" or "both") run OVERSHOOT past and are chamfered by lead; any other end is the
-        exact floor of a blind hole."""
+        """The cutting tool for the threaded hole, up from z = 0 to length, where rod() is, so the
+        two mesh without being moved: its mouth end(s) ("top", "bottom" or "both") run OVERSHOOT
+        past and are chamfered by lead; any other end is the exact floor of a blind hole."""
         if mouth not in THREAD_ENDS[:3]:
             raise ValueError(f"mouth must be one of {THREAD_ENDS[:3]}")
         if self.stop is not None and mouth == "both":

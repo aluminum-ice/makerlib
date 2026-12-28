@@ -83,8 +83,9 @@ class SnapPivot:
         return orient(body, axis, _perpendicular(axis))
 
     def socket(self, axis: str = "+z", slot: str | None = None, slot_len: float = 0.0):
-        """Cutter for the socket: the peg's cone grown by the clearance (from OVERSHOOT outside the
-        face), and, with `slot`, the entry slot running slot_len from the axis in that direction
+        """Cutter for the socket, in the peg's frame (it goes the way the peg points, from the face
+        at z = 0), so the two line up as they are: the peg's cone grown by the clearance (from
+        OVERSHOOT outside the face), and, with `slot`, the entry slot running slot_len from the axis in that direction
         (run it out of the part), narrowed by `snap`."""
         grown = offset(delta=self.clearance / 2)(polygon(self._section()))
         half = grown * translate([0, -2 * OVERSHOOT])(square([self.d + 2 * OVERSHOOT, self.length + 4 * OVERSHOOT]))
@@ -359,7 +360,7 @@ class TiltJoint:
 
         tj = TiltJoint(tongue_t=19.5, lock_r=20, a0=5, a1=85, bolt="M5")
         head = tj.cheeks(cheek_profile) - tj.cheek_cuts() - tj.scale()
-        arm  = arm_shape - tj.tongue_holes(up="-x")          # the arm prints standing on its far end
+        arm  = arm_shape - tj.tongue_holes(teardrop="-x")          # the arm prints standing on its far end
     """
     tongue_t: float = 19.5           # the tongue's thickness, along the bolts
     cheek_t: float = 5.0             # each cheek
@@ -410,15 +411,15 @@ class TiltJoint:
         return (self._through(pivot, self.width) +
                 self._through(arc_slot(self.lock_r, self.a0, self.a1, self.hole_d), self.width))
 
-    def tongue_holes(self, up: str | None = None):
+    def tongue_holes(self, teardrop: str | None = None):
         """Cutter for the tongue, in its own frame: the pivot hole at the origin and the lock hole at
-        (lock_r, 0), along y through tongue_t. up="+z", "-z", "+x" or "-x" points them as
+        (lock_r, 0), along y through tongue_t. teardrop="+z", "-z", "+x" or "-x" points them as
         teardrops that way (the direction that is up as the tongue prints)."""
-        if up is not None and up not in _UP:
-            raise ValueError(f"up must be one of {', '.join(_UP)}")
+        if teardrop is not None and teardrop not in _UP:
+            raise ValueError(f"teardrop must be one of {', '.join(_UP)}")
         out = []
         for x in (0.0, self.lock_r):        # a fresh section each time
-            sec = rotate(_UP[up])(_teardrop(self.hole_d)) if up else circle(d=self.hole_d)
+            sec = rotate(_UP[teardrop])(_teardrop(self.hole_d)) if teardrop else circle(d=self.hole_d)
             out.append(translate([x, 0, 0])(self._through(sec, self.tongue_t)))
         return out[0] + out[1]
 
@@ -626,8 +627,9 @@ class PipJoint:
         return lathe([(0, pts[0][1]), *pts, (0, pts[-1][1])])
 
     def bore(self):
-        """Cutter for the part round the shaft: the profile grown by the gaps (and the bed relief),
-        overshooting both ends along the end segments."""
+        """Cutter for the part round the shaft, in the shaft's own frame (up from the bed at z = 0),
+        so the two print in place: the profile grown by the gaps (and the bed relief), overshooting
+        both ends along the end segments."""
         pts = self._offset_pts()
         if self._bed():
             pts = self._relief_pts()[1] + pts[1:]            # the bore's bottom edge chamfered out

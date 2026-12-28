@@ -237,6 +237,18 @@ def flatted_circle(d: float, across_flats: float, sides: int = 2, axis: str = "y
     return circle(d=d) & band
 
 
+def hex_profile(across_flats: float, center: bool = False):
+    """A regular hexagon standing on a flat (corners at the sides), across_flats tall: the end
+    view of a hex drawer or cell. Corner-anchored (u from 0 to across corners, v from 0), or
+    centred on (0, 0) with center=True.
+
+        drawer = profile_tray(hex_profile(65), 75, wall=2)     # a Hive drawer's trough
+    """
+    r = across_flats / math.sqrt(3)
+    dx, dy = (0.0, 0.0) if center else (r, across_flats / 2)
+    return polygon([(x + dx, y + dy) for x, y in regular_polygon_points(6, r)])
+
+
 def rounded_cuboid(size, r: float = 2.0, center: bool = False):
     """Box with EVERY edge and corner rounded by r (a hull of eight spheres). With one side equal
     to 2r it is a pillow: rounded right across that side, like a phone or an earbud case.
@@ -521,16 +533,19 @@ def teardrop(d: float, angle: float = 45.0, cap: float | None = None):
 TEARDROP_POINTS = {"+y": 0, "-x": 90, "-y": 180, "+x": -90}     # turn of the 2D teardrop (it points +y)
 
 
-def teardrop_rod(d: float, h: float, point: str | None = None):
-    """A hole's cutter along +z from 0 to h: a plain cylinder (point=None), or a teardrop whose
-    point faces `point` ("+x", "-x", "+y", "-y"): the side that will be up once the tool is
+_teardrop = teardrop                     # teardrop_rod's option of the same name hides the function
+
+
+def teardrop_rod(d: float, h: float, teardrop: str | None = None):
+    """A hole's cutter along +z from 0 to h: a plain cylinder (teardrop=None), or a teardrop whose
+    point faces `teardrop` ("+x", "-x", "+y", "-y"): the side that will be up once the tool is
     turned into place, so the hole prints lying down without support. Used by screw_hole and
     magnet_pocket's teardrop= options."""
-    if point is None:
+    if teardrop is None:
         return cylinder(d=d, h=h)
-    if point not in TEARDROP_POINTS:
-        raise ValueError(f"point must be None or one of {tuple(TEARDROP_POINTS)}")
-    return linear_extrude(h)(rotate(TEARDROP_POINTS[point])(teardrop(d)))
+    if teardrop not in TEARDROP_POINTS:
+        raise ValueError(f"teardrop must be None or one of {tuple(TEARDROP_POINTS)}")
+    return linear_extrude(h)(rotate(TEARDROP_POINTS[teardrop])(_teardrop(d)))
 
 
 def fluted_circle(d: float, flutes: int = 16, depth: float = 0.8):
