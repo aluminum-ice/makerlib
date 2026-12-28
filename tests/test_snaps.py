@@ -1,4 +1,4 @@
-"""clips: SnapHook, FlexTab, inset_slot, SpringClip, and round_clip's lip and opening direction."""
+"""clips: SnapHook, FlexTab, inset_slot, SpringClip, and RoundClip's lip and opening direction."""
 import importlib.util
 import io
 import math
@@ -249,13 +249,13 @@ def test_spring_clip_shape_and_preload_gap(render):
     assert shared(m, render(touch, "touch", fn=16)) > 0.01               # the arm does come that near
 
 
-# ---------- round_clip
+# ---------- RoundClip
 MOLLE_TUBE = dict(d=10, wall=2.5, fit=0, opening_angle=129, opening_dir=115.5,
                   lip=dict(length=5, angle=60, t=2), plate=dict(w=30, t=1, face=6))
 
 
 def test_molle_tube_clip(render):
-    m = render(ml.round_clip(**MOLLE_TUBE), "tube", fn=64)
+    m = render(ml.RoundClip(**MOLLE_TUBE).solid(), "tube", fn=64)
     assert m.is_watertight and len(m.split()) == 1
     assert m.bounds[0][0] == pytest.approx(-7.5) and m.bounds[1][1] == pytest.approx(15)
     tube = render(translate([0, 0, -1])(cylinder(d=9.98, h=12)), "tube10", fn=64)
@@ -269,14 +269,14 @@ def test_molle_tube_clip(render):
 
 
 def test_round_clip_lip_options(render):
-    a = render(ml.round_clip(12, opening=8, lip=(3, 45), max_strain=1), "lipa", fn=48)
-    b = render(ml.round_clip(12, opening=8, lip=dict(length=3, angle=-45, side="+"), max_strain=1), "lipb", fn=48)
+    a = render(ml.RoundClip(12, opening=8, lip=(3, 45), max_strain=1).solid(), "lipa", fn=48)
+    b = render(ml.RoundClip(12, opening=8, lip=dict(length=3, angle=-45, side="+"), max_strain=1).solid(), "lipb", fn=48)
     assert a.is_watertight and b.is_watertight
     assert a.bounds[0][1] < -7.5 and b.bounds[1][1] > 7.5                # each lip flares off its own jaw
     with pytest.raises(ValueError, match="point out"):
-        ml.round_clip(12, opening=8, lip=(3, 180))
+        ml.RoundClip(12, opening=8, lip=(3, 180)).solid()
     with pytest.raises(ValueError, match="gap"):
-        ml.round_clip(12, opening_angle=0, lip=(3, 45))
+        ml.RoundClip(12, opening_angle=0, lip=(3, 45)).solid()
     with pytest.raises(ValueError, match="dict"):
-        ml.round_clip(12, opening=8, lip=dict(length=3))
+        ml.RoundClip(12, opening=8, lip=dict(length=3)).solid()
 

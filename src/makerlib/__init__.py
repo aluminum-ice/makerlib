@@ -72,8 +72,7 @@ Modules
             from clips, SnapPeg from joints), LivingHinge (a fold line printed flat; HINGE_MATERIALS), FinGrip
             (leaning fins that grip round things, inside a bore or outside a plug), FoldedSpring (a flat
             spring that pushes along its own length)
-  clips     u_clip (round or square), round_clip (gap direction, lead-in lip, eccentric outside, fillets), round_clip_2d,
-            clip_interface
+  clips     u_clip (round or square), RoundClip (gap direction, lead-in lip, eccentric outside, fillets)
   latches   ClipLatch (an over-centre clip latch, a C clip or open hook, its lugs and pins)
   hinges    SnapPivot (a tapered peg and its slotted socket, for pinless hinges and latches),
             lug_profile, hinge_pin, pin_hole (pinned hinges and latches with printed pins), KnuckleHinge (knuckles
@@ -128,7 +127,7 @@ from .recipe import Recipe, Params, render, mesh_report, stl_fingerprint, facets
 from .rails import slide_rail, rail_geometry, rail_interface
 from .joints import (PanelGroove, WallScrews, LipJoint, TongueGroove, SnapPeg, groove_ring, groove_width, panel_thickness, mate,
                      SlideKey, SplitLip, edge_band, Dovetail)
-from .clips import (u_clip, round_clip, round_clip_2d, clip_interface, opening_for, pole_bore, pole_interface, POLE_ENDS,
+from .clips import (u_clip, RoundClip, opening_for, pole_bore, pole_interface, POLE_ENDS,
                     SnapHook, snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
                     bend_strain, fixed_fixed_strain, SeamClip, seam_clip)
 from .latches import ClipLatch, KnuckleHinge, GRIPS

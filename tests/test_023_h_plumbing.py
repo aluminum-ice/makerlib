@@ -300,9 +300,12 @@ def test_star_import_unchanged(tmp_path):
                          "TubeSocket", "COLLETS", "filament_channel", "merge_paths",
                          # 0.33
                          "Gear", "FoldedSpring", "path_spring", "path_spring_shape",
-                             "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick"}
+                             "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick",
+                         # design 0024
+                         "RoundClip"}
     assert was - new == {"StrainWarning",                  # 0.25: the 0.22.1 shim is gone
-                         "AIRTAG_SIDES", "airtag_widest_z"}   # design 0023: the AirTag's two sides are one
+                         "AIRTAG_SIDES", "airtag_widest_z",   # design 0023: the AirTag's two sides are one
+                         "round_clip", "round_clip_2d", "clip_interface"}   # design 0024: RoundClip
 
 
 def test_interface_records_have_id_and_type():
