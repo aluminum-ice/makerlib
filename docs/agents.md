@@ -59,9 +59,9 @@ start: it keeps each object separate, where an STL is one mesh.
 The steps, as the README's ["Working backward from an STL or
 3MF"](../README.md#working-backward-from-an-stl-or-3mf) describes them:
 
-1. **Open it and find the parts.** A 3MF is a zip: list its objects, render each, and say what it
-   is. Many hold empty slivers from the export; a part's real body is its biggest. An STL is one
-   mesh: split it into connected bodies first.
+1. **Open it and find the parts.** `examples/reverse/parts.py` lists what is in a 3MF or an STL
+   and draws every part, whole and cut open, on one sheet. Say what each part is. Many files hold
+   empty slivers from the export; a part's real body is its biggest.
 2. **Measure.** `examples/reverse/analyze.py` gives the size, the cross-section area by height
    (where the profile is steady, changing or steps) and the outlines at any slice, named: circle,
    rectangle, rounded rectangle, teardrop.
@@ -215,8 +215,9 @@ intersecting the parts.
   clearance added to the hole: `t.rod()` and `t.bore()` always match. Hinges, latches, seals and
   sliding keys work the same way.
 - **Interfaces.** `r.interface(...)` records what a part offers another: a thread's diameter,
-  pitch, starts and the angles a cap comes to rest at; a hinge's knuckles; a case's inside. They go
-  in the build record, and `makerlib.check_mate` checks that two parts' records agree.
+  pitch, starts and the angles a cap comes to rest at (with `Thread(stop=)`, always the same one); a
+  hinge's knuckles; a case's inside. They go in the build record, and `makerlib.check_mate` checks
+  that two parts' records agree.
 - **Intersection tests.** `makerlib.testing.overlaps` renders an assembly and returns the volume
   each pair of parts shares. Zero where they shouldn't touch; more than zero where they should
   (a screw gripping its hole, a latch passing its pin).
@@ -358,6 +359,7 @@ scaffolding: a brief per agent, separate files, and one review before anything i
    blocks can't make it, at least three other designs would use it (or it's a standard interface),
    and it holds a rule that is easy to get wrong, such as a fit or a strain. Have each candidate
    rendered with a number and a name, and approve them one by one. Finding none is a good result.
+   [`docs/new-blocks.md`](new-blocks.md) is the method, with a brief to paste for each agent.
    Agents working on makerlib each own separate modules, in their own
    git worktree; one party integrates the shared files. Existing blocks must give identical
    output with their defaults: rebuild earlier designs and check their fingerprints before
@@ -374,8 +376,9 @@ scaffolding: a brief per agent, separate files, and one review before anything i
 
 > download/ holds 22 designs I want as makerlib recipes. Don't rebuild anything yet. Group them
 > into families and analyse each family separately: what each design is, its licence, its
-> measurements with the evidence for each, and the blocks makerlib lacks. Then propose which
-> library additions would serve several designs at once, and the order to rebuild in.
+> measurements with the evidence for each, and the blocks makerlib lacks. Look for those by
+> makerlib's docs/new-blocks.md, and be conservative: show me each candidate on a numbered render
+> before adding any. Then propose the order to rebuild in.
 
 > Rebuild the storage family as one project in storage/, on the makerlib release we just made.
 > Follow the shared brief: one recipe per design, presets for the originals' sizes, tests,
