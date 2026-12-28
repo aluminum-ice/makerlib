@@ -300,8 +300,11 @@ def test_star_import_unchanged(tmp_path):
                          "TubeSocket", "COLLETS", "filament_channel", "merge_paths",
                          # 0.33
                          "Gear", "FoldedSpring", "path_spring", "path_spring_shape",
-                             "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick"}
-    assert was - new == {"StrainWarning"}                 # 0.25: the 0.22.1 shim is gone
+                             "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick",
+                         # 0024
+                         "RoundClip"}
+    # 0.25: the 0.22.1 shim is gone; 0024: RoundClip in place of three functions
+    assert was - new == {"StrainWarning", "round_clip", "round_clip_2d", "clip_interface"}
 
 
 def test_interface_records_have_id_and_type():

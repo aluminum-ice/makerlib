@@ -1,6 +1,6 @@
 """0.22 track A: with their defaults (the new options left out) the touched blocks give the same
 as_scad(), strains and interfaces as makerlib 0.21.0, apart from the changes listed here:
-SpringClip.strain() with floor_t > arm_t (counts the floor), round_clip_2d with fillets (no
+SpringClip.strain() with floor_t > arm_t (counts the floor), RoundClip with fillets (no
 notches)."""
 import importlib.util
 import io
@@ -65,13 +65,13 @@ ROUND = [
 
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip_without_fillets(old, kw):
-    same(ml.round_clip_2d(**kw, max_strain=1), old.round_clip_2d(**kw))             # 0.23 refuses some: geometry only
+    same(ml.RoundClip(**kw, max_strain=1).profile(), old.round_clip_2d(**kw))             # 0.23 refuses some: geometry only
 
 
-def test_round_clip_2d_with_fillets_changes(old):
+def test_round_clip_with_fillets_changes(old):
     """The fillets now carry a strip into each circle they meet (the notch fix): the outline changes."""
     kw = dict(ROUND[3], web_r=7, neck_r=3.5)
-    assert ml.round_clip_2d(**kw).as_scad() != old.round_clip_2d(**kw).as_scad()
+    assert ml.RoundClip(**kw).profile().as_scad() != old.round_clip_2d(**kw).as_scad()
 
 
 @pytest.mark.parametrize("kw", [{}, dict(span=58, width=8, plate_t=1.6, slot=1, edge=True, nub=None, travel=3),

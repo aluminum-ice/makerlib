@@ -58,11 +58,12 @@ def _pair(pa, pb):
     return [x[1:] for x in sorted(pairs)]
 
 
-def _diff(a, b, key: str, tol: float, problems: list[str]):
+def _diff(a, b, key: str, tol: float, problems: list[str]) -> int:
+    """Adds what differs to problems, and returns how many values it compared."""
     if isinstance(a, dict) and isinstance(b, dict):
-        for k in sorted(set(a) & set(b) - (_SKIP if not key else set())):     # nested: an "id" is a size
-            _diff(a[k], b[k], f"{key}.{k}" if key else k, tol, problems)
-    elif _is_num(a) and _is_num(b):
+        return sum(_diff(a[k], b[k], f"{key}.{k}" if key else k, tol, problems)
+                   for k in sorted(set(a) & set(b) - (_SKIP if not key else set())))      # nested: an "id" is a size
+    if _is_num(a) and _is_num(b):
         if abs(a - b) > tol:
             problems.append(f"{key}: {a} vs {b}")
     elif _points(key, a) and _points(key, b):
@@ -74,20 +75,28 @@ def _diff(a, b, key: str, tol: float, problems: list[str]):
     elif isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
         if len(a) != len(b):
             problems.append(f"{key}: {len(a)} vs {len(b)} items")
-        for i, (u, v) in enumerate(zip(a, b)):
-            _diff(u, v, f"{key}[{i}]", tol, problems)
+        return abs(len(a) - len(b)) + sum(_diff(u, v, f"{key}[{i}]", tol, problems) for i, (u, v) in enumerate(zip(a, b)))
     elif a != b:                                       # strings, flags, None, or a number against a name
         problems.append(f"{key}: {a!r} vs {b!r}")
+    elif a is None:                                    # neither side says
+        return 0
+    return 1
 
 
 def check_mate(a: dict, b: dict, tol: float = 0.05) -> list[str]:
-    """Problems that would stop two parts from fitting; [] means they agree within tol (mm).
+    """Problems that would stop two parts from fitting; [] means they agree within tol (mm). The
+    order of the two makes no difference. Records that share nothing to compare are a problem too:
+    nothing was checked.
 
     Records of the same type are compared key by key, for the keys both have: numbers within tol,
     strings and flags exactly (a thread's hand, an O-ring's name, a fit), nested records (an
     O-ring's groove_mm, a thread's rod_mm) key by key, and lists of points (a magnet's points_mm)
     as sets. id, gender, type and sources may differ. Bolt patterns and wall screws compare their
-    holes (a hole_d differing is fine where one side grips); a panel groove takes a thinner panel."""
+    holes: where they are, and their hole_d_mm where both give it (one differing is fine where that
+    side grips). A bolt pattern's screw is not checked (its record's fastener, and its pattern's name):
+    two patterns in the same place agree whatever screws they are for. A panel groove takes a thinner
+    panel: a record's panel_t_mm must be under the other's width_mm (a record of gender "male" is a
+    panel, its width_mm not a groove's)."""
     problems = []
     if a.get("type") != b.get("type"):
         return [f"different interface types: {a.get('type')} vs {b.get('type')}"]
@@ -96,6 +105,8 @@ def check_mate(a: dict, b: dict, tol: float = 0.05) -> list[str]:
         key = "positions_xz_mm" if t == "wall-screws" else "points_mm"
         if len(a[key]) != len(b[key]):
             problems.append(f"{len(a[key])} vs {len(b[key])} holes")
+        elif not a[key]:
+            problems.append(f"nothing to compare: neither {t} record has a hole")
         for p, q, off in _pair(a[key], b[key]):
             if off > tol:
                 problems.append(f"hole at {list(p)} vs {list(q)}: off by {off:.3f} mm")
@@ -103,8 +114,12 @@ def check_mate(a: dict, b: dict, tol: float = 0.05) -> list[str]:
         if da and db and abs(da - db) > tol:
             problems.append(f"hole diameter {da} vs {db} mm (fine only if one side is meant to grip)")
     elif t == "panel-groove":
-        if b.get("panel_t_mm", 0) >= a.get("width_mm", 0):
-            problems.append(f"panel {b.get('panel_t_mm')} mm does not fit a {a.get('width_mm')} mm groove")
-    else:
-        _diff(a, b, "", tol, problems)
+        pairs = [(g, p) for g, p in ((a, b), (b, a)) if g.get("gender") != "male" and "width_mm" in g and "panel_t_mm" in p]
+        if not pairs:
+            problems.append("nothing to compare: one record must give the groove's width_mm, the other the panel's panel_t_mm")
+        for groove, panel in pairs:
+            if panel["panel_t_mm"] >= groove["width_mm"]:
+                problems.append(f"panel {panel['panel_t_mm']} mm does not fit a {groove['width_mm']} mm groove")
+    elif not _diff(a, b, "", tol, problems):
+        problems.append(f"nothing to compare: the two {t} records share no size")
     return problems

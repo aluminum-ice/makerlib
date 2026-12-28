@@ -1,4 +1,4 @@
-"""0.22.1 track S: round_clip's strain check, SnapPeg's strain, SnapHook's default corner, nub_solid()
+"""0.22.1 track S: RoundClip's strain check, SnapPeg's strain, SnapHook's default corner, nub_solid()
 without a nub, KnuckleHinge's record, PipJoint's bed relief on a 45 degree cone, SlideKey's bump flanks."""
 import math
 import warnings
@@ -11,7 +11,7 @@ import makerlib as ml
 from makerlib import flex
 
 
-# ---------------------------------------------------------------- round_clip
+# ---------------------------------------------------------------- RoundClip
 def test_round_clip_strain_is_c_ring():
     """The object opens the gap's chord by d - chord; the ring bends from its jaws round to its back
     (free) or to where its plate holds it; touched at its inner corners."""
@@ -19,53 +19,55 @@ def test_round_clip_strain_is_c_ring():
     d, wall, di = 10.0, 2.0, 10.5                                         # fit "free": 0.5
     m = 30.0
     spread = d - di * math.sin(math.radians(m))
-    free = _clip_strain(d, wall, "free", None, 60, None, 0.0, None)
+    free = _clip_strain(d, wall, "free", 60, None, 0.0, None)
     assert free == pytest.approx(flex.c_ring(wall, spread, di / 2 + 1, m, 180, load_r=di / 2))
     # a plate tangent at the back, 2 thick: it holds the ring where it covers its wall
-    held = _clip_strain(d, wall, "free", None, 60, dict(w=20, t=2), 0.0, None)
+    held = _clip_strain(d, wall, "free", 60, dict(w=20, t=2), 0.0, None)
     ro = di / 2 + wall
     psi = math.degrees(math.acos((ro - 2) / ro))                          # the plate's front face meets the outside
     assert held == pytest.approx(flex.c_ring(wall, spread, di / 2 + 1, m, 180 - psi, load_r=di / 2), rel=1e-4)
     assert held > 1.5 * free
-    assert _clip_strain(d, wall, "free", None, 60, None, 0.0, 150) == pytest.approx(
+    assert _clip_strain(d, wall, "free", 60, None, 0.0, 150) == pytest.approx(
         flex.c_ring(wall, spread, di / 2 + 1, m, 150, load_r=di / 2))
     # nothing to open: a gap as wide as the object, or no gap
-    assert _clip_strain(10, 2, 0.0, None, 180, None, 0.0, None) == 0.0
-    assert _clip_strain(10, 2, 0.0, None, 0, None, 0.0, None) == 0.0
+    assert _clip_strain(10, 2, 0.0, 180, None, 0.0, None) == 0.0
+    assert _clip_strain(10, 2, 0.0, 0, None, 0.0, None) == 0.0
     with pytest.raises(ValueError, match="root"):
-        _clip_strain(10, 2, 0.0, None, 60, None, 0.0, 20)
+        _clip_strain(10, 2, 0.0, 60, None, 0.0, 20)
 
 
 def test_round_clip_checks_records_and_reports():
     with flex.recording() as log:
-        ml.round_clip(10, wall=1.2, fit="free", opening_angle=90)
+        ml.RoundClip(10, wall=1.2, fit="free", opening_angle=90).solid()
     assert len(log) == 1 and log[0]["block"] == "round-clip" and log[0]["what"] == "the ring opening over the object"
     assert log[0]["strain"] < 0.02 and "warning" not in log[0]
-    i = ml.clip_interface(10, 1.2, "free", opening_angle=90)
+    i = ml.RoundClip(10, 1.2, fit="free", opening_angle=90).interface()
     assert i["strain"] == log[0]["strain"] and i["strain_limit"] == 0.02 and i["material"] == "PLA"
-    assert ml.clip_interface(10, 1.2, "free", opening_angle=90, material="PETG", use="once")["strain_limit"] > 0.02
-    # the 2D path checks once, as does round_clip_2d on its own
+    assert ml.RoundClip(10, 1.2, fit="free", opening_angle=90, material="PETG",
+                        use="once").interface()["strain_limit"] > 0.02
+    # checked once, when it is made: not again by profile(), solid() or interface()
     kw = dict(d=10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2),
               plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7)
     with flex.recording() as log:
-        ml.round_clip(**kw)
-        ml.round_clip_2d(**kw)
-    assert len(log) == 2 and log[0] == log[1]
+        c = ml.RoundClip(**kw)
+        c.profile(), c.solid(), c.interface()
+    assert len(log) == 1 and log[0]["motion"]["what"] == "jaws opened"
+    assert log[0]["motion"]["value"] == pytest.approx(c.interface()["snap_interference_mm"], abs=1e-3)
 
 
 def test_round_clip_over_its_limit_is_refused():
     """The check was new in 0.22.1, which only reported a clip over its limit; 0.23 refuses it (the
     record of the refused check is still made)."""
     with pytest.raises(ValueError, match=r"would bend 3\.9 % \(over 2\.0 %"):
-        ml.round_clip(9.5, 2.0, 40, "free", opening_angle=59.7)            # makerlib_ports' cable clip
-    i = ml.clip_interface(9.5, 2.0, "free", opening_angle=59.7)
+        ml.RoundClip(9.5, 2.0, 40, "free", opening_angle=59.7).solid()            # makerlib_ports' cable clip
+    i = ml.RoundClip(9.5, 2.0, fit="free", opening_angle=59.7, max_strain=0.05).interface()
     assert i["strain"] == 0.0393 and "warning" not in i
     with flex.recording() as log, pytest.raises(ValueError):
-        ml.round_clip(7, wall=2, length=8, fit="free", opening=5, plate=dict(w=8, t=2))    # the Pi 5 rack's
+        ml.RoundClip(7, wall=2, length=8, fit="free", opening=5, plate=dict(w=8, t=2)).solid()    # the Pi 5 rack's
     assert log[0]["strain"] == pytest.approx(0.0815, abs=2e-4) and "warning" not in log[0]
     with warnings.catch_warnings():                                       # under its limit: no warning
         warnings.simplefilter("error")
-        ml.round_clip(9.5, 2.0, 40, "free", opening_angle=59.7, max_strain=0.05)
+        ml.RoundClip(9.5, 2.0, 40, "free", opening_angle=59.7, max_strain=0.05).solid()
 
 
 # ---------------------------------------------------------------- SnapPeg

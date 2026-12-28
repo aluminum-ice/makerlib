@@ -980,7 +980,8 @@ class Nesting:
                 "lift_mm": self.lift, "radial_gap_mm": round(self.radial_gap, 3)}
 
 
-def vase_body(fr, zs, segments=96, vase: bool = True, wall: float = 1.0, floor: float = 1.2, inner=None,
+def vase_body(fr, zs, segments=96, vase: bool = True, wall: float | None = None,
+              floor: float | None = None, inner=None,
               overhang: float = 45.0, angle: float = 0.0):
     """A cup, vase or pot from its outside, made either way it can print: for spiral vase mode
     (vase=True), the solid body, which the slicer prints as one wall round the outside on a floor
@@ -989,14 +990,19 @@ def vase_body(fr, zs, segments=96, vase: bool = True, wall: float = 1.0, floor: 
 
     fr, zs, segments, angle  the outside, as patterns.radial_solid: fr(z, phi) its radius (mm)
               at height z in the direction phi (radians), rings at the heights zs (from 0 up)
-    wall      the wall's thickness square to the outside, mm (vase=False)
-    floor     the floor's thickness, mm (vase=False; in vase mode it is the slicer's bottom layers)
+    wall      vase=False: the wall's thickness square to the outside, mm (default 1)
+    floor     vase=False: the floor's thickness, mm (default 1.2)
     inner     vase=False: your own inside, fr_in(z, phi), instead of the outside moved in by wall
               (where it isn't a plain offset: a spout's flanks)
     overhang  the steepest the outside may lean from vertical, out or in, degrees, square to the
               wall: each turn is laid on the one below, and past 45 degrees less than about half of
-              it is held up, so a steeper outside is refused (the original cups' 30 degree bowl is
-              fine; a 60 degree flare isn't, nor a shoulder that closes in as fast)
+              it is held up, so a steeper outside is refused (a 30 degree bowl is fine; a 60 degree
+              flare isn't, nor a shoulder that closes in as fast). It is measured on the finished
+              outside: a 45 degree chamfer round the foot of a wall that itself leans out is
+              steeper than 45 (50 on the cups this came from), and needs overhang= raised to that
+
+    In vase mode the slicer makes the wall (one line) and the floor (its bottom layers), so wall,
+    floor and inner are refused there.
 
     Frame: the axis is z, the bottom on z = 0.
 
@@ -1009,6 +1015,10 @@ def vase_body(fr, zs, segments=96, vase: bool = True, wall: float = 1.0, floor: 
         raise ValueError("vase_body's outside starts on the bed: zs[0] = 0")
     if not 0 < overhang < 90:
         raise ValueError("overhang must be between 0 and 90 degrees")
+    if vase and any(v is not None for v in (wall, floor, inner)):
+        raise ValueError("wall, floor and inner shape a shelled body: give vase=False (in vase mode the slicer makes the "
+                         "wall and the floor)")
+    wall, floor = 1.0 if wall is None else wall, 1.2 if floor is None else floor
     phis = [2 * math.pi * i / segments for i in range(segments)] if isinstance(segments, int) else [float(v) for v in segments]
     k = math.tan(math.radians(overhang))
 
