@@ -29,7 +29,8 @@ def find(record_or_build, id: str) -> dict:
 
 
 # a record's keys that name it or its side, or cite a source: they may differ between two sides that fit
-_SKIP = {"id", "gender", "type", "src", "ring_src"}
+# (a gear's teeth and shift, and whether it is the ring, are each its own: Gear)
+_SKIP = {"id", "gender", "type", "src", "ring_src", "teeth", "shift", "internal"}
 
 
 def _is_num(x) -> bool:

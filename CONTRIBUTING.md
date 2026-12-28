@@ -19,10 +19,12 @@ Report it privately as described in [SECURITY.md](SECURITY.md).
 
 **Design first.** A change that adds to makerlib's public surface (a block, a class, a function, a
 parameter), changes what an existing design builds, or changes a strain, fit or clearance model
-starts as a design doc. [docs/design/README.md](docs/design/README.md) lists what needs one and
-what doesn't, and has the index of the decisions already made. For anything that needs one, send
-the doc first, or open an issue describing the problem, before writing the code: it saves you
-building something that won't be accepted. Bug fixes that restore documented behaviour, tests and
+starts as a design doc. [docs/design/README.md](docs/design/README.md) lists what needs one and what
+doesn't, and has the index of the decisions already made. For anything that needs one, send the doc
+first, or open an issue describing the problem, before writing the code: it saves you building
+something that won't be accepted. A new block must be something the existing blocks can't make in a
+few lines, that at least three other designs would use (or a standard interface), and that gets
+right a relation that is easy to get wrong. Bug fixes that restore documented behaviour, tests and
 documentation fixes need no doc.
 
 **Output is part of the interface.** Designs pin a makerlib release and expect it to rebuild the

@@ -28,6 +28,9 @@ calibrate the limit (examples/strain_coupon), which takes the rest in.
                       at its middle (a lid on a tag)
   torsion             a rod or a blade twisted (a spindle), by an angle or a torque;
                       torsion_torque: the torque at a shear stress
+  path_spring         any thin spring drawn as a path of lines and arcs (a folded spring, a hook,
+                      a wave), its end pushed: the strain and the stiffness; path_spring_shape: where
+                      it goes
   film_bend           t / (2 R): a film or strip bent to a radius R (tambour films)
   deflection_for      a cantilever's deflection for a given strain (to design to a strain)
 
@@ -67,7 +70,7 @@ from .fit import modulus as _modulus
 __all__ = ["cantilever", "tapered_cantilever", "taper_factor", "cantilever_sections", "gusset_cantilever",
            "cantilever_on_arm", "cantilever_load", "pulled_ring",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
-           "film_bend", "deflection_for", "check", "check_block", "check_strain", "block_limit", "Flexing",
+           "film_bend", "path_spring", "path_spring_shape", "deflection_for", "check", "check_block", "check_strain", "block_limit", "Flexing",
            "report", "record", "recording", "strain_limit", "USES", "LAYERS", "Loaded", "motion"]
 
 
@@ -207,6 +210,25 @@ def cantilever_sections(sections, deflection: float, length: float) -> tuple[flo
             if g > best[0] + 1e-15:
                 best = (g, x)
     return deflection * best[0] / (2 * J), best[1]
+
+
+def _gusset_shape(z: float, t: float, deflection: float, length: float, gusset=None) -> float:
+    """How far gusset_cantilever's beam stands off where it was, z from its root, pushed
+    `deflection` at `length`: v(z) = d / J * integral of (z - x) (L - x) / t(x)^3 from 0 to min(z, L),
+    J as in cantilever_sections. Past the push it goes on straight, so the tip moves further."""
+    gd, gh = gusset or (0.0, 0.0)
+
+    def integral(a, b, f):
+        n, h = 64, (b - a) / 64
+        return sum(f(a + i * h) * (1 if i in (0, n) else 4 if i % 2 else 2) for i in range(n + 1)) * h / 3
+
+    def bent(z):
+        def f(x):
+            return (z - x) * (length - x) / (t + gd * max(0.0, 1 - x / gh) if gh else t) ** 3
+        top = min(z, length)
+        knee = min(gh, top)
+        return (integral(0, knee, f) if knee > 0 else 0.0) + (integral(knee, top, f) if top > knee else 0.0)
+    return deflection * bent(z) / bent(length)
 
 
 def gusset_cantilever(t: float, deflection: float, length: float, gusset=None) -> tuple[float, float]:
@@ -614,6 +636,97 @@ def torsion_torque(stress: float, d: float | None = None, d_in: float = 0.0, b: 
         return stress * math.pi * (d ** 4 - d_in ** 4) / (16 * d)
     k1, k2, bb, tt = rect
     return stress * k1 * bb * tt ** 3 / (k2 * tt)
+
+
+# ---------------------------------------------------------------- springs along a path
+def _solve3(A, b):
+    def det(M):
+        return (M[0][0] * (M[1][1] * M[2][2] - M[1][2] * M[2][1]) - M[0][1] * (M[1][0] * M[2][2] - M[1][2] * M[2][0])
+                + M[0][2] * (M[1][0] * M[2][1] - M[1][1] * M[2][0]))
+    d = det(A)
+    return tuple(det([[b[i] if j == c else A[i][j] for j in range(3)] for i in range(3)]) / d for c in range(3))
+
+
+def _path_wrench(path, t, axis, end, nu, n):
+    """The end's (Fx, Fy, M) per unit E, width and travel, and the section data at every sample:
+    (point, tangent, moment row, tension row, bend radius or None, e, sign of the bend)."""
+    _positive(t=t)
+    if path.closed or path.min_radius() <= t / 2:
+        raise ValueError("path_spring needs an open path with every bend's radius over t / 2")
+    if end not in ("guided", "free"):
+        raise ValueError('end is "guided" (it can\'t turn or move sideways) or "free" (a bare tip)')
+    size = math.hypot(*axis)
+    _positive(axis=size)
+    ax, ay = axis[0] / size, axis[1] / size
+    tip = path.point(path.length)
+    rows, C = [], [[0.0] * 3 for _ in range(3)]
+    for p in path.pieces:
+        r = p.radius()
+        curved = math.isfinite(r)
+        s = -1.0 if curved and not p.ccw else 1.0
+        e = _ring_shift(t, r) if curved else 0.0
+        bb, bn = (1 / (t * e * r), 1 / (t * r)) if curved else (12 / t ** 3, 0.0)
+        for i in range(n + 1):
+            u, w = p.length * i / n, (1 if i in (0, n) else 4 if i % 2 else 2) * p.length / n / 3
+            (x, y), (tx, ty) = p.point(u), p.tangent(u)
+            m = (s * (y - tip[1]), s * (tip[0] - x), s)              # the moment of Fx, Fy, M = 1; > 0 pulls the bend's outside
+            nn, v = (tx, ty, 0.0), (-ty, tx, 0.0)
+            for a in range(3):
+                for b in range(3):
+                    C[a][b] += w * (bb * m[a] * m[b] + nn[a] * nn[b] / t + bn * (nn[a] * m[b] + m[a] * nn[b])
+                                    + 2.4 * (1 + nu) * v[a] * v[b] / t)
+            rows.append(((x, y), (tx, ty), m, nn, r if curved else None, e, s))
+    if end == "free":
+        F = 1 / (ax * ax * C[0][0] + 2 * ax * ay * C[0][1] + ay * ay * C[1][1])
+        q = (F * ax, F * ay, 0.0)
+    else:
+        q = _solve3(C, (ax, ay, 0.0))
+    return q, rows, (ax, ay)
+
+
+def path_spring(path, t: float, travel: float, axis=(1.0, 0.0), end: str = "guided", nu: float = 0.35,
+                n: int = 16) -> tuple[float, float]:
+    """(strain, k) of a spring t thick drawn as a makerlib.paths.TrackPath of lines and arcs, its
+    start fixed and its end moved `travel` along `axis`: a folded spring, a wave, a J hook, a
+    printed clip of any shape. k is its stiffness per unit modulus and width: the force is
+    k * modulus(material) * width * travel.
+
+    end "guided": the end can't turn or move sideways (it is part of a slider); "free": a bare tip,
+    pushed along the axis only.
+
+    The model is c_ring's (its sources): the strain energy of straight and curved bars (Winkler-Bach
+    in the bends), bending, tension, their coupling and shear, by Castigliano; small movements. It
+    gives cantilever(), fixed_beam() and c_ring() back for their shapes (within 3 %, the shear they
+    leave out). Against a plane-stress finite-element model (8-node quadrilaterals) of three folded
+    springs, 0.8 and 1.2 thick, each guided and free: the strain within 1 %, the stiffness 2 to 7 %
+    over."""
+    _positive(travel=travel)
+    q, rows, (ax, ay) = _path_wrench(path, t, axis, end, nu, n)
+    peak = 0.0
+    for _, _, m, nn, r, e, _ in rows:
+        M, N = (sum(a * b for a, b in zip(v, q)) for v in (m, nn))
+        for y in (-t / 2, t / 2):                                    # outside the bend is +y
+            bend = 12 * M * y / t ** 3 if r is None else M * (y + e) / (t * e * (r + y))
+            peak = max(peak, abs(N / t + bend))
+    return peak * travel, q[0] * ax + q[1] * ay
+
+
+def path_spring_shape(path, t: float, travel: float, axis=(1.0, 0.0), end: str = "guided", nu: float = 0.35,
+                      n: int = 16):
+    """Where path_spring's spring goes: its centreline's points, as drawn and with the end moved
+    `travel` along axis: ([(x, y), ...], [(x, y), ...]). For pictures (paths.stroke_2d) and to see
+    whether folds touch. Bending only, so the end lands within about 2 % of travel."""
+    q, rows, _ = _path_wrench(path, t, axis, end, nu, n)
+    was = [row[0] for row in rows]
+    curl = [s * sum(a * b for a, b in zip(m, q)) * (12 / t ** 3 if r is None else 1 / (t * e * r))
+            for _, _, m, _, r, e, s in rows]
+    phi = ux = uy = 0.0
+    now = [was[0]]
+    for (x0, y0), (x1, y1), c0, c1 in zip(was, was[1:], curl, curl[1:]):
+        d = (c0 + c1) / 2 * math.dist((x0, y0), (x1, y1))
+        ux, uy, phi = ux - (phi + d / 2) * (y1 - y0), uy + (phi + d / 2) * (x1 - x0), phi + d
+        now.append((x1 + travel * ux, y1 + travel * uy))
+    return was, now
 
 
 # ---------------------------------------------------------------- films

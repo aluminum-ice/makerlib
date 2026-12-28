@@ -12,7 +12,8 @@ Modules
   sources   where every material number comes from (makerlib.sources.SOURCES, by slug); docs/materials.md
   flex      beam strain formulas (cantilever, tapered_cantilever, cantilever_sections, gusset_cantilever,
             fixed_beam, c_ring, film_bend, deflection_for, ring_ovalize, ring_stretch, clamped_plate, torsion
-            (torque=), pulled_ring, cantilever_load, cantilever_on_arm), the
+            (torque=), pulled_ring, cantilever_load, cantilever_on_arm, path_spring: any
+            spring drawn as a path), the
             Flexing base every flexing block shares, and the strain check they use (check_strain for a recipe's
             own: over the limit is refused; build records list each block's headroom and parts)
   shapes    rounded_rect, rounded_box, rounded_polygon, round_corners, prism, views, flatted_circle, rounded_cuboid,
@@ -55,6 +56,8 @@ Modules
   bowden    TubeSocket (a push-fit collet's socket for PTFE tube: pocket, barb groove for split parts, tube
             bore, stop; COLLETS: ECAS04), filament_channel, merge_paths (two branches arriving along the
             outlet's axis)
+  gears     Gear (an involute gear, a ring gear's opening or a rack; helical, herringbone; mesh(): how far
+            apart a pair goes, and whether it runs)
   webbing   webbing_slot (open J or closed strap slot), webbing_plate (MOLLE bases, translators), WEBBING, PALS
   acoustics pipe_frequency, pipe_length (whistles, flutes, chimes), note_frequency, nearest_note, cents
   rails     slide_rail (C-channel under-shelf rail), rail_interface
@@ -65,7 +68,8 @@ Modules
   flexures  SnapHook, FlexTab, FlexStrip, DetentBeam, inset_slot, SpringClip, SeamClip, SnapPeg (snap tabs,
             flexure buttons, belt clips, seam clips, snap pegs; each checks its bending strain; still importable
             from clips, SnapPeg from joints), LivingHinge (a fold line printed flat; HINGE_MATERIALS), FinGrip
-            (leaning fins that grip round things, inside a bore or outside a plug)
+            (leaning fins that grip round things, inside a bore or outside a plug), FoldedSpring (a flat
+            spring that pushes along its own length)
   clips     u_clip (round or square), round_clip (gap direction, lead-in lip, eccentric outside, fillets), round_clip_2d,
             clip_interface
   latches   ClipLatch (an over-centre clip latch, a C clip or open hook, its lugs and pins)
@@ -85,7 +89,7 @@ from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_prof
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, taper_factor, cantilever_sections, gusset_cantilever,
                    fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,
-                   Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring)
+                   Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring, path_spring, path_spring_shape)
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, stadium, shell, slab,
                      chamfer_corners_2d, gusset, tube, box, rounded_polygon, prism, views, flatted_circle, corner_radii, CORNERS,
                      rounded_cuboid, sweep_outline, fillet_ring, round_ring, chamfer_ring, arc_slot, fluted_circle,
@@ -113,6 +117,7 @@ from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASP
                       airtag_profile, airtag_pocket, airtag_widest_z, CELLS, cell)
 from .hose import LocLine, LOCLINE, twisted_vanes
 from .bowden import TubeSocket, COLLETS, filament_channel, merge_paths
+from .gears import Gear
 from .webbing import webbing_slot, webbing_plate, tangent_core, WEBBING, PALS
 from .acoustics import pipe_frequency, pipe_length, note_frequency, nearest_note, cents, speed_of_sound
 from .magnets import magnet_pocket, magnet_pocket_size, magnet_size, magnet_interface, MAGNETS
@@ -125,6 +130,6 @@ from .clips import (u_clip, round_clip, round_clip_2d, clip_interface, opening_f
                     bend_strain, fixed_fixed_strain, SeamClip, seam_clip)
 from .latches import ClipLatch, KnuckleHinge, GRIPS
 from .hinges import SnapPivot, TiltJoint, orient, lug_profile, hinge_pin, pin_hole, PipJoint, pip_clearance, PIP_FIT
-from .flexures import LivingHinge, HINGE_MATERIALS, FinGrip
+from .flexures import LivingHinge, HINGE_MATERIALS, FinGrip, FoldedSpring
 from .interfaces import check_mate
 from .slices import slice_z, arrange, cut, Slice

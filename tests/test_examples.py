@@ -15,6 +15,7 @@ sys.path[:0] = [str(EX / "rod_bracket"), str(EX / "reverse")]
 import bracket  # noqa: E402
 import analyze  # noqa: E402
 import compare  # noqa: E402
+import parts  # noqa: E402
 from mesh_io import load  # noqa: E402
 
 MYSTERY = EX / "reverse" / "download" / "mystery"
@@ -76,3 +77,59 @@ def test_scripts_run_isolated(tmp_path):
                        capture_output=True, text=True, cwd=tmp_path)
     assert r.returncode == 0, r.stderr
     assert "rounded rectangle" in r.stdout
+
+
+BOX = """<vertices>%s</vertices><triangles>%s</triangles>"""
+
+
+def _cube_xml(a):
+    v = [(x, y, z) for x in (0, a) for y in (0, a) for z in (0, a)]
+    t = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1), (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    return BOX % ("".join('<vertex x="%g" y="%g" z="%g"/>' % p for p in v), "".join('<triangle v1="%d" v2="%d" v3="%d"/>' % p for p in t))
+
+
+@pytest.fixture
+def project(tmp_path):
+    """A slicer project: one object of a 10 mm cube and a 4 mm hole, placed twice, and a loose 6 mm cube."""
+    import zipfile
+    ns = 'xmlns="%s"' % parts.NS["m"]
+    model = ('<model unit="millimeter" %s><resources><object id="1"><mesh>%s</mesh></object><object id="2"><mesh>%s</mesh></object>'
+             '<object id="3"><components><component objectid="1"/><component objectid="2" transform="1 0 0 0 1 0 0 0 1 3 3 3"/></components></object>'
+             '<object id="4"><mesh>%s</mesh></object></resources><build><item objectid="3"/>'
+             '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 50 0 0"/><item objectid="4" transform="1 0 0 0 1 0 0 0 1 0 40 0"/></build></model>'
+             % (ns, _cube_xml(10), _cube_xml(4), _cube_xml(6)))
+    settings = ('<config><object id="3"><metadata key="name" value="block"/>'
+                '<part id="1" subtype="normal_part"><metadata key="name" value="body"/></part>'
+                '<part id="2" subtype="negative_part"><metadata key="name" value="hole"/></part></object></config>')
+    path = tmp_path / "project.3mf"
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("3D/3dmodel.model", model)
+        z.writestr("Metadata/model_settings.config", settings)
+    return path
+
+
+def test_parts_lists_a_projects_parts(project, tmp_path):
+    rows = parts.main([str(project), "--out", str(tmp_path / "out")])
+    assert [(r["name"], r["role"], r["copies"]) for r in rows] == [
+        ("block / body", "normal_part", 2), ("block / hole", "negative_part", 2), ("", "normal_part", 1)]
+    assert [r["volume"] for r in rows] == pytest.approx([1000, 64, 216]) and all(r["watertight"] and r["bodies"] == 1 for r in rows)
+    assert load(tmp_path / "out" / "p02.stl").bounds[0] == pytest.approx([0, 40, 0])        # where it sits on the bed
+
+
+def test_parts_cuts_a_part_down_its_middle():
+    import trimesh
+    m = trimesh.creation.box((20, 10, 6))
+    half, axis = parts.cut_open(m)
+    assert axis == 1 and half.is_watertight and half.volume == pytest.approx(m.volume / 2)
+    assert half.bounds[0][1] == pytest.approx(0) and half.bounds[1][1] == pytest.approx(5)   # the near half is gone
+    m.update_faces(range(1, 12))                                                           # not a solid: still drawn
+    assert len(parts.cut_open(trimesh.Trimesh(m.vertices, m.faces))[0].faces)
+
+
+@needs_openscad
+def test_parts_draws_a_sheet(tmp_path):
+    pytest.importorskip("PIL")
+    parts.main([f"{MYSTERY}.3mf", "--out", str(tmp_path), "--sheet"])
+    from PIL import Image
+    im = Image.open(tmp_path / "sheet.png")
+    assert im.size == (2100, 594) and len(set(im.crop((1400, 40, 2100, 594)).getdata())) > 50
