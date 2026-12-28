@@ -65,6 +65,13 @@ def test_openscad_exe_says_it_too(monkeypatch, tmp_path):
         openscad_exe()
 
 
+def test_the_pin_the_page_gives_installs_this_version():
+    """`~= X.Y.Z` takes X.Y releases from Z up: it must name this minor version, and nothing newer."""
+    pin = [int(n) for n in re.search(r"`makerlib ~= (\d+\.\d+\.\d+)`", PAGE).group(1).split(".")]
+    here = [int(n) for n in makerlib.__version__.split("-")[0].split(".")]
+    assert pin[:2] == here[:2] and pin[2] <= here[2]
+
+
 def test_the_metadata_agrees_with_itself():
     assert re.search(r'^version = "(.*)"', PROJECT, re.M).group(1) == makerlib.__version__
     listed = re.findall(r"Python :: (3\.\d+)", PROJECT)
