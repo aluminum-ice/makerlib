@@ -1,4 +1,4 @@
-"""Batch 2: rails, joints, clips, interface checks."""
+"""Batch 2: joints, clips, interface checks."""
 import math
 import numpy as np
 import pytest
@@ -15,35 +15,9 @@ def to_manifold(t):
     return m3.Manifold(m3.Mesh(vert_properties=t.vertices.astype("float32"), tri_verts=t.faces.astype("uint32")))
 
 
-# ---------- slide rail ----------
-def test_rail_size_and_gap(render):
-    m = render(ml.slide_rail(60, device_t=20, lip=10, wall=3, back_stop=0, screws=1, orient="mounted"), fn=64)
-    g = ml.rail_geometry(60, 20, lip=10, wall=3, back_stop=0, screws=1)
-    assert m.is_watertight and g["total_length"] == 60 and g["gap"] == 20
-    assert list(m.bounds[1] - m.bounds[0]) == pytest.approx([60, 13, 3 + 20 + 4.75])
-
-
-def test_rail_fit_adds_clearance():
-    assert ml.rail_geometry(60, 20, fit="slide")["gap"] == pytest.approx(20.25)
-    i = ml.rail_interface(length=60, device_t=20, fit="free", screws=3)
-    assert i["gap_mm"] == 20.5 and len(i["mount"]["xs_mm"]) == 3
-
-
-def test_rail_screw_count_is_honoured():                    # your rail() ignored nscrew
-    xs = ml.rail_geometry(100, 20, wall=3, back_stop=3.5, screws=4, screw_inset=10)["screw_xs"]
-    assert xs == pytest.approx([13 + 80 * i / 3 for i in range(4)])     # 103 mm with the back stop
-
-
-def test_right_rail_is_mirror(render):
-    a = render(ml.slide_rail(50, 15, window=True), "l", fn=48)
-    b = render(ml.slide_rail(50, 15, window=True, hand="right"), "r", fn=48)
-    assert close(a.volume, b.volume) and b.bounds[0][1] == pytest.approx(0) and a.bounds[1][1] == pytest.approx(0)
-
-
 # ---------- panel groove ----------
 def test_groove_width_from_panel():
-    assert ml.groove_width(1.35) == pytest.approx(1.75)          # your inky groove, from the fit table
-    assert ml.panel_thickness(1.75) == pytest.approx(1.35)
+    assert ml.PanelGroove(outer=(40, 20), panel_t=1.35).width == pytest.approx(1.75)      # from the fit table
 
 
 def test_groove_cut_volume(render):
@@ -103,15 +77,15 @@ def test_lip_joint_halves_fit(render):
 
 # ---------- clips ----------
 def test_round_clip_volume(render):
-    m = render(ml.round_clip(10, wall=2, length=5, fit=0.0, opening_angle=90, max_strain=1), fn=256)
+    m = render(ml.RoundClip(10, wall=2, length=5, fit=0.0, opening_angle=90, max_strain=1).solid(), fn=256)
     assert m.is_watertight and close(m.volume, math.pi * (49 - 25) * 0.75 * 5)
 
 
 def test_round_clip_opening_chord():
-    i = ml.clip_interface(10, 2, fit=0.0, opening=8)
+    i = ml.RoundClip(10, 2, fit=0.0, opening=8, max_strain=1).interface()
     assert i["opening_chord_mm"] == pytest.approx(8, abs=1e-3) and i["snap_interference_mm"] == pytest.approx(2, abs=1e-3)
     with pytest.raises(ValueError):
-        ml.round_clip(10, opening=12, fit=0.0)
+        ml.RoundClip(10, opening=12, fit=0.0).solid()
 
 
 def test_u_clip(render):
@@ -136,20 +110,19 @@ def test_snap_peg(render):
     too far is refused."""
     import makerlib as ml
     from makerlib.testing import manifold
-    sp = ml.SnapPeg(d=5, h=9, arm="tip")                                 # 0.23's model: h 9 is over to the barb
-    assert 1.5 * (2.5 - 0.6) * 0.3 / 6.75 ** 2 > sp.strain()                          # 0.22.0's model read more
-    assert sp.strain() == pytest.approx(3 * 1.1081 * 0.2 / 6.75 ** 2, rel=1e-4) and sp.strain() < 0.02
+    sp = ml.SnapPeg(d=5, h=12)
+    assert sp.strain() == pytest.approx(3 * 1.1081 * 0.2 / sp.lever() ** 2, rel=1e-4) and sp.strain() < 0.02
     peg = render(sp.peg(), "peg", fn=96)
-    block = render(cube([12, 12, 12], center=True).translate([0, 0, 6]) - sp.socket(), "block", fn=96)
+    block = render(cube([12, 12, 15], center=True).translate([0, 0, 7.5]) - sp.socket(), "block", fn=96)
     assert peg.is_watertight and block.is_watertight
-    assert peg.bounds[1][2] == pytest.approx(9) and peg.extents[0] == pytest.approx(5 + 2 * 0.3, abs=0.02)
+    assert peg.bounds[1][2] == pytest.approx(12) and peg.extents[0] == pytest.approx(5 + 2 * 0.3, abs=0.02)
     P, B = manifold(peg), manifold(block)
     assert (P ^ B).volume() < 0.01                                     # seated: clear all round
-    neck = render(cube([12, 12, 12], center=True).translate([0, 0, 6]) - cylinder(d=5 + ml.clearance("snug"), h=20).translate([0, 0, -1]), "neck", fn=96)
+    neck = render(cube([12, 12, 15], center=True).translate([0, 0, 7.5]) - cylinder(d=5 + ml.clearance("snug"), h=20).translate([0, 0, -1]), "neck", fn=96)
     assert (P ^ manifold(neck)).volume() > 1                            # the barb is wider than the neck: it catches
-    flat = ml.SnapPeg(d=5, h=9, release=90, arm="tip")
+    flat = ml.SnapPeg(d=5, h=12, release=90)
     assert flat.barb_z() > sp.barb_z()                                  # a flat shoulder: no rise
-    assert ml.SnapPeg(d=5, h=9, arm="tip").interface("stack")["strain"] < 0.02
+    assert ml.SnapPeg(d=5, h=12).interface("stack")["strain"] < 0.02
     with pytest.raises(ValueError, match="bend"):
         ml.SnapPeg(d=5, h=6, barb=0.4, slit=1.2)                         # short and fat: it would crack
     with pytest.raises(ValueError, match="slit"):

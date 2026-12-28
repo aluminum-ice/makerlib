@@ -17,8 +17,6 @@ def test_wifi_devboard():
     d = device("flipper_wifi_devboard")
     assert d["posts"] == (70.9, 29.12) and d["headers"] == (8, 10) and d["header_pitch"] == 2.54
     assert d["usb"] == "usb_c" and d["src"].startswith("yours")
-    for n, w in zip(d["headers"], d["header_notch"]):                  # pins x pitch + a little
-        assert 0 < w - n * d["header_pitch"] < 1
     assert FLIPPER_WIFI_DEVBOARD["buttons"][1][0] - FLIPPER_WIFI_DEVBOARD["buttons"][0][0] == pytest.approx(12.85)
     with pytest.raises(ValueError, match="unknown device"):
         device("flipper_one")

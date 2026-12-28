@@ -13,7 +13,8 @@ Recipe runner: turns a design file into a command-line tool with named, checked 
         r.main()
 
 Every recipe then gets:
-    --<param>           one flag per parameter (underscores become dashes), with unit, default, range
+    --<param>           one flag per parameter (underscores become dashes), with unit, default, range;
+                        a list parameter (a list default) takes its items split by commas: --lens 3,4.5
     --params FILE       read parameter values from YAML/JSON (shared between mating parts); flags win
     --fit-profile FILE  printer/material clearances (see makerlib.fit)
     --part NAME         build one part (default: all)
@@ -55,6 +56,7 @@ import hashlib
 import json
 import math
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -105,9 +107,8 @@ def facets(r: float, fn: int | None = None, fa: float = 12.0, fs: float = 2.0) -
     made in Python can match the circles round it: fn sides (at least 3; default: the $fn of the
     part a recipe is making, see current_fn), or with no fn, from $fa (degrees) and $fs (mm) as
     OpenSCAD does: ceil(max(min(360 / fa, 2 pi r / fs), 5)). A radius under 2^-20 mm (OpenSCAD's
-    GRID_FINE) gets 3. Nothing in makerlib uses it yet (0.23): the blocks' own fixed counts (a
-    thread's segments=96, LocLine's 64 and 48 point arcs, the AirTag's 24) don't follow the part's
-    $fn, so following it would change their parts.
+    GRID_FINE) gets 3. The blocks' own fixed counts (a thread's segments=96, LocLine's 64 and 48
+    point arcs, the AirTag's 24) don't follow the part's $fn: following it would change their parts.
 
         n = facets(12.5)            # 96 in a part built at the recipe's default $fn
     """
@@ -131,8 +132,8 @@ def _plastics():
     return plastics
 
 
-_ADOPT = object()
-_HOW = ("driven", "modulus_mpa", "motion", "held")   # a flex entry's optional fields (makerlib.flex._how)           # Recipe._flex: an interface's entry, not yet matched to a block built
+_ADOPT = object()                                    # Recipe._flex: an interface's entry, not yet matched to a block built
+_HOW = ("driven", "modulus_mpa", "motion", "held")   # a flex entry's optional fields (makerlib.flex._how)
 
 
 class Params(dict):
@@ -146,6 +147,14 @@ class Params(dict):
 
 def _flag(name):
     return "--" + name.replace("_", "-")
+
+
+def _range(s) -> str:
+    """A parameter's range in words: "4..120", "1 or more", "120 or less", or "" when it has none."""
+    lo, hi = s["min"], s["max"]
+    if lo is None or hi is None:
+        return f"{lo} or more" if lo is not None else f"{hi} or less" if hi is not None else ""
+    return f"{lo}..{hi}"
 
 
 def _help(text):
@@ -169,6 +178,94 @@ def _is_fit(v) -> bool:
     except ValueError:
         return False
     return True
+
+
+_ITEMS = (int, float, str)       # what a list parameter may hold
+
+
+def _list_default(name, default, items) -> tuple[list, str]:
+    """A list parameter's default as a list of its items' type, and that type's name: items= if
+    given, else the default's items' own (int and float together are float)."""
+    if not isinstance(default, (list, tuple)):
+        raise ValueError(f"{name}: items= is for a list parameter, whose default is a list ([] for none)")
+    if items is None:
+        kinds = {type(v) for v in default}
+        if not kinds:
+            raise ValueError(f"{name}: an empty list doesn't say what it holds: add items=int, items=float or items=str")
+        items = float if kinds == {int, float} else kinds.pop() if len(kinds) == 1 else None
+    if items not in _ITEMS:
+        raise ValueError(f"{name}: a list parameter holds int, float or str items, all of one kind")
+    try:
+        return _as_list(default, items.__name__), items.__name__
+    except ValueError as e:
+        raise ValueError(f"{name}: default {default!r}: {e}") from None
+
+
+def _as_list(v, items: str) -> list:
+    """A list parameter's value: a list, a comma-separated string ("" is an empty list) or one bare
+    item, as a new list of `items` ("int", "float" or "str"). A ValueError names the item that isn't one."""
+    if isinstance(v, str):
+        v = [s.strip() for s in v.split(",")] if v.strip() else []
+        if "" in v:
+            raise ValueError(f"item {v.index('') + 1} is empty (one comma between items, none at the end)")
+    elif isinstance(v, (int, float)):
+        v = [v]
+    elif not isinstance(v, (list, tuple)):
+        raise ValueError(f"{v!r} is not a list")
+    return [_as_item(x, items, i) for i, x in enumerate(v, 1)]
+
+
+def _as_item(v, items: str, i: int):
+    if items == "str":
+        if isinstance(v, (str, int)) and not isinstance(v, bool):
+            return str(v)
+        raise ValueError(f"item {i}, {v!r}, is not text (in a params file, put it in quotes)")
+    try:
+        n = math.nan if isinstance(v, bool) else float(v)
+    except (TypeError, ValueError):
+        n = math.nan
+    if not math.isfinite(n):
+        raise ValueError(f"item {i}, {v!r}, is not a number")
+    if items == "float":
+        return n
+    if not n.is_integer():
+        raise ValueError(f"item {i}, {v!r}, is not a whole number")
+    return int(n)
+
+
+def _list_or_raw(v, items: str):
+    """_as_list(v), or v as given when it isn't such a list (check() reports it)."""
+    try:
+        return _as_list(v, items)
+    except ValueError:
+        return v
+
+
+def _list_errors(name, v, s) -> list[str]:
+    """What is wrong with a list parameter's value: min, max and choices hold for each item."""
+    try:
+        v = _as_list(v, s["items"])
+    except ValueError as e:
+        return [f"{_flag(name)}: {e}"]
+    errs = []
+    for i, x in enumerate(v, 1):
+        if s["choices"] and x not in s["choices"]:
+            errs.append(f"{_flag(name)}: item {i}, {x!r}, is not one of {s['choices']}")
+        if s["min"] is not None and x < s["min"] or s["max"] is not None and x > s["max"]:
+            errs.append(f"{_flag(name)}: item {i}, {x}, is outside {_range(s)}")
+    return errs
+
+
+def _join_minus(argv, flags) -> list[str]:
+    """argv with a list flag and a value that starts with a minus as one word (--at=-3,4): argparse
+    would take "-3,4" for another option."""
+    out = []
+    for a in argv:
+        if out and out[-1] in flags and re.match(r"-[\d.]", a):
+            out[-1] += "=" + a
+        else:
+            out.append(a)
+    return out
 
 
 def _sha256(path):
@@ -229,9 +326,20 @@ class Recipe:
         return self.file.parent
 
     # ---------- declaration ----------
-    def param(self, name, default, unit="mm", group="main", help="", min=None, max=None, choices=None, fit=None):
+    def param(self, name, default, unit="mm", group="main", help="", min=None, max=None, choices=None, fit=None,
+              items=None):
         """Declare a parameter: its default (its type is the parameter's), unit, group (for --help),
         help, and min/max or choices.
+
+        A list default makes it a list parameter (docs/design/0025): p.lens is a list, given as
+        --lens 3,4.5 on the command line and as a list or the same comma string in a params file or
+        resolve(). min, max and choices hold for each item; a rule checks how many there are ("" is
+        an empty list).
+        items: what a list holds, int, float or str. None (the default): the type of the default's
+        items (int and float together are float); an empty default needs it.
+
+            r.param("lens", [28.0, 21.2], "mm", "pipes", "the pipes' lengths", 4, 120)
+            r.param("rows", [], "", "grid", "cells in each row (empty: one row)", 1, items=int)
 
         fit: whether it is a fit (makerlib 0.24). A fit parameter takes a fit name from its choices
         or a number, the total clearance in mm (0 or more; "0.35" on the command line and 0.35 in a
@@ -243,8 +351,13 @@ class Recipe:
         if name in RESERVED:
             raise ValueError(f"parameter {name!r} clashes with the built-in --{name.replace('_', '-')} option "
                              f"(reserved: {', '.join(sorted(RESERVED))}): give it another name")
-        if choices is not None and default not in choices:
-            raise ValueError(f"{name}: default {default!r} not in choices")
+        if isinstance(default, (list, tuple)) or items is not None:
+            if fit:
+                raise ValueError(f"{name}: a fit parameter takes one fit, not a list")
+            default, items = _list_default(name, default, items)
+        for d in default if items else [default]:
+            if choices is not None and d not in choices:
+                raise ValueError(f"{name}: default {d!r} not in choices")
         if fit is None:
             fit = (isinstance(default, str) and choices is not None and default in _fit.FIT_NAMES
                    and set(choices) == set(_fit.FIT_NAMES))
@@ -256,12 +369,23 @@ class Recipe:
                                choices=list(choices) if choices else None, type=type(default).__name__)
         if fit:
             self.spec[name]["fit"] = True
+        if items:
+            self.spec[name]["items"] = items
         if "fn" in self.spec and name != "fn":   # keep the render group last in --help
             self.spec["fn"] = self.spec.pop("fn")
         return self
 
     def rule(self, check, message: str):
-        """A cross-parameter check: check(p) must be truthy."""
+        """A cross-parameter check: check(p) must be truthy, or the build stops with the message.
+
+        A rule may simply build a makerlib block (docs/design/0025): any block or solid is truthy,
+        and one that refuses its numbers (a ValueError) fails the rule, reported as "message: the
+        block's reason". Every rule is checked, so check the block itself before the rules that ask
+        something of it: a reason already given is not repeated under them.
+
+            r.rule(lambda p: SnapPeg(p.peg_d, p.peg_h, barb=p.barb), "the peg doesn't work (--peg-h, --barb)")
+            r.rule(lambda p: not p.snap or snap(p), "the snap doesn't work")   # None would fail: say when it applies
+        """
         self.rules.append((check, message))
         return self
 
@@ -276,7 +400,7 @@ class Recipe:
     def service(self, environment: str | None = None, moulded_as: str | None = None, part: str | None = None):
         """Where the parts will be used, for their material reports (docs/design/0011): a service
         environment (makerlib.plastics.ENVIRONMENT_NAMES: "indoors", "car interior", "outdoors",
-        "bathroom", "dishwasher", "aquarium", "freezer"), and the moulded plastic the original was likely made of
+        "bathroom", "dishwasher", "aquarium", "freezer", "printer chamber"), and the moulded plastic the original was likely made of
         (makerlib.plastics.MOULDED_NAMES: "acetal", "nylon 6, dry", "ABS", "PC", ...), for the whole
         recipe or, with part=, for one part. Unknown names are refused with the known ones. It
         changes no check and no geometry: the report advises, the recipe's material decides.
@@ -345,7 +469,7 @@ class Recipe:
 
     # ---------- evaluation ----------
     def defaults(self) -> Params:
-        return Params({n: s["default"] for n, s in self.spec.items()})
+        return Params({n: list(s["default"]) if "items" in s else s["default"] for n, s in self.spec.items()})
 
     def resolve(self, **overrides) -> Params:
         unknown = set(overrides) - set(self.spec)
@@ -357,6 +481,9 @@ class Recipe:
             if self.spec[k].get("fit"):
                 p[k] = _fit_or_raw(v)
                 continue
+            if "items" in self.spec[k]:
+                p[k] = _list_or_raw(v, self.spec[k]["items"])
+                continue
             p[k] = want(v) if want in (int, float) and not isinstance(v, bool) else v
         errors = self.check(p)
         if errors:
@@ -367,6 +494,9 @@ class Recipe:
         errs = []
         for n, s in self.spec.items():
             v = p[n]
+            if "items" in s:
+                errs += _list_errors(n, v, s)
+                continue
             if s.get("fit"):
                 if isinstance(v, str) and s["choices"] and v not in s["choices"] or not _is_fit(v):
                     errs.append(f"{_flag(n)} {v!r} is not one of {s['choices'] or list(_fit.FIT_NAMES)} or a clearance "
@@ -375,9 +505,18 @@ class Recipe:
             if s["choices"] and v not in s["choices"]:
                 errs.append(f"{_flag(n)} {v!r} is not one of {s['choices']}")
             if s["min"] is not None and v < s["min"] or s["max"] is not None and v > s["max"]:
-                errs.append(f"{_flag(n)} {v} is outside {s['min']}..{s['max']}")
+                errs.append(f"{_flag(n)} {v} is outside {_range(s)}")
         if not errs:   # cross rules assume values are in range
-            errs += [msg for chk, msg in self.rules if not chk(p)]
+            reasons = set()
+            for chk, msg in self.rules:
+                try:
+                    if not chk(p):
+                        errs.append(msg)
+                except ValueError as e:      # a block refused its numbers: once, under the first rule that builds it
+                    why = str(e)
+                    if why not in reasons:
+                        errs.append(msg if why in ("", msg) else f"{msg}: {why}")
+                    reasons.add(why)
         return errs
 
     def interfaces(self, p) -> list[dict]:
@@ -393,7 +532,7 @@ class Recipe:
     def _flex(self, p, logs: dict) -> list[dict]:
         """The build record's flex section: one entry per flexing block, from the interfaces that
         report a strain and its limit (makerlib.flex.report), then any other block checked while
-        building each part (logs: {part: [flex.recording() entries]}).
+        building each part (logs: {part: [flex._recording() entries]}).
 
         Each entry: part (the first part that uses the block), parts (every part that does: a
         block in several parts, a tambour's film in both halves of a case or a snap peg in three
@@ -419,7 +558,7 @@ class Recipe:
         names = self.active_parts(p) if parts in (None, "all") else [parts] if isinstance(parts, str) else parts
         logs = {}
         for n in names:
-            with _flex.recording() as log, _building(self._fn_for(n, p, "fn" in overrides)):
+            with _flex._recording() as log, _building(self._fn_for(n, p, "fn" in overrides)):
                 self.parts[n](p)
             logs[n] = log
         return self._flex(p, logs)
@@ -456,9 +595,14 @@ class Recipe:
                 if s["group"] != group:
                     continue
                 d, u = s["default"], s["unit"]
-                rng = f", {s['min']}..{s['max']}" if s["min"] is not None or s["max"] is not None else ""
-                text = _help(f"{s['help']} (default {d}{' ' + u if u else ''}{rng})")
-                if isinstance(d, bool):
+                rng = _range(s)
+                text = _help(f"{s['help']} (default {d}{' ' + u if u else ''}{rng and ', ' + rng})")
+                if "items" in s:
+                    shown = ",".join(map(str, d)) + (" " + u if u else "") if d else "none"
+                    one = "{" + "|".join(map(str, s["choices"])) + "}" if s["choices"] else u.upper() or "N"
+                    g.add_argument(_flag(n), dest=n, type=str, default=None, metavar=f"{one},...",
+                                   help=_help(f"{s['help']} (default {shown}{rng and ', each ' + rng})"))
+                elif isinstance(d, bool):
                     g.add_argument(_flag(n), dest=n, action=argparse.BooleanOptionalAction, default=None, help=text)
                 elif s.get("fit"):
                     names = "|".join(s["choices"] or _fit.FIT_NAMES)
@@ -498,7 +642,8 @@ class Recipe:
     def main(self, argv=None):
         """Run the command line. Returns the build record (a list of them with --all)."""
         ap = self._parser()
-        a = ap.parse_args(argv)
+        a = ap.parse_args(_join_minus(sys.argv[1:] if argv is None else argv,
+                                      {_flag(n) for n, s in self.spec.items() if "items" in s}))
         if a.fit_profile:
             _fit.load_profile(a.fit_profile)
         if a.schema:
@@ -548,7 +693,7 @@ class Recipe:
             stem = self.stem(base, n, p)
             scad = scad_dir / f"{stem}.scad"
             fn = self._fn_for(n, p, "fn" in given)
-            with _flex.recording() as logs[n], _building(fn):
+            with _flex._recording() as logs[n], _building(fn):
                 part_obj = self.parts[n](p)
             record["flex"] = _flex_entries(records, logs)
             with_fn(part_obj, fn).save_as_scad(str(scad))
@@ -629,7 +774,7 @@ def _render_part(scad, stl_dir, stem: str, fmts, allow_errors: bool = False, bas
 def _flex_entries(records, logs: dict) -> list[dict]:
     """The build record's flex section (Recipe._flex) from the interface records [(part, record),
     ...] (Recipe._interface_records) and the blocks checked while building each part (logs:
-    {part: [flex.recording() entries]}). See Recipe._flex for the entries."""
+    {part: [flex._recording() entries]}). See Recipe._flex for the entries."""
     out, keys = [], []
 
     def add(part, block, id, what, strain, limit, material, use, layers, key, regime=None, src=None):
@@ -696,7 +841,11 @@ def _load_params(path, spec):
     else:
         data = json.loads(text)
     data = {k.replace("-", "_"): v for k, v in data.items()}
-    # shared files may hold values for several parts: keep only the ones this recipe knows
+    # shared files may hold values for several recipes: keep only the ones this recipe knows, and say so,
+    # so a misspelt one is seen
+    ignored = [k for k in data if k not in spec]
+    if ignored:
+        print(f"{path}: ignored {', '.join(ignored)} (no such parameter in this recipe)")
     return {k: v for k, v in data.items() if k in spec}
 
 

@@ -59,9 +59,9 @@ def test_convex_chamfers_are_45_degrees(render, shape, h):
 
 
 def test_convex_round_still_matches_its_turned_profile(render):
-    from makerlib.shapes import rounded_cylinder
+    from makerlib.shapes import chamfered_cylinder
     a = render(profiled_extrude(circle(d=30), 6, top=("round", 2), convex=True, steps=12), "pe", fn=64)
-    b = render(rounded_cylinder(30, 6, top=2), "rc", fn=64)
+    b = render(chamfered_cylinder(30, 6, top=("round", 2)), "rc", fn=64)
     assert a.is_watertight and a.volume == pytest.approx(b.volume, rel=2e-3)
 
 

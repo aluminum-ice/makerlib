@@ -37,7 +37,10 @@ def test_unchanged_from_v0210(tmp_path_factory, name, kw, sides):
             a = new.rod(lead=end) if side == "rod" else new.bore(mouth=end)
             b = was.rod(lead=end) if side == "rod" else was.bore(mouth=end)
             assert same_cut(a, b), (side, end)              # 0.23: the band is trimmed, the solid the same
-    assert new.interface() == was.interface()
+    rec = was.interface()
+    if kw.get("profile") in ("sine", "polygon"):
+        rec.pop("angle_deg")                                  # 0024: it was recorded, never used
+    assert new.interface() == rec
     assert new.rest_angles(3) == was.rest_angles(3)
 
 

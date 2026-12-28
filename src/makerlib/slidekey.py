@@ -18,6 +18,8 @@ from solid2 import cube, translate, rotate, linear_extrude, polygon, polyhedron,
 from . import flex as _flex
 from .fit import EPS, OVERSHOOT, clearance
 
+__all__ = ["KEY_ENDS", "GENDERS", "SlideKey"]
+
 
 # ---------------------------------------------------------------- the bump-and-notch section
 def _bump_pts(base: float, h: float, land: float, c: float, into: float, along_flank: bool, grow: float = 0.0):
@@ -112,7 +114,7 @@ class SlideKey(_flex.Flexing):
 
     A detent (default off) keeps neighbours from sliding apart along the joint (a module dragged
     out by its drawer): a bump on the slot's floor and a matching notch across the rail's head.
-    The floor behind the slot is detent_t thick (the wall the slot leaves: KeyedModule sets it);
+    The floor behind the slot is detent_t thick (the wall the slot leaves);
     two slits either side of the bump, detent_l long and detent_slit wide, free a strip of it,
     detent_w wide (default neck_w), to bend away as the rail's head rides over the bump: a strip
     held at both ends, pushed `detent` (the bump's height, the worst case: faces held together),

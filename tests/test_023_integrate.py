@@ -19,7 +19,7 @@ def test_moved_names_still_import_from_where_they_were():
         assert getattr(clips, name) is getattr(shapes, name)
     for name in ("_inset", "_clean", "_area", "_ccw", "_clip_half", "_is_convex", "_rotated"):
         assert getattr(patterns, name) is getattr(_points, name)
-    assert hinges.pip_clearance("pip") == ml.clearance("pip") == hinges.PIP_FIT == 0.8
+    assert ml.clearance("pip") == 0.8
 
 
 def test_joints_and_tambour_are_flexing_blocks():
@@ -58,7 +58,7 @@ def test_detent_beam_section_is_the_slide_keys_bump():
 
 
 def test_flex_entries_have_no_warning():
-    with flex.recording() as log:
+    with flex._recording() as log:
         ml.SnapPeg()
     from makerlib.recipe import _flex_entries
     out = _flex_entries([], {"a": log})

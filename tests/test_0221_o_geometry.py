@@ -1,90 +1,18 @@
-"""0.22.1 track O, geometry: the AirTag's side profile re-derived from the ring that grips it (it no
-longer overlaps the ring's measured inside), profile_tray carrying a leaning-out wall's slope up
+"""0.22.1 track O, geometry: profile_tray carrying a leaning-out wall's slope up
 through the pocket's top, makerlib.testing reading 3MF itself (with its unit) and rendering as a
 build does (binary STL); and pins: the rest of the output as in 0.22.0."""
 import hashlib
 import math
 import zipfile
 
-import manifold3d as m3
 import pytest
 
 import makerlib as ml
 import makerlib.testing as T
-from makerlib.devices import AIRTAG_SIDES, airtag_profile, airtag_widest_z
 from makerlib.shapes import hex_profile
-from makerlib.storage import SpineTray, profile_tray
+from makerlib.storage import profile_tray
 
 from test_snaps import old_makerlib
-
-# weberflo's AirTag ring (thing 4845088), laid flat, face lip on the bed: its inside (r, z), from the
-# face lip's ledge (z 1.1, where the white face rests) round its widest (16.25 at z 3.137: 0.3 a side
-# over the 31.9 tag) to where it turns in to its 30.7 back lip at z 4.8-5.1; the face lip's opening is
-# 26.5. Measured from its STL (the user's airtag ring.py, INSIDE).
-RING_INSIDE = [(14.499, 1.100), (14.680, 1.155), (14.968, 1.290), (15.268, 1.485), (15.446, 1.629),
-               (15.618, 1.791), (15.853, 2.064), (15.986, 2.262), (16.095, 2.471), (16.207, 2.798),
-               (16.250, 3.137), (16.221, 3.478), (16.123, 3.815), (15.956, 4.143), (15.721, 4.455),
-               (15.400, 4.771)]
-RING_WIDEST_Z = 3.137
-
-
-def _ring():
-    """The ring's section round the tag, out to r 20: face lip, the inside, back lip."""
-    sec = [(13.25, 0.0), (20.0, 0.0), (20.0, 5.1), (15.35, 5.1), (15.35, 4.8)] + RING_INSIDE[::-1] + [(13.25, 1.1)]
-    return m3.Manifold.revolve(m3.CrossSection([sec]), 192)
-
-
-def _tag(pts, widest_z):
-    pts = [(max(r, 0.0), z) for r, z in pts]
-    return m3.Manifold.revolve(m3.CrossSection([pts]), 192).translate([0, 0, RING_WIDEST_Z - widest_z])
-
-
-def test_airtag_fits_the_ring_that_grips_it(tmp_path_factory):
-    """BACKLOG 0.22: placed at the ring's widest point, 0.22.0's estimate overlapped the ring by
-    155 mm3 (its edge two quarter ellipses, 3.2 below and 1.9 above the widest, where the ring's
-    face lip is 2.04 below and its back lip 1.63 above). Now the edge is the ring's inside less its
-    0.3 a side: no overlap, and 0.3 of play up to the back lip."""
-    old = old_makerlib(tmp_path_factory, "v0.22.0")
-    ring = _ring()
-    assert ring.volume() > 500
-    before = _tag(old.airtag_profile("gen1", 0, 48), old.devices.AIRTAG_SIDES["gen1"]["widest_z"])
-    assert (ring ^ before).volume() > 100
-    now = _tag(airtag_profile("gen1", 0, 48), AIRTAG_SIDES["gen1"]["widest_z"])
-    assert (ring ^ now).volume() < 0.01
-    assert (ring ^ now.translate([0, 0, 0.25])).volume() < 0.01            # free to lift to the back lip
-    assert (ring ^ now.translate([0, 0, -0.1])).volume() > 1                # resting on the face lip's ledge
-
-
-def test_airtag_profile_numbers():
-    pts = airtag_profile()
-    assert pts[0] == (0.0, 0.0) and pts[-1] == pytest.approx((0.0, 8.0))
-    widest = max(pts, key=lambda q: q[0])
-    assert widest == pytest.approx((31.9 / 2, 3.377))
-    s = AIRTAG_SIDES["gen2"]
-    assert (s["face_sag"], s["face_r"], s["widest_z"], s["back_r"], s["back_z"]) == (1.34, 13.25, 3.377, 15.1, 5.011)
-    assert airtag_widest_z() == 3.377 and airtag_widest_z(side="back") == pytest.approx(4.623)
-    assert ml.AIRTAGS["gen2"] == {"d": 31.9, "t": 8.0, "src": ml.AIRTAGS["gen2"]["src"]}
-    zs = [z for _, z in pts]
-    assert zs == sorted(zs)                                                # the face, the edge, the back: rising
-
-
-def test_airtag_sizes_unchanged(tmp_path_factory):
-    old = old_makerlib(tmp_path_factory, "v0.22.0")
-    assert ml.AIRTAGS == old.AIRTAGS and ml.airtag("gen1") == old.airtag("gen1")
-
-
-@pytest.mark.parametrize("side", ["face", "back"])
-def test_airtag_pocket_holds_the_new_tag(render, side):
-    """The pocket (fit 0.2) holds the tag lying on either side, 0.1 up off the floor, without touching."""
-    from solid2 import cube
-    block = render(cube([40, 40, 9]).translate([-20, -20, 0]) - ml.airtag_pocket(9.0, 0.2, side=side).translate([0, 0, 9]),
-                   "block", fn=96)
-    pts = airtag_profile()
-    if side == "back":
-        pts = [(r, 8.0 - z) for r, z in pts][::-1]
-    tag = render(ml.lathe([(max(r, 0.0), z) for r, z in pts]).translate([0, 0, 0.1]), "tag", fn=96)
-    assert (T.manifold(block) ^ T.manifold(tag)).volume() < 1e-3
-
 
 # ---------------------------------------------------------------- profile_tray (BACKLOG 0.23)
 FLARE = [(0, 0), (30, 0), (36, 30), (0, 30)]          # the right wall leans out 0.2 per mm as it rises
@@ -105,15 +33,6 @@ def test_profile_tray_carries_a_leaning_wall_up(render, tmp_path_factory):
     # the outside less wall / cos(atan 0.2)
     top = new.vertices[(abs(new.vertices[:, 2] - 30) < 1e-6) & (new.vertices[:, 0] > 20)]
     assert sorted(set(round(x, 4) for x in top[:, 0]))[:1] == [pytest.approx(36 - wall / math.cos(math.atan(0.2)), abs=1e-3)]
-
-
-def test_spine_tray_bins_lose_the_rim_sliver(tmp_path_factory):
-    """The HIVE Evo's bins (a hexagon's side, below its widest) change; the drawer does not."""
-    old = old_makerlib(tmp_path_factory, "v0.22.0")
-    hexagon = hex_profile(65)
-    new, was = SpineTray(hexagon), old.storage.SpineTray(hexagon)
-    assert new.tray().as_scad() == was.tray().as_scad()
-    assert new.bin(1).as_scad() != was.bin(1).as_scad()
 
 
 # ---------------------------------------------------------------- testing.py (BACKLOG, hardware.md TE1)
@@ -168,8 +87,6 @@ def test_unchanged_from_v0220(tmp_path_factory):
         ("profile_tray", ([(0, 0), (40, 0), (40, 30), (0, 30)], 50, 1.5), {}),
         ("profile_tray", (octagon, 80, 2), dict(side_h=40, straight=True)),
         ("profile_tray", (octagon, 80, 2), dict(side_h=40)),
-        ("slide_rail", (95, 30.5), dict(lip=15, back_stop=3.5, window=True, hand="right")),
-        ("slide_rail", (95, 30.5), dict(orient="mounted", hand="right")),
         ("nut_trap", ("M3",), dict(slot_to=5)),
         ("hole_pattern", ("pi_b",), {}),
     ]

@@ -16,8 +16,8 @@ and one idea under several names:
   the room the tongue leaves, so the lid couldn't shut.
 - `ORingGland(land=)` changes nothing in the gland. Its default, 1.5, went into records whatever the part had.
 - `LipJoint` has two ways to make its halves, and which one works depends on another option.
-- `twisted_vanes` has its own mesh code for what `loft` does; `DrawerFit`, `KeyedModule` and `PegKnob` have
-  two private lofts for what `profiled_cutter` and `profiled_extrude` do.
+- `twisted_vanes` has its own mesh code for what `loft` does; `DrawerFit` and `PegKnob` have two private
+  lofts for what `profiled_cutter` and `profiled_extrude` do.
 - `screw_slot` is `screw_hole` without five of its options.
 - A hole's 45° point is spelled `teardrop`, `teardrop_up`, `point`, `pointed` and `up`. `profile_tray(dividers=)`
   counts compartments, which `cell_tray` calls `cells`.
@@ -37,7 +37,7 @@ fill in `land`. `vent_slots`, which cuts upward, misled the README's own example
 - `squeeze=None` (the default): no gasket. `gasket()` refuses, and the record has no gasket.
 - `squeeze=0.25`: a gasket the tongue presses 25 % thinner, `(groove_d - tongue_h) / (1 - squeeze)` tall and the
   groove's width less `gasket_fit` wide. Refused outside `seals.SQUEEZE_RANGE` (15–30 %), under
-  `MIN_SQUEEZE_MM` (0.2), or when it fills more than `FILL_MAX` (85 %) of the groove the tongue leaves. The
+  0.2 mm, or when it fills more than 85 % of the groove the tongue leaves. The
   record gives `gasket_mm`, `gasket_squeeze` and `gasket_fill`.
 
 **`ORingGland`** has no `land`. `land_d(land=1.5)` takes it, and `report(land=)` and `interface(id, land=)` record it
@@ -48,8 +48,8 @@ when given. A radial gland refuses one.
 
 **`twisted_vanes`** keeps its name and arguments. Each vane is a `loft` of its section.
 
-**`DrawerFit.cavity()`** is `profiled_cutter`s (the cavity, and the stop's opening); `KeyedModule.body()` and
-`PegKnob.knob()` are `profiled_extrude`s. `PegKnob` refuses a groove or a face chamfer that would go right
+**`DrawerFit.cavity()`** is `profiled_cutter`s (the cavity, and the stop's opening); `PegKnob.knob()` is
+`profiled_extrude`s. `PegKnob` refuses a groove or a face chamfer that would go right
 through it. `hex_profile` moves to `shapes`, since it isn't about storage; it is still
 `makerlib.hex_profile`.
 
@@ -81,7 +81,6 @@ Unchanged, to the character of the `.scad`: the groove, tongue and gasket at the
 | `twisted_vanes` | 0.2–0.6 % of the vanes' volume | `loft` splits both sides' faces along the same hand, so a vane is up to 0.6 % thinner or thicker than its section, within the 1 % `twisted_vanes` promises |
 | `DrawerFit.cavity()`, convex | under 0.2 mm³ of a 40 × 40 × 80 bay | `profiled_cutter`'s slices are 0.001 thick |
 | `DrawerFit.cavity()`, concave | its lead-in in 0.2 mm steps, 4.6 mm³ each way on a U-shaped bay | `profiled_cutter` is only exact round a convex outline |
-| `KeyedModule.body()` | 0.01 mm³ (0.5 with a lead-in) | as above |
 | `PegKnob.knob()` | under 0.2 mm³ | as above |
 
 A cavity's overshoot above the mouth now goes straight up at the lead-in's full size, where it used to go on
@@ -108,8 +107,8 @@ widen the groove.
 
 ## 7. Non-goals
 
-The insert holes, `round_clip`, `PanelGroove`'s helpers, and where `SpineTray`, `KeyedModule` and `teardrop_rod`
-live: other changes from the same review.
+The insert holes ([0024](0024-refuse-what-cannot-work.md)) and which blocks leave
+([0026](0026-a-smaller-library.md)): other changes from the same review.
 
 ## 8. Testing
 
@@ -132,8 +131,7 @@ points.
 | `cord_tunnel(point="-z")` | `cord_tunnel(teardrop="-z")` |
 | `bail(pointed=False)` | `bail(teardrop=False)` |
 | `TiltJoint.tongue_holes(up="-x")` | `TiltJoint.tongue_holes(teardrop="-x")` |
-| `teardrop_rod(d, h, point="+y")` | `teardrop_rod(d, h, teardrop="+y")` |
 | `profile_tray(dividers=(2, 2))` | `profile_tray(cells=(2, 2))` |
 | `from makerlib.storage import hex_profile` | `from makerlib import hex_profile` |
 
-Rebuild anything with `twisted_vanes`, `DrawerFit`, `KeyedModule` or `PegKnob`: its STL changes as in section 4.
+Rebuild anything with `twisted_vanes`, `DrawerFit` or `PegKnob`: its STL changes as in section 4.

@@ -3,7 +3,9 @@ import dataclasses
 import math
 
 import pytest
+from solid2 import cube
 
+from makerlib import EPS
 from makerlib.paths import TrackPath, outline_path
 from makerlib.tambour import Tambour
 from makerlib.testing import manifold
@@ -37,7 +39,8 @@ def test_slats_and_flat_shutter(render):
     assert m.is_watertight and list(m.bounds.flatten()) == pytest.approx([0, 0, 0, 82, 27, 1.6], abs=1e-3)
     assert m.volume == pytest.approx(27 * (82 * 0.4 + 21 * 2 * 1.2), rel=1e-4)
     assert tb.slats(83)[-1] == (80, 3)                                       # the leading slat takes the rest
-    tab = render(tb.shutter(83, handle=("tab", 20, 5)), "tab", fn=16)
+    leaf = cube([3, 20, 5 + EPS]).translate([-3, -10, 1.6 - EPS])             # as wide as its slat
+    tab = render(tb.shutter(83, handle=leaf), "tab", fn=16)
     assert tab.bounds[1][2] == pytest.approx(6.6)                            # the tea box's tab top
     assert tab.volume == pytest.approx(27 * (83 * 0.4 + 20 * 2 * 1.2 + 3 * 1.2) + 3 * 20 * 5, rel=1e-4)
 
@@ -82,8 +85,8 @@ def test_invalid_sizes():
         Tambour(20, rib_top=1)
     with pytest.raises(ValueError, match="at least 2 slats"):
         three_d_printy().slats(5)
-    with pytest.raises(ValueError, match="leading slat"):
-        three_d_printy().shutter(40, handle=("tab", 40, 5))
+    with pytest.raises(ValueError, match="handle is a solid"):              # until 0026 a tuple built one
+        three_d_printy().shutter(40, handle=("tab", 20, 5))
 
 
 def test_length_for_an_opening():

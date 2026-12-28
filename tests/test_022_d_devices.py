@@ -1,5 +1,5 @@
 """0.22 track D: wrap_pattern (textures that print), the bottle-cage hole pattern, the AirTag's
-side profile and pocket, Tambour's tab and knob options, and unchanged output against v0.21.0."""
+side profile and pocket, and unchanged output against v0.21.0."""
 import math
 
 import numpy as np
@@ -7,7 +7,7 @@ import pytest
 from solid2 import cube
 
 import makerlib as ml
-from makerlib.devices import AIRTAG_SIDES, airtag_pocket, airtag_profile, airtag_widest_z
+from makerlib.devices import airtag_pocket, airtag_profile
 from makerlib.patterns import BOTTLE_CAGE_SPACING, WRAP_MOTIFS, hole_pattern, wrap_pattern
 from makerlib.tambour import Tambour
 from makerlib.testing import manifold
@@ -77,13 +77,13 @@ def test_airtag_profile(render):
     pts = airtag_profile()
     assert pts[0] == (0.0, 0.0) and pts[-1][0] == pytest.approx(0) and pts[-1][1] == pytest.approx(8.0)
     widest = max(pts, key=lambda q: q[0])
-    assert widest[0] == pytest.approx(31.9 / 2) and widest[1] == pytest.approx(AIRTAG_SIDES["gen2"]["widest_z"])
-    assert AIRTAG_SIDES["gen1"]["src"].startswith("est")
+    assert widest[0] == pytest.approx(31.9 / 2) and widest[1] == pytest.approx(4.0)
+    assert [z for _, z in pts] == sorted(z for _, z in pts)
+    assert np.array(pts) == pytest.approx(np.array([(r, 8.0 - z) for r, z in reversed(pts)]))     # either side down
     tag = render(ml.lathe(pts), "tag", fn=64)
     assert tag.is_watertight and tag.bounds[1][2] == pytest.approx(8.0)
     big = render(ml.lathe(airtag_profile(fit=0.4)), "big", fn=64)
     assert big.bounds[1][0] == pytest.approx(31.9 / 2 + 0.2, abs=1e-3) and big.bounds[1][2] == pytest.approx(8.4, abs=1e-3)
-    assert airtag_widest_z() + airtag_widest_z(side="back") == pytest.approx(8.0)
     with pytest.raises(ValueError):
         airtag_profile(fit=-1)
 
@@ -101,49 +101,31 @@ def test_airtag_pocket_holds_the_tag_with_its_fit(render):
     tight = render(cube([40, 40, 9]).translate([-20, -20, 0]) - airtag_pocket(9.0, 0.0).translate([0, 0, 9]).scale([0.98, 0.98, 1]),
                    "tight", fn=96)
     assert (manifold(tight) ^ manifold(tag)).volume() > 1
-    shallow = render(airtag_pocket(3.0, side="back"), "shallow", fn=64)
+    shallow = render(airtag_pocket(3.0), "shallow", fn=64)
     assert shallow.bounds[0][2] == pytest.approx(-3.0)             # the tag stands proud of a 3 mm pocket
-    with pytest.raises(ValueError, match="side"):
-        airtag_pocket(5, side="top")
+    with pytest.raises(ValueError, match="depth"):
+        airtag_pocket(0)
 
 
-# ---------------------------------------------------------------- Tambour handles
-def test_tab_wider_than_its_leading_slat(render):
-    """3d-printy's tea box: a 2 mm leading slat, widened to 3 under its 3 mm tab, back into the
-    gap behind it; the rest of the slat stays 2."""
-    tb = Tambour(75)
-    plain = render(tb.shutter(40, lead=2, lead_gap=2), "plain", fn=32)
-    tab = render(tb.shutter(40, handle=("tab", 40, 5, 3), lead=2, lead_gap=2), "tab", fn=32)
-    assert tab.is_watertight and len(tab.split(only_watertight=False)) == 1
-    extra = 40 * 3 * 5 + 40 * 1 * (1.6 - 0.4)                        # the tab, and the slat's 1 mm under it
-    assert tab.volume - plain.volume == pytest.approx(extra, abs=0.1)
-    assert tab.bounds[1][0] == pytest.approx(40)
-    with pytest.raises(ValueError, match="gap"):
-        tb.shutter(40, handle=("tab", 40, 5, 4), lead=2, lead_gap=2)
-
-
-def test_tab_rounded_corners_and_knob_fillet(render):
-    tb = Tambour(40)
-    sharp = render(tb.shutter(40, handle=("tab", 30, 6, 2)), "sharp", fn=64)
-    round_ = render(tb.shutter(40, handle=("tab", 30, 6, 2, 3)), "round", fn=64)
-    assert sharp.volume - round_.volume == pytest.approx(2 * 2 * 9 * (1 - math.pi / 4), rel=0.02)
-    knob = render(tb.shutter(60, handle=("knob", 24, 9, 6.8, 2, 1.5), pad=12.5), "knob", fn=64)
-    fill = render(tb.shutter(60, handle=("knob", 24, 9, 6.8, 2, 1.5, 1), pad=12.5), "fill", fn=64)
-    assert fill.is_watertight and len(fill.split(only_watertight=False)) == 1
-    # a 1 mm fillet round a 24 x 9 stadium: its section (1 - pi/4) times the foot's perimeter, roughly
-    perimeter = 2 * (24 - 9) + math.pi * 9
-    assert fill.volume - knob.volume == pytest.approx((1 - math.pi / 4) * perimeter, rel=0.15)
-    with pytest.raises(ValueError, match="fillet"):
-        tb.shutter(60, handle=("knob", 24, 9, 6.8, 2, 1.5, 5), pad=12.5)
-    with pytest.raises(ValueError, match="radius"):
-        tb.shutter(40, handle=("tab", 30, 6, 2, 16))
+def test_airtag_outline_is_smooth_and_full():
+    """Design 0023: two domes and a round edge from Apple's 31.9 x 8.0. The outline has no corner (where
+    dome and edge meet it turns no more than along the edge), and a fit grows it square to itself."""
+    pts = airtag_profile(segments=48)[:97]                                   # one side, axis to widest point
+    turns = [math.degrees(math.atan2(d[1] - c[1], d[0] - c[0]) - math.atan2(b[1] - a[1], b[0] - a[0]))
+             for (a, b), (c, d) in zip(zip(pts, pts[1:]), zip(pts[1:], pts[2:]))]
+    assert min(turns) > 0 and max(turns) < 2
+    edge = [math.hypot(r - (31.9 / 2 - 3), z - 4) for r, z in pts[48:]]
+    assert edge == pytest.approx([3.0] * len(edge))
+    grown = airtag_profile(fit=0.4, segments=48)[:97]
+    assert [math.dist((r, z - 0.2), q) for (r, z), q in zip(grown, pts)] == pytest.approx([0.2] * 97)
+    with pytest.raises(ValueError, match="unknown AirTag"):
+        airtag_profile("gen9")
 
 
 # ---------------------------------------------------------------- unchanged
-def test_handles_patterns_and_airtags_unchanged_from_v0210(tmp_path_factory):
+def test_shutters_patterns_and_airtags_unchanged_from_v0210(tmp_path_factory):
     old = old_makerlib(tmp_path_factory, "v0.21.0")
-    for kw in [dict(handle=("tab", 40, 5, 3), lead=3, lead_gap=1), dict(handle=("tab", 20, 4)),
-               dict(handle=("grip", 20, 10, 6, 2.5, 8.95))]:          # the knob's chamfer is one hull since 0.24
+    for kw in [dict(lead=3, lead_gap=1), {}]:
         assert Tambour(44).shutter(120, **kw).as_scad() == old.Tambour(44).shutter(120, **kw).as_scad()
     def fields(h):
         return h.name, h.points, h.screw, h.board, h.src

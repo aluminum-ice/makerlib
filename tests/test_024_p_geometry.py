@@ -1,18 +1,17 @@
 """0.24 track P: the cheaper constructions. profiled_extrude's hull and nested prisms, edge rings as
-one polyhedron (in a recipe's part), sweep_outline on paths.sweep_path, the tambour knob's chamfer as
-one hull (0.25: their fast=False switches, and the tests of them, are gone)."""
+one polyhedron (in a recipe's part), sweep_outline on paths.sweep_path (0.25: their fast=False
+switches, and the tests of them, are gone)."""
 import math
 import shutil
 
 import pytest
-from solid2 import hull, linear_extrude, offset, polygon, square, translate
+from solid2 import linear_extrude, polygon, square, translate
 
-from makerlib import EPS, OVERSHOOT, Tambour
+from makerlib import EPS, OVERSHOOT
 from makerlib.paths import outline_path, sweep_path
 from makerlib.recipe import _building
-from makerlib.shapes import (_circle_quarter, _edge_profile, chamfer_ring, edge_ring, fillet_ring, profiled_cutter,
-                             profiled_extrude, round_ring, rounded_box, rounded_rect, stadium_2d, sweep_outline,
-                             _sweep_outline)
+from makerlib.shapes import (_circle_quarter, _edge_profile, _sweep_outline, edge_ring, profiled_cutter, profiled_extrude,
+                             rounded_box, rounded_rect, sweep_outline)
 from makerlib.testing import manifold
 
 needs_openscad = pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
@@ -82,33 +81,33 @@ def test_edge_profiles_are_the_csg_profiles_outline():
 
 def test_edge_ring_is_one_polyhedron_in_a_recipe():
     with _building(64):
-        for ring in (round_ring([40, 30], 3, 2), chamfer_ring([40, 30], 3, 1, bottom=True),
-                     round_ring([40, 30], 3, 1.5, inside=True), fillet_ring([40, 30], 3, 1),
+        for ring in (edge_ring([40, 30], 3, ("round", 2)), edge_ring([40, 30], 3, 1, face="bottom"),
+                     edge_ring([40, 30], 3, ("round", 1.5), side="inside"), edge_ring([40, 30], 3, ("round", -1)),
                      edge_ring([40, 30], 3, -1, side="inside")):
             s = ring.as_scad()
             assert "polyhedron" in s and "rotate_extrude" not in s
         # the pieces: a profile that reaches the corners' centres
-        for ring in (chamfer_ring([40, 30], 2, 2), round_ring([40, 30], 2, 2),
+        for ring in (edge_ring([40, 30], 2, 2), edge_ring([40, 30], 2, ("round", 2)),
                      edge_ring([40, 30], 1, ("round", 1), side="inside")):
             assert "rotate_extrude" in ring.as_scad()
     # outside a recipe the $fn is the .scad's: the pieces follow it
-    assert "rotate_extrude" in round_ring([40, 30], 3, 2).as_scad()
+    assert "rotate_extrude" in edge_ring([40, 30], 3, ("round", 2)).as_scad()
 
 
 def test_edge_ring_facets_follow_the_parts_fn():
     with _building(96):
-        a = round_ring([40, 30], 5, 2)
+        a = edge_ring([40, 30], 5, ("round", 2))
     with _building(48):
-        b = round_ring([40, 30], 5, 2)
+        b = edge_ring([40, 30], 5, ("round", 2))
     assert len(a._params["points"]) > len(b._params["points"])
 
 
 def test_edge_ring_still_refuses():
     with _building(64):
         with pytest.raises(ValueError):
-            round_ring([40, 30], 1, 2)
+            edge_ring([40, 30], 1, ("round", 2))
         with pytest.raises(ValueError):
-            chamfer_ring([40, 30], 0.5, 0.4, inside=True)
+            edge_ring([40, 30], 0.5, 0.4, side="inside")
         with pytest.raises(ValueError):
             edge_ring([40, 30], 1, ("round", -2), side="inside")
 
@@ -116,12 +115,12 @@ def test_edge_ring_still_refuses():
 @needs_openscad
 @pytest.mark.parametrize("fn", [48, 50])
 @pytest.mark.parametrize("make", [
-    lambda: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - round_ring([40, 30], 5, 2).translate([0, 0, 8]),
-    lambda: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - chamfer_ring([40, 30], 5, 1, bottom=True),
+    lambda: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - edge_ring([40, 30], 5, ("round", 2)).translate([0, 0, 8]),
+    lambda: rounded_box([40, 30, 8], 5).translate([-20, -15, 0]) - edge_ring([40, 30], 5, 1, face="bottom"),
     lambda: (translate([-25, -20, 0])(linear_extrude(6)(square([50, 40]))) - rounded_box([40, 30, 9], 4).translate([-20, -15, 1])
-             - round_ring([40, 30], 4, 1.5, inside=True).translate([0, 0, 6])),
+             - edge_ring([40, 30], 4, ("round", 1.5), side="inside").translate([0, 0, 6])),
     lambda: (rounded_box([20, 10, 6], 3).translate([-10, -5, 2]) + translate([-15, -10, 0])(linear_extrude(2)(square([30, 20])))
-             + fillet_ring([20, 10], 3, 1.5).translate([0, 0, 2])),
+             + edge_ring([20, 10], 3, ("round", -1.5)).translate([0, 0, 2])),
 ], ids=["round", "chamfer-bottom", "round-inside", "fillet"])
 def test_edge_ring_polyhedron_is_the_pieces_solid(tmp_path, make, fn):
     """In a recipe's part one polyhedron; outside one (the $fn the .scad's) prisms and quarter turns."""
@@ -153,32 +152,3 @@ def test_sweep_outline_is_the_old_solid(render):
     a = render(base + _sweep_outline([40, 30], 5, BEAD, None, path=False).translate([0, 0, 4]), "old", fn=48)
     b = render(base + sweep_outline([40, 30], 5, BEAD).translate([0, 0, 4]), "new", fn=48)
     same_solid(a, b)
-
-
-# ---------------------------------------------------------------- the tambour knob
-TB = Tambour(width=40, slat=6, gap=1, slat_t=2.4, film=0.6)
-KNOB = ("knob", 24, 9, 6.8, 2, 1.5, 1)
-
-
-def old_knob(tb, length, across, along, height, chamfer, inset, fillet):
-    foot = translate([-inset - along, -across / 2])(stadium_2d(along, across))
-    h = tb.slat_t + height
-    body = translate([0, 0, tb.film - EPS])(linear_extrude(h - chamfer - tb.film + EPS)(foot))
-    body += hull()(translate([0, 0, h - chamfer - EPS])(linear_extrude(EPS)(foot)),
-                   translate([0, 0, h - EPS])(linear_extrude(EPS)(offset(delta=-chamfer)(foot))))
-    return body + translate([0, 0, tb.slat_t - EPS])(profiled_extrude(foot, fillet + EPS, bottom=("round", -fillet, fillet),
-                                                                      convex=True))
-
-
-def test_knob_chamfer_is_one_hull():
-    assert TB._knob(100, *KNOB[1:]).as_scad() != old_knob(TB, 100, *KNOB[1:]).as_scad()
-    # the knob is one hull (of the prism and the top's slice), not a prism + a hull of two slabs
-    assert TB._knob(100, 24, 9, 6.8, 2).as_scad().split("\n")[1].strip() == "hull() {"
-    assert TB._knob(100, 24, 9, 6.8).as_scad().count("hull") == 1      # no chamfer: a plain prism (the stadium's hull)
-
-
-@needs_openscad
-def test_knob_is_the_old_solid(render):
-    a = render(old_knob(TB, 60, *KNOB[1:]), "old", fn=32)
-    b = render(TB._knob(60, *KNOB[1:]), "new", fn=32)
-    same_solid(a, b, vol=0.05)

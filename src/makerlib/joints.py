@@ -24,39 +24,24 @@ methods that make the matching geometry for EACH side, so the two parts cannot d
 """
 from __future__ import annotations
 import math
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, fields
 from solid2 import cube, translate, rotate, offset, linear_extrude, union, polygon, polyhedron, mirror, square
 
 from . import flex as _flex
 from .features import bore
 from .fit import EPS, OVERSHOOT, clearance, slot
 from .screws import screw_hole, shank_d
-from .seals import FILL_MAX, MIN_SQUEEZE_MM, SQUEEZE_RANGE
+from .seals import _FILL_MAX, _MIN_SQUEEZE_MM, SQUEEZE_RANGE
 from .shapes import prism, profiled_extrude, sweep_outline
 from ._points import _area, _inset, ring_sides
 from .flexures import SnapPeg  # noqa: F401  (moved to flexures in 0.23)
 from .slidekey import GENDERS, KEY_ENDS, SlideKey, _convex_polyhedron, _wedge  # noqa: F401  (moved to slidekey in 0.23)
 
+__all__ = ["PanelGroove", "WallScrews", "edge_band", "LipJoint", "SplitLip", "CLEAR_SIDES", "mate", "TongueGroove",
+           "Dovetail"]
+
 
 # ---------------------------------------------------------------- panel groove
-def groove_width(panel_t: float, fit: str | float = "groove") -> float:
-    return slot(panel_t, fit)
-
-
-def panel_thickness(groove_w: float, fit: str | float = "groove") -> float:
-    return groove_w - clearance(fit)
-
-
-def groove_ring(outer, width: float, depth: float):
-    """Rectangular ring cutter (corner-anchored at the outer corner) from z = 0 up to depth + OVERSHOOT,
-    made as one 2D ring extruded once (since 0.24)."""
-    x, y = outer
-    ring = square([x, y])
-    if x > 2 * width and y > 2 * width:
-        ring -= translate([width, width])(square([x - 2 * width, y - 2 * width]))
-    return linear_extrude(depth + OVERSHOOT)(ring)
-
-
 @dataclass
 class PanelGroove:
     outer: tuple                 # outer size of the groove ring (x, y)
@@ -67,12 +52,17 @@ class PanelGroove:
 
     def __post_init__(self):
         if self.width is None:
-            self.width = groove_width(self.panel_t, self.fit)
+            self.width = slot(self.panel_t, self.fit)
 
     def cutter(self):
-        """The groove's cutter: up from its floor at z = 0, as the panels stand in it, OVERSHOOT
-        above depth. Move it to where the panels' bottom edges go, not to the face it opens in."""
-        return groove_ring(self.outer, self.width, self.depth)
+        """The groove's cutter, one ring corner-anchored at its outer corner: up from its floor at z = 0,
+        as the panels stand in it, OVERSHOOT above depth. Move it to where the panels' bottom edges
+        go, not to the face it opens in."""
+        (x, y), w = self.outer, self.width
+        ring = square([x, y])
+        if x > 2 * w and y > 2 * w:                       # else the groove takes it all: a plain block
+            ring -= translate([w, w])(square([x - 2 * w, y - 2 * w]))
+        return linear_extrude(self.depth + OVERSHOOT)(ring)
 
     def panel(self, length: float, height: float):
         """A flat panel (printed flat: length along X, height along Y, thickness along Z)."""
@@ -95,7 +85,6 @@ class WallScrews:
     fit: str = "grip"
     d: float | None = None             # override the hole diameter (your inky case uses 2.5)
     head: str = "none"
-    meta: dict = field(default_factory=dict)
 
     @staticmethod
     def spaced(start: float, end: float, z: float, n: int = 2, inset: float = 10.0, **kw) -> "WallScrews":
@@ -594,7 +583,6 @@ class SplitLip(LipJoint):
 
 # ---------------------------------------------------------------- part and hole from one outline
 CLEAR_SIDES = ("hole", "part", "both")
-MATE_SIDES = CLEAR_SIDES            # mate's name for them (storage.FIT_SIDES is DrawerFit's)
 
 
 def _split_clearance(fit: str | float, clear: str) -> tuple:
@@ -647,9 +635,9 @@ class TongueGroove:
       groove_w    the groove's width outright, in place of tongue_w plus the fit
       squeeze     None: no gasket. A fraction (0.25 = 25 %): a gasket the tongue presses that much
                   thinner when the rims meet (the hard stop), so it is the room under the tongue /
-                  (1 - squeeze) tall. As the seals module's: seals.SQUEEZE_RANGE and at least
-                  MIN_SQUEEZE_MM, and the gasket may fill at most seals.FILL_MAX of the groove the
-                  tongue leaves, or the lid can't shut
+                  (1 - squeeze) tall. As the seals module's: within seals.SQUEEZE_RANGE and at least
+                  0.2 mm, and the gasket may fill at most 85 % of the groove the tongue leaves, or
+                  the lid can't shut
       gasket_fit  the gasket's total clearance in the groove's width
 
     Round a point outline each piece is one polyhedron: the profile swept round it, every edge
@@ -711,12 +699,12 @@ class TongueGroove:
             raise ValueError(f"the gasket would be {self.gasket_w:.2f} wide in a {self.groove_w:.2f} groove: gasket_fit "
                              "must be >= 0 and less than the groove's width")
         by = self.gasket_h * self.squeeze
-        if by < MIN_SQUEEZE_MM - 1e-9:
-            raise ValueError(f"a {by:.2f} mm squeeze is under {MIN_SQUEEZE_MM} mm: a deeper groove (a thicker gasket) or "
+        if by < _MIN_SQUEEZE_MM - 1e-9:
+            raise ValueError(f"a {by:.2f} mm squeeze is under {_MIN_SQUEEZE_MM} mm: a deeper groove (a thicker gasket) or "
                              "more squeeze")
-        if self.gasket_fill > FILL_MAX + 1e-9:
+        if self.gasket_fill > _FILL_MAX + 1e-9:
             raise ValueError(f"the gasket fills {self.gasket_fill:.0%} of the groove the tongue leaves (over "
-                             f"{FILL_MAX:.0%}): the lid can't shut. A wider groove (groove_w), a looser gasket_fit or "
+                             f"{_FILL_MAX:.0%}): the lid can't shut. A wider groove (groove_w), a looser gasket_fit or "
                              "less squeeze")
 
     @property

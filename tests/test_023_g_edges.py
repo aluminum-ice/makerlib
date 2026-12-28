@@ -1,5 +1,5 @@
-"""0.23 track G: one edge grammar. edge_ring (round_ring, chamfer_ring and fillet_ring as its
-wrappers, building exactly what they built), cylinders with any edge at either end, knurl ends."""
+"""0.23 track G: one edge grammar. edge_ring (building exactly what 0.22's round_ring, chamfer_ring and
+fillet_ring built), cylinders with any edge at either end, knurl ends."""
 import math
 import shutil
 
@@ -7,8 +7,7 @@ import pytest
 from solid2 import circle, mirror, polygon, square, translate
 
 from makerlib import EPS, OVERSHOOT, knurl
-from makerlib.shapes import (_dedupe, arc_points, chamfer_ring, chamfered_cylinder, edge_ring, fillet_ring, lathe,
-                             round_ring, rounded_cylinder, _sweep_outline)
+from makerlib.shapes import _dedupe, _sweep_outline, arc_points, chamfered_cylinder, edge_ring, lathe
 
 needs_openscad = pytest.mark.skipif(not shutil.which("openscad"), reason="openscad not installed")
 
@@ -39,13 +38,11 @@ def old_fillet_ring(size, r, f):
 @pytest.mark.parametrize("bottom", [False, True])
 @pytest.mark.parametrize("inside", [False, True])
 @pytest.mark.parametrize("size", [2, 1.5])
-def test_rings_are_edge_ring_and_build_as_before(bottom, inside, size):
-    assert round_ring([40, 30], 3, size, bottom, inside).as_scad() == old_round_ring([40, 30], 3, size, bottom, inside).as_scad()
-    assert chamfer_ring([40, 30], 3, size, bottom, inside).as_scad() == old_chamfer_ring([40, 30], 3, size, bottom, inside).as_scad()
+def test_edge_ring_builds_the_old_rings(bottom, inside, size):
     face, side = "bottom" if bottom else "top", "inside" if inside else "outside"
-    assert edge_ring([40, 30], 3, ("round", size), face, side).as_scad() == round_ring([40, 30], 3, size, bottom, inside).as_scad()
-    assert edge_ring([40, 30], 3, size, face, side).as_scad() == chamfer_ring([40, 30], 3, size, bottom, inside).as_scad()
-    assert fillet_ring([40, 30], 3, size).as_scad() == old_fillet_ring([40, 30], 3, size).as_scad()
+    assert edge_ring([40, 30], 3, ("round", size), face, side).as_scad() == old_round_ring([40, 30], 3, size, bottom, inside).as_scad()
+    assert edge_ring([40, 30], 3, size, face, side).as_scad() == old_chamfer_ring([40, 30], 3, size, bottom, inside).as_scad()
+    assert edge_ring([40, 30], 3, ("round", -size)).as_scad() == old_fillet_ring([40, 30], 3, size).as_scad()
 
 
 def test_edge_ring_refuses():
@@ -54,9 +51,9 @@ def test_edge_ring_refuses():
         with pytest.raises(ValueError):
             edge_ring([40, 30], 3, **kw)
     with pytest.raises(ValueError, match="smaller than the edge rounding"):
-        round_ring([40, 30], 1, 2)
+        edge_ring([40, 30], 1, ("round", 2))
     with pytest.raises(ValueError, match="at least 1"):
-        chamfer_ring([40, 30], 0.5, 0.4, inside=True)
+        edge_ring([40, 30], 0.5, 0.4, side="inside")
 
 
 @needs_openscad
@@ -81,7 +78,6 @@ def test_cylinders_build_as_before():
     assert chamfered_cylinder(2 * R, h, bottom=1, top=0.5).as_scad() == old.as_scad()
     assert chamfered_cylinder(2 * R, h, bottom=("chamfer", 1), top=("chamfer", 0.5)).as_scad() != ""
     oldr = lathe(_dedupe([(0, 0)] + arc_points(R - 2, 2, 2, -90, 0, 24) + [(R, h), (0, h)]))
-    assert rounded_cylinder(2 * R, h, bottom=2).as_scad() == oldr.as_scad()
     assert chamfered_cylinder(2 * R, h, bottom=("round", 2)).as_scad() == oldr.as_scad()
     assert chamfered_cylinder(2 * R, h).as_scad() == lathe([(0, 0), (R, 0), (R, h), (0, h)]).as_scad()
 

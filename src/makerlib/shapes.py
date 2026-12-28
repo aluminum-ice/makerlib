@@ -1,10 +1,11 @@
 """
-Basic shapes: rounded rectangles, boxes and polygons, stadiums, shells, slabs, chamfers, prisms,
+Basic shapes: rounded rectangles and boxes, slots, shells, slabs, chamfers, prisms,
 and solids made from two or three views.
 
 Conventions (match the existing designs):
   - millimetres, Z up, parts modelled in print orientation sitting on z = 0;
-  - boxes are corner-anchored (origin at the min corner) unless center=True;
+  - boxes are corner-anchored (origin at the min corner) unless center="xy" (centred in x and y,
+    still sitting on z = 0) or center=True (centred in z too; a 2D shape has only x and y);
   - 2D functions return 2D solid2 objects, 3D functions return 3D ones.
 """
 from __future__ import annotations
@@ -14,6 +15,13 @@ from solid2 import (square, circle, offset, hull, linear_extrude, translate, cub
 
 from .fit import EPS, OVERSHOOT
 from ._points import _dedupe, _xy, check_corner_radius, regular_polygon_points, ring_sides, ring_solid  # noqa: F401  (re-exported)
+
+__all__ = ["CORNERS", "corner_radii", "rounded_rect", "rounded_box", "round_corners", "stadium_2d", "slab", "shell",
+           "chamfer_corners_2d", "gusset", "tube", "prism", "views", "flatted_circle", "rounded_cuboid",
+           "sweep_outline", "EDGE_FACES", "EDGE_SIDES", "edge_ring", "arc_slot", "teardrop", "TEARDROP_POINTS",
+           "fluted_circle", "ridged_points", "ridged_circle", "chamfered_cylinder", "arc_points", "lathe",
+           "SQUARE_ENDS", "profiled_extrude", "profiled_cutter", "hole_fillet", "notched_points", "notched_circle",
+           "loft", "regular_polygon_points", "hex_profile"]
 
 
 CORNERS = ("bottom-left", "bottom-right", "top-right", "top-left")   # the order of per-corner radii
@@ -74,11 +82,19 @@ def _corner_hull(x, y, radii):
     return hull()(*pieces)
 
 
-def rounded_box(size, r: float = 2.0, center: bool = False):
-    """Box with rounded vertical edges (the old roundedcube(x, y, z, r))."""
+def _centred(body, center, x: float, y: float, z: float):
+    """A solid x by y by z, its min corner at the origin, put where center says (see the module)."""
+    if center not in (False, True, "xy"):
+        raise ValueError(f'center must be False, True or "xy", not {center!r}')
+    return translate([-x / 2, -y / 2, 0 if center == "xy" else -z / 2])(body) if center else body
+
+
+def rounded_box(size, r: float = 2.0, center: bool | str = False):
+    """Box with rounded vertical edges (the old roundedcube(x, y, z, r)). center="xy" centres it in
+    x and y and leaves it on z = 0; True centres it in z too."""
     x, y, z = map(float, size)
     b = linear_extrude(z)(rounded_rect([x, y], r))
-    return translate([-x / 2, -y / 2, -z / 2])(b) if center else b
+    return _centred(b, center, x, y, z)
 
 
 def round_corners(shape2d, r: float = 2.0, side: str = "both"):
@@ -88,6 +104,8 @@ def round_corners(shape2d, r: float = 2.0, side: str = "both"):
     """
     if side not in ("both", "outside", "inside"):
         raise ValueError("side must be both, outside or inside")
+    if r < 0:
+        raise ValueError("r must be >= 0")
     if side in ("both", "outside"):
         shape2d = offset(r=r)(offset(r=-r)(shape2d))
     if side in ("both", "inside"):
@@ -104,21 +122,17 @@ def stadium_2d(length: float, width: float):
     return hull()(translate([r, r])(circle(r=r)), translate([r, width - r])(circle(r=r)))
 
 
-def stadium(length: float, width: float, h: float, center: bool = False):
-    """Extruded slot / arm (hull of two cylinders)."""
-    s = linear_extrude(h)(stadium_2d(length, width))
-    return translate([-length / 2, -width / 2, 0])(s) if center else s
-
-
 def slab(shape2d, z0: float, h: float):
     """Extrude a 2D shape from z0 to z0 + h."""
     return translate([0, 0, z0])(linear_extrude(h)(shape2d))
 
 
-def shell(size, wall: float = 1.5, floor: float = 1.5, r: float = 2.0, top: float = 0.0):
+def shell(size, wall: float = 1.5, floor: float = 1.5, r: float = 2.0, top: float = 0.0,
+          center: bool | str = False):
     """Open-top (or closed, top > 0) box with uniform walls: the inner pocket is a true inset of
     the outer outline, so the wall thickness is the same everywhere, corners included.
-    Corner-anchored. The pocket runs from z = floor to z = size_z - top."""
+    Corner-anchored, or centred as rounded_box is (center="xy": in x and y, on z = 0). The pocket
+    runs from z = floor to z = size_z - top (before center=True moves it)."""
     x, y, z = map(float, size)
     if 2 * wall >= min(x, y) or floor + top >= z:
         raise ValueError("walls/floor leave no pocket")
@@ -126,13 +140,16 @@ def shell(size, wall: float = 1.5, floor: float = 1.5, r: float = 2.0, top: floa
     ri = max(r - wall, 0.0)
     pocket_h = z - floor - top if top > 0 else z - floor + EPS     # open top: cut slightly past the rim
     inner = translate([wall, wall, floor])(rounded_box([x - 2 * wall, y - 2 * wall, pocket_h], ri))
-    return outer - inner
+    return _centred(outer - inner, center, x, y, z)
 
 
-def chamfer_corners_2d(size, c: float = 8.0):
-    """Rectangle (corner-anchored) with its four corners cut at 45 degrees by c."""
+def chamfer_corners_2d(size, c: float = 8.0, center: bool = False):
+    """Rectangle (corner-anchored, or centred on the origin) with its four corners cut at 45 degrees by c
+    (0 to half the smaller side)."""
     x, y = _xy(size)
-    return polygon([(c, 0), (x - c, 0), (x, c), (x, y - c), (x - c, y), (c, y), (0, y - c), (0, c)])
+    check_corner_radius(x, y, c, "chamfer")
+    s = polygon([(c, 0), (x - c, 0), (x, c), (x, y - c), (x - c, y), (c, y), (0, y - c), (0, c)])
+    return translate([-x / 2, -y / 2])(s) if center else s
 
 
 def gusset(a: float, b: float, t: float):
@@ -144,28 +161,9 @@ def tube(od: float, id: float, h: float):
     """Hollow cylinder standing on z = 0."""
     if id >= od:
         raise ValueError("tube id must be smaller than od")
+    if id < 0:
+        raise ValueError("tube id must be >= 0")
     return cylinder(d=od, h=h) - translate([0, 0, -EPS])(cylinder(d=id, h=h + 2 * EPS))
-
-
-def box(size, center: bool = False):
-    """Plain cube, for symmetry with rounded_box."""
-    return cube(list(map(float, size)), center=center)
-
-
-def rounded_polygon(points, r: float = 1.0, grow: bool = True):
-    """2D outline through `points` with rounded corners.
-
-    grow=True: the points are the centres of the corner arcs, so the outline is r bigger than the
-    polygon on every side (what a hull of circles at the points gives, and how most printed designs
-    round their outlines; it works for concave outlines too).
-    grow=False: the outline keeps the polygon's size and its convex corners are rounded instead.
-    """
-    if r < 0:
-        raise ValueError("r must be >= 0")
-    poly = polygon([tuple(map(float, pt)) for pt in points])
-    if r == 0:
-        return poly
-    return offset(r=r)(poly) if grow else round_corners(poly, r, side="outside")
 
 
 _PRISM_AXES = ("x", "y", "z")
@@ -249,9 +247,10 @@ def hex_profile(across_flats: float, center: bool = False):
     return polygon([(x + dx, y + dy) for x, y in regular_polygon_points(6, r)])
 
 
-def rounded_cuboid(size, r: float = 2.0, center: bool = False):
+def rounded_cuboid(size, r: float = 2.0, center: bool | str = False):
     """Box with EVERY edge and corner rounded by r (a hull of eight spheres). With one side equal
-    to 2r it is a pillow: rounded right across that side, like a phone or an earbud case.
+    to 2r it is a pillow: rounded right across that side, like a phone or an earbud case. center is
+    rounded_box's.
 
         rounded_cuboid([60.6, 45.2, 22.6], 11.3)        # an AirPods Pro 2 case, lying flat
     """
@@ -261,7 +260,7 @@ def rounded_cuboid(size, r: float = 2.0, center: bool = False):
     ball = sphere(r=r)
     xs, ys, zs = {r, x - r}, {r, y - r}, {r, z - r}
     body = hull()(*[translate([a, b, c])(ball) for a in sorted(xs) for b in sorted(ys) for c in sorted(zs)])
-    return translate([-x / 2, -y / 2, -z / 2])(body) if center else body
+    return _centred(body, center, x, y, z)
 
 
 _FAR = 1e4                    # a half-plane's extent: bigger than any part
@@ -394,8 +393,7 @@ def edge_ring(size, r: float, edge, face: str = "top", side: str = "outside"):
     centre (a corner radius equal to the cutter's size, or to an inside fillet's): straight prisms
     and rotate_extrudes.
 
-    round_ring, chamfer_ring and fillet_ring are this with one kind each. For an outside edge
-    of a block, profiled_extrude(rounded_rect(...), h, top=edge, convex=True) makes the block
+    For an outside edge of a block, profiled_extrude(rounded_rect(...), h, top=edge, convex=True) makes the block
     and its edge in one, cheaper than block - edge_ring(...).
 
         box - edge_ring([60, 40], 5, ("round", 2)).translate([30, 20, 20])
@@ -449,47 +447,6 @@ def edge_ring(size, r: float, edge, face: str = "top", side: str = "outside"):
     return mirror([0, 0, 1])(ring) if face == "bottom" else ring
 
 
-def fillet_ring(size, r: float, fillet: float):
-    """The material of a concave fillet of radius `fillet` where a wall with a rounded-rectangle
-    outline (size, corner radius r, centred) stands on a surface at z = 0: add it to the part. It
-    reaches EPS into the wall and the surface so the three fuse. edge_ring(size, r, ("round", -fillet))."""
-    if fillet <= 0:
-        raise ValueError("fillet must be > 0")
-    return edge_ring(size, r, ("round", -fillet))
-
-
-def round_ring(size, r: float, rounding: float, bottom: bool = False, inside: bool = False):
-    """Cutter that rounds the edge along a rounded-rectangle outline (size, corner radius r,
-    centred) by `rounding`, where a face at z = 0 meets the outline's wall:
-
-      the outer edge of a block with that outline (default): its corner radius must be at least
-      the rounding
-      inside=True   the edge of a pocket or opening with that outline (the material is outside it)
-      bottom=True   a bottom face's edge instead of a top face's
-
-    Translate it to the face and subtract it. edge_ring(size, r, ("round", rounding), ...)."""
-    if rounding <= 0:
-        raise ValueError("rounding must be > 0")
-    return edge_ring(size, r, ("round", rounding), "bottom" if bottom else "top", "inside" if inside else "outside")
-
-
-def chamfer_ring(size, r: float, c: float, bottom: bool = False, inside: bool = False):
-    """Cutter that chamfers the edge along a rounded-rectangle outline (size, corner radius r,
-    centred) at 45 degrees by c, where a face at z = 0 meets the outline's wall. The chamfered
-    twin of round_ring, with the same options:
-
-      the outer edge of a block with that outline (default): its corner radius must be at least c
-      inside=True   the edge of a pocket or opening with that outline (the material is outside it)
-      bottom=True   a bottom face's edge instead of a top face's
-
-    Translate it to the face and subtract it. A box's bottom edge, the floor of a pocket (chamfer
-    the pocket's cutter, so the floor meets the walls in a 45 degree slope that prints cleanly).
-    edge_ring(size, r, c, ...)."""
-    if c <= 0:
-        raise ValueError("chamfer must be > 0")
-    return edge_ring(size, r, ("chamfer", c), "bottom" if bottom else "top", "inside" if inside else "outside")
-
-
 def arc_slot(r: float, a0: float, a1: float, width: float, segments: int = 64):
     """2D slot along a circular arc: radius r about the origin, from angle a0 to a1 (degrees,
     counter-clockwise), `width` wide with round ends. Adjustment slots for a tilting bracket, the
@@ -533,10 +490,10 @@ def teardrop(d: float, angle: float = 45.0, cap: float | None = None):
 TEARDROP_POINTS = {"+y": 0, "-x": 90, "-y": 180, "+x": -90}     # turn of the 2D teardrop (it points +y)
 
 
-_teardrop = teardrop                     # teardrop_rod's option of the same name hides the function
+_teardrop = teardrop                     # _teardrop_rod's option of the same name hides the function
 
 
-def teardrop_rod(d: float, h: float, teardrop: str | None = None):
+def _teardrop_rod(d: float, h: float, teardrop: str | None = None):
     """A hole's cutter along +z from 0 to h: a plain cylinder (teardrop=None), or a teardrop whose
     point faces `teardrop` ("+x", "-x", "+y", "-y"): the side that will be up once the tool is
     turned into place, so the hole prints lying down without support. Used by screw_hole and
@@ -670,7 +627,7 @@ def chamfered_cylinder(d: float, h: float, bottom=0.0, top=0.0, ridges: int = 0,
 
     bottom, top  a number (a 45 degree chamfer, mm), or profiled_extrude's edge grammar:
                  ("chamfer", c), ("chamfer", dx, dz) (dx in, over dz of height), ("round", r)
-                 (24 steps; as rounded_cylinder): a round top on a chamfered bed edge is
+                 (24 steps): a round top on a chamfered bed edge is
                  chamfered_cylinder(d, h, bottom=0.6, top=("round", 2))
 
     ridges > 0 gives it ridged_circle's grip ridges (ridge_d across, centred on its edge): the
@@ -686,16 +643,6 @@ def chamfered_cylinder(d: float, h: float, bottom=0.0, top=0.0, ridges: int = 0,
         raise ValueError("the chamfers must be >= 0, fit the height, and be smaller than the radius "
                          "(a rounding: no larger)")
     return _edged_cylinder(R, h, b, t)
-
-
-def rounded_cylinder(d: float, h: float, bottom: float = 0.0, top: float = 0.0):
-    """A cylinder from z = 0 to h with its bottom and top edges rounded (radius; 0: square). Round
-    the top edge of a boss or a knob; a bed edge is better chamfered (chamfered_cylinder, which
-    also takes ("round", r) for either edge)."""
-    R = d / 2
-    if bottom < 0 or top < 0 or bottom + top > h + 1e-9 or max(bottom, top) > R:
-        raise ValueError("the roundings must be >= 0, fit the height, and be no larger than the radius")
-    return _edged_cylinder(R, h, ("round", bottom, bottom) if bottom else None, ("round", top, top) if top else None)
 
 
 def arc_points(cx: float, cy: float, r: float, a0: float, a1: float, n: int = 48) -> list[tuple[float, float]]:
@@ -904,6 +851,8 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
         raise ValueError("steps must be >= 1")
     if square_end not in SQUARE_ENDS:
         raise ValueError(f"square_end must be one of {SQUARE_ENDS}: got {square_end!r}")
+    if square is None and square_end != "step":
+        raise ValueError(f"square_end={square_end!r} says how a squared edge ends: give the region that stays square (square=)")
     if square is not None:
         return _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end)
     room = h - dzt - dzb > 2e-3
@@ -1168,7 +1117,7 @@ def loft(outline, h: float, twist=0.0, scale=1.0, slices: int | None = None, lev
 
 
 # ---------------------------------------------------------------- fillets between lines and circles
-# (round_clip's and SpringClip's: in makerlib.clips up to 0.22)
+# (RoundClip's and SpringClip's: in makerlib.clips up to 0.22)
 _BAND = 0.2      # how far into a circle (a share of its radius) a fillet's band reaches: past the
                  # facets of a circle drawn with 5 or more of them (1 - cos(36 degrees) = 0.19)
 
@@ -1242,7 +1191,7 @@ def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
 
 
 def _outside_circle(di: float, outside):
-    """round_clip's eccentric outside: (centre, radius) of the circle `out` bigger in radius than
+    """RoundClip's eccentric outside: (centre, radius) of the circle `out` bigger in radius than
     the inner one, tangent to the two wall lines."""
     if not isinstance(outside, dict) or set(outside) - {"out", "walls"} or "out" not in outside or "walls" not in outside:
         raise ValueError("outside takes dict(out=, walls=((dir, wall), (dir, wall)))")

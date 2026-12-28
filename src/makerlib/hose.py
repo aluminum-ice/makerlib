@@ -20,7 +20,7 @@ import math
 import warnings
 from dataclasses import dataclass
 
-from solid2 import cylinder, intersection, polygon, rotate_extrude, union
+from solid2 import cylinder, hull, intersection, polygon, rotate_extrude, union
 
 from .fit import OVERSHOOT, clearance
 from .shapes import arc_points, lathe, loft
@@ -140,10 +140,15 @@ class LocLine:
         return cut - self._nubs()
 
     def _nubs(self):
-        """The NUBS nubs standing in the mouth (each 0.5 of its height inside the wall)."""
-        h = self.nub_h + 0.5                                   # 0.5 of it is inside the wall
+        """The NUBS nubs standing in the mouth: each a cone carried on 0.5 into the wall, or, where
+        a low nub's flat cone would grow out through the socket's face there, a straight foot."""
         db = self.nub_base + (self.nub_base - self.nub_tip) * 0.5 / self.nub_h
-        nub = cylinder(d1=db, d2=self.nub_tip, h=h).rotate([0, -90, 0]).translate([self.mouth_d / 2 + 0.5, 0, -self.nub_z])
+        if db / 2 < self.nub_z:
+            nub = cylinder(d1=db, d2=self.nub_tip, h=self.nub_h + 0.5)
+        else:
+            nub = hull()(cylinder(d=self.nub_base, h=0.5),
+                         cylinder(d1=self.nub_base, d2=self.nub_tip, h=self.nub_h).translate([0, 0, 0.5]))
+        nub = nub.rotate([0, -90, 0]).translate([self.mouth_d / 2 + 0.5, 0, -self.nub_z])
         return union()(*[nub.rotate([0, 0, 360 * k / NUBS]) for k in range(NUBS)])
 
     def socket_profile(self, through: float = 0.0, _seat_to: float | None = None) -> list:

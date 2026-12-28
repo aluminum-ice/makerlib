@@ -24,7 +24,10 @@ Snap pivots:
 The peg is a cone frustum standing out of one part's face; the socket in the other part is the
 same cone grown by the fit's clearance, with an entry slot of the cone's cross-section running
 out of the part, so the peg slides in sideways and seats in the cone. The taper centres the
-peg and takes up play; a slot narrowed by `snap` makes it click past the slot's mouth.
+peg and takes up play; a slot narrowed by `snap` makes it click past the slot's mouth. The slot
+starts as wide as the socket, so the peg is squeezed by snap less the fit's clearance: snap must be
+the bigger of the two. No strain is worked out for that squeeze (a peg in a slot isn't a beam): try
+it in the material you'll use.
 
     pv = SnapPivot(d=5.1, length=2.3, fit="free")
     lid += translate(axis_point)(pv.peg("+x"))                       # the peg points along +x
@@ -47,13 +50,17 @@ from .screws import bolt_length as _bolt_length, screw as _screw, shank_d as _sh
 from .shapes import arc_slot, lathe, prism
 from .shapes import teardrop as _teardrop
 
+__all__ = ["SnapPivot", "lug_profile", "hinge_pin", "pin_hole", "GRIPS", "KnuckleHinge", "TiltJoint", "PipJoint"]
+
+
 @dataclass(frozen=True)
 class SnapPivot:
     d: float = 5.0             # peg diameter at its root face
     length: float = 2.3        # how far the peg stands out of its face
     taper: float = 35.0        # half-angle of the cone, from its axis (0: a plain pin)
     fit: str | float = "free"  # total clearance between the peg and its socket
-    snap: float = 0.0          # how much narrower the entry slot is than the socket (0: no click)
+    snap: float = 0.0          # how much narrower the entry slot is than the socket (0: no click);
+                               # it clicks only past the fit's clearance: less is refused
 
     def __post_init__(self):
         if self.d <= 0 or self.length <= 0 or not 0 <= self.taper < 80:
@@ -62,6 +69,10 @@ class SnapPivot:
             raise ValueError(f"a {self.taper} degree taper over {self.length} closes the peg: shorten it")
         if not 0 <= self.snap < self.tip_d:
             raise ValueError("snap must be >= 0 and narrower than the peg's tip")
+        if 0 < self.snap <= self.clearance:
+            raise ValueError(f"snap {self.snap:g} doesn't click: the slot is narrower than the peg only when snap is more "
+                             f"than the fit's clearance ({self.clearance:g}). Over {self.clearance:g}, a tighter fit, or "
+                             "0 for no click")
 
     @property
     def tip_d(self) -> float:
@@ -454,16 +465,6 @@ class TiltJoint:
 
 
 # ---------------------------------------------------------------- print-in-place pivots
-PIP_FIT = 0.8      # fit "pip" (fit.clearance("pip")): total clearance on a print-in-place joint's upright faces (0.4 a side)
-
-
-def pip_clearance(fit: str | float) -> float:
-    """Total clearance for a print-in-place fit: fit.clearance(), whose "pip" is 0.8 (0.4
-    radial: the toilet roll keeper's 0.25 fuses or drags; 0.35 to 0.4 is the usual starting
-    point; calibrate with a coupon). Kept as before; clearance("pip") is the same number."""
-    return clearance(fit)
-
-
 @dataclass
 class PipJoint:
     """A print-in-place rotating joint: a shaft (a lathe profile) printed inside the bore of the

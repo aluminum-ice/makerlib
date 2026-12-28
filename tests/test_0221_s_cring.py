@@ -1,5 +1,5 @@
 """0.22.1 track S: one split-ring (C-ring) strain model, flex.c_ring, a thick curved bar, used by
-ClipLatch and round_clip. Checked against the thin-ring formula it replaces (its thin limit) and a
+ClipLatch and RoundClip. Checked against the thin-ring formula it replaces (its thin limit) and a
 small plane-stress finite-element model of the ring (numpy only, QM6 quadrilaterals)."""
 import math
 
@@ -135,7 +135,6 @@ def test_clip_latch_uses_c_ring():
     """The clip: a thick ring stiffened by the arm and the tail, opened by both jaws (closed) or one (open)."""
     d, f, rb = ClipLatch(), ClipLatch(**FLIPPER), ClipLatch(**RUGGED)
     assert (round(d.strain(), 4), round(f.strain(), 4), round(rb.strain(), 4)) == (0.0167, 0.0209, 0.0412)
-    assert (round(d._strain_0220(), 4), round(f._strain_0220(), 4), round(rb._strain_0220(), 4)) == (0.0137, 0.0358, 0.0466)
     # the bending arcs: the jaws' stubs and the back, between the arm (side +1) and the tail (side -1)
     arcs = d.bend_arcs()
     assert len(arcs) == 4 and arcs[0][0] == pytest.approx(d.mouth_deg()) and arcs[1][1] == arcs[3][1] == 180
@@ -151,7 +150,7 @@ def test_clip_latch_uses_c_ring():
 
 def test_clip_latch_newly_over_is_refused():
     """0.22.0 passed it (1.37 % under 1.5 %), c_ring puts it over: 0.22.1 only reported it, 0.23 refuses it."""
-    with flex.recording() as log, pytest.raises(ValueError, match=r"1\.7 % \(over 1\.5 %"):
+    with flex._recording() as log, pytest.raises(ValueError, match=r"1\.7 % \(over 1\.5 %"):
         ClipLatch(max_strain=0.015)
     assert log[0]["what"] == "the clip's jaws going over the pin" and "warning" not in log[0]
     # over before as well: still refused

@@ -20,12 +20,17 @@ them to the surface and subtract (or add) them.
 from __future__ import annotations
 import math
 from dataclasses import dataclass
-from solid2 import circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude, square, text, union
+from solid2 import (circle, cube, cylinder, hull, translate, rotate, linear_extrude, polygon, rotate_extrude,
+                    square, text, union)
 
 from .fit import EPS, OVERSHOOT, clearance, hole
 from .shapes import corner_radii, lathe, prism, profiled_cutter, profiled_extrude, rounded_rect, stadium_2d
 from .shapes import teardrop as _teardrop
 from .layout import line
+
+__all__ = ["PORTS", "port_size", "port_cutout", "window", "tube_window", "rounded_cutout", "vent_slots", "bore",
+           "recess", "LABEL_FONT", "LABEL_STYLES", "label_2d", "label", "ring_slot", "arc_scale", "pull_handle",
+           "support_wedge", "PEG_TIPS", "PegKnob", "POLE_ENDS", "pole_bore", "pole_interface"]
 
 # Connector openings (width x height, corner radius), the sizes you converged on.
 # Measured values in the survey vary by ~0.5 mm between files; these are the most common ones,
@@ -211,7 +216,7 @@ def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 
             raise ValueError("a domed recess has straight walls: give dome or draft, not both")
         if thickness is not None and depth + dome >= thickness - EPS:
             raise ValueError("a domed recess must leave a floor: depth + dome < thickness")
-        return dome_cutter(float(shape2d) / 2, depth, dome, segments)
+        return _dome_cutter(float(shape2d) / 2, depth, dome, segments)
     prof = circle(d=float(shape2d)) if isinstance(shape2d, (int, float)) else shape2d
     through = thickness is not None and depth >= thickness - EPS
     bottom = thickness + OVERSHOOT if through else depth
@@ -241,7 +246,7 @@ def recess(shape2d, depth: float, thickness: float | None = None, dome: float = 
     return union()(*out)
 
 
-def dome_cutter(a: float, depth: float, dome: float, segments: int = 48):
+def _dome_cutter(a: float, depth: float, dome: float, segments: int = 48):
     """A round pocket of radius a, `depth` deep at its wall, whose floor is a spherical cap
     `dome` deeper at the centre (sphere radius (a^2 + dome^2) / (2 dome)), overshooting above
     z = 0. Revolved from its exact profile."""
@@ -337,7 +342,7 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
     270 so it never reads upside down), and, with ticks=(r0, r1), a radial tick from r0 to r1 on
     every mark. style as in label(): an engraved cutter or raised text. Turn it onto a face with
     rotate/mirror: mirrored in y, it reads right from the other side with the same angles (the
-    other cheek of a fork).
+    other cheek of a fork). A full turn (0 to 360) leaves out the last mark, which falls on the first.
 
     Neighbouring numbers need room: a digit is about `size` tall across the radius, so keep
     (r - half a number's length) * radians(step * every) above size + 0.5.
@@ -350,9 +355,13 @@ def arc_scale(r: float, a0: float, a1: float, step: float = 10.0, size: float = 
     """
     if step <= 0 or a1 < a0 or every < 1:
         raise ValueError("arc_scale needs step > 0, a1 >= a0 and every >= 1")
+    if a1 - a0 > 360 + 1e-9:
+        raise ValueError(f"arc_scale goes round once at most: {a0:g} to {a1:g} would print two marks in one place")
     if style not in LABEL_STYLES:
         raise ValueError(f"label style must be one of {', '.join(LABEL_STYLES)}")
     n = int(math.floor((a1 - a0) / step + 1e-9))
+    if n * step >= 360 - 1e-9:                             # a full turn ends on its first mark: once is enough
+        n -= 1
     if height <= 0:
         raise ValueError("label size and height must be > 0")
     flat = []
@@ -576,12 +585,6 @@ def _inside_convex(p, poly) -> bool:
     n = len(poly)
     return all((poly[(i + 1) % n][0] - poly[i][0]) * (p[1] - poly[i][1])
                - (poly[(i + 1) % n][1] - poly[i][1]) * (p[0] - poly[i][0]) >= -1e-9 for i in range(n))
-
-
-def peg_knob(shape2d, t: float = 9.0, pegs=((-4.33, 0.0), (4.33, 0.0)), peg_d: float = 3.0, peg_l: float = 2.5,
-             **kw) -> PegKnob:
-    """PegKnob(shape2d, t, pegs, peg_d, peg_l, ...): .knob() and .holes(fit)."""
-    return PegKnob(shape2d, t, tuple(tuple(p) for p in pegs), peg_d, peg_l, **kw)
 
 
 # ---------------------------------------------------------------- pole sockets

@@ -73,7 +73,7 @@ def test_flexing_subclass_with_other_defaults():
 # ---------------------------------------------------------------- flex.check_strain
 def test_check_strain_records_refuses_and_reports():
     eps = flex.cantilever(1.2, 0.4, 6)
-    with flex.recording() as log:
+    with flex._recording() as log:
         rec = flex.check_strain("hole-cap", "the cap's snap ring", eps, "a smaller snap", use="once")
     assert rec == {"strain": round(eps, 4), "strain_limit": 0.03, "material": "PLA", "use": "once",
                    "layers": "along", "what": "the cap's snap ring"}
@@ -103,7 +103,7 @@ def test_check_strain_in_a_recipe_reaches_the_build_record(tmp_path):
 def test_check_block_refuses_what_0221_reported():
     blk = flex._Strain(max_strain=0.015)
     with pytest.raises(ValueError, match=r"1\.7 %"):
-        flex.check_block(blk, "x", "the x", 0.017, "fix")
+        flex._check_block(blk, "x", "the x", 0.017, "fix")
     assert not hasattr(flex, "graced") and not hasattr(ml, "StrainWarning")   # 0.25: the 0.22.1 shims are gone
 
 
@@ -111,25 +111,24 @@ def test_nothing_warns_any_more():
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         with pytest.raises(ValueError):
-            ml.round_clip(9.5, 2.0, 40, "free", opening_angle=59.7)           # makerlib_ports' cable clip: 3.9 %
+            ml.RoundClip(9.5, 2.0, 40, "free", opening_angle=59.7).solid()           # makerlib_ports' cable clip: 3.9 %
         with pytest.raises(ValueError):
-            ml.round_clip(7, wall=2, length=8, fit="free", opening=5, plate=dict(w=8, t=2))   # Pi 5 rack's: 8.2 %
+            ml.RoundClip(7, wall=2, length=8, fit="free", opening=5, plate=dict(w=8, t=2)).solid()   # Pi 5 rack's: 8.2 %
         with pytest.raises(ValueError):
             ml.ClipLatch(max_strain=0.015)                                    # 0.22.0's 1.37 %, c_ring's 1.67 %
-        ml.round_clip(9.5, 2.0, 40, "free", opening_angle=59.7, max_strain=0.04)
-        assert "warning" not in ml.clip_interface(9.5, 2.0, "free", opening_angle=59.7)
+        ml.RoundClip(9.5, 2.0, 40, "free", opening_angle=59.7, max_strain=0.04).solid()
+        assert "warning" not in ml.RoundClip(9.5, 2.0, fit="free", opening_angle=59.7, max_strain=0.04).interface()
 
 
 # ---------------------------------------------------------------- modules
 def test_names_still_import_where_they_were():
-    for n in ("SnapHook", "snap_hook", "FlexTab", "flex_tab", "FlexStrip", "DetentBeam", "inset_slot", "SpringClip",
-              "spring_clip", "SeamClip", "seam_clip", "bend_strain", "fixed_fixed_strain", "_DIRECTIONS"):
+    for n in ("SnapHook", "FlexTab", "FlexStrip", "DetentBeam", "inset_slot", "SpringClip", "SeamClip", "_DIRECTIONS"):
         assert getattr(clips, n) is getattr(flexures, n)
         if not n.startswith("_"):
             assert getattr(ml, n) is getattr(flexures, n)
     assert latches.KnuckleHinge is hinges.KnuckleHinge is ml.KnuckleHinge
     assert latches.GRIPS is hinges.GRIPS is ml.GRIPS
-    for n in ("u_clip", "round_clip", "round_clip_2d", "clip_interface", "opening_for", "pole_bore", "pole_interface"):
+    for n in ("u_clip", "RoundClip", "opening_for", "pole_bore", "pole_interface"):
         assert getattr(clips, n) is getattr(ml, n)
 
 
@@ -155,7 +154,7 @@ def test_shared_pieces_are_the_old_constructions():
 
 
 def test_spring_clip_loop_outside_is_round_clips():
-    """The eccentric loop is round_clip's eccentric outside: the MOLLE clip's numbers to the bit."""
+    """The eccentric loop is RoundClip's eccentric outside: the MOLLE clip's numbers to the bit."""
     c = ml.SpringClip(length=30, width=10, spine_t=1, loop_r=4, arm_t=2, gap=0.5, contact=23.7, floor_t=3,
                       loop_out=2.8, loop_side=2, curl=(4.9, 57, 2.7), spine_end="front")
     (ox, oy), ro = c._loop_outside()
@@ -209,10 +208,10 @@ def test_knuckle_and_latch_holes_render_as_before(tmp_path):
 
 
 def test_round_clip_strain_defaults_noted():
-    """round_clip's defaults (a 60 degree gap, wall 2) bend a small ring over PLA's 2 %: refused
+    """A 60 degree gap and a 2 mm wall bend a small ring over PLA's 2 %: refused
     since 0.23 (3.8 % at d 10); from about d 22 up they pass."""
     from makerlib.clips import _clip_strain
-    assert _clip_strain(10, 2.0, "free", None, None, None, 0.0, None) == pytest.approx(0.0376, abs=1e-4)
-    assert _clip_strain(22, 2.0, "free", None, None, None, 0.0, None) < 0.02
-    ml.round_clip(22)
-    assert math.isclose(ml.clip_interface(22, 2.0)["strain_limit"], 0.02)
+    assert _clip_strain(10, 2.0, "free", 60, None, 0.0, None) == pytest.approx(0.0376, abs=1e-4)
+    assert _clip_strain(22, 2.0, "free", 60, None, 0.0, None) < 0.02
+    ml.RoundClip(22).solid()
+    assert math.isclose(ml.RoundClip(22, 2.0).interface()["strain_limit"], 0.02)

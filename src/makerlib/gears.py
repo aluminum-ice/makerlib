@@ -73,6 +73,7 @@ class Gear:
     def __post_init__(self):
         if self.teeth != int(self.teeth) or self.teeth < 4 or self.m <= 0:
             raise ValueError("a Gear needs a whole number of teeth, 4 or more, and m > 0")
+        self.teeth = int(self.teeth)
         if not 14.5 <= self.angle <= 25:
             raise ValueError("the pressure angle must be 14.5 to 25 degrees")
         if self.internal and not 4 <= self.internal < self.teeth:

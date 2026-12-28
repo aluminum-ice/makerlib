@@ -60,9 +60,9 @@ ROUND = [
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip(old, kw):
     k2 = {k: v for k, v in kw.items() if k != "length"}
-    same(ml.round_clip_2d(**k2, max_strain=1), old.round_clip_2d(**k2))
+    same(ml.RoundClip(**k2, max_strain=1).profile(), old.round_clip_2d(**k2))
     # 0.24: a gap not given is 60 degrees only within the limit (else the narrowest that is): give 0.22's 60
-    geo = {k: v for k, v in ml.clip_interface(kw["d"], kw.get("wall", 2.0), opening_angle=60).items()
+    geo = {k: v for k, v in ml.RoundClip(kw["d"], kw.get("wall", 2.0), opening_angle=60, max_strain=1).interface().items()
            if k in old.clip_interface(kw["d"], kw.get("wall", 2.0))}
     assert geo == old.clip_interface(kw["d"], kw.get("wall", 2.0))
 
@@ -100,8 +100,8 @@ def test_knuckle_hinge(old, kw):
 SLIDE = dict(d=6, h=12, barb=0.4, release=90, fit="slide")
 
 
-@pytest.mark.parametrize("kw, old_kw", [(dict(h=9, arm="tip"), {}),            # 0.25: the default h is 12; no grace
-                                         (dict(SLIDE, arm="tip"), SLIDE)])
+@pytest.mark.parametrize("kw, old_kw", [(dict(h=9, max_strain=0.03), {}),      # 0.25: the default h is 12; no grace
+                                         (dict(SLIDE, max_strain=0.03), SLIDE)])
 def test_snap_peg_geometry(old, kw, old_kw):
     a, b = ml.SnapPeg(**kw), old.SnapPeg(**old_kw)
     same(a.peg(), b.peg())

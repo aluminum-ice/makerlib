@@ -1,4 +1,4 @@
-"""0.21 clip fixes: square u_clip, round_clip_2d (eccentric outside, web/neck fillets, rounded jaw),
+"""0.21 clip fixes: square u_clip, RoundClip (eccentric outside, web/neck fillets, rounded jaw),
 SpringClip's floor, eccentric loop, curl and spine end, inset_slot's stop and round tongue,
 FlexStrip (held at both ends) and DetentBeam."""
 import math
@@ -6,7 +6,8 @@ import math
 import pytest
 from solid2 import circle, cube, linear_extrude, offset, square, translate
 
-from makerlib.clips import DetentBeam, FlexStrip, SpringClip, fixed_fixed_strain, inset_slot, round_clip, round_clip_2d, u_clip
+from makerlib import flex
+from makerlib.clips import DetentBeam, FlexStrip, RoundClip, SpringClip, inset_slot, u_clip
 from makerlib.testing import manifold
 
 
@@ -44,25 +45,26 @@ def test_u_clip_refuses(kw):
         u_clip(**kw)
 
 
-# ---------------------------------------------------------------- round_clip_2d
+# ---------------------------------------------------------------- RoundClip
 MOLLE = dict(d=10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2),
              outside=dict(out=2.6, walls=((270, 3), (0, 2))), plate=dict(w=30, t=1, face=6, ends="round", flush=True),
              web_r=7, neck_r=3.5, jaw_r=0.65)
 
 
 def test_molle_tube_clip_outline(render):
-    m = vol(render, linear_extrude(1)(round_clip_2d(**MOLLE)), "molle")
+    m = vol(render, linear_extrude(1)(RoundClip(**MOLLE).profile()), "molle")
     lo, hi = m.bounds
     assert lo[0] == pytest.approx(-6, abs=1e-6)                  # flush: nothing behind the plate
     assert lo[1] == pytest.approx(-15, abs=1e-6) and hi[1] == pytest.approx(15, abs=1e-6)
     assert lo[1] < -8 + 1e-6                                     # the floor: 3 below the tube (5 + 3)
     assert m.volume == pytest.approx(104.7, abs=0.3)              # the MOLLE recipe's projection-built outline: 104.70
     # the 3D clip is the outline extruded
-    assert vol(render, round_clip(**MOLLE, length=10), "molle3").volume == pytest.approx(10 * m.volume, rel=1e-4)
+    assert vol(render, RoundClip(**MOLLE, length=10).solid(), "molle3").volume == pytest.approx(10 * m.volume, rel=1e-4)
 
 
 def test_the_floor_is_3_and_the_side_2(render):
-    shape = round_clip_2d(10, wall=2, fit=0, opening_angle=120, opening_dir=120, outside=dict(out=2.6, walls=((270, 3), (0, 2))))
+    shape = RoundClip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
+                      outside=dict(out=2.6, walls=((270, 3), (0, 2)))).profile()
     lo, hi = vol(render, linear_extrude(1)(shape), "ecc").bounds
     assert lo[1] == pytest.approx(-8, abs=0.01) and hi[0] == pytest.approx(7, abs=0.01)
 
@@ -70,11 +72,11 @@ def test_the_floor_is_3_and_the_side_2(render):
 def test_web_fillet_matches_a_closing(render):
     """The analytic web fillet against OpenSCAD's offset closing of the same corner."""
     kw = dict(d=10, wall=2, fit=0, opening_angle=60, plate=dict(w=30, t=2, face=6), max_strain=1)   # geometry only
-    plain = round_clip_2d(**kw)
+    plain = RoundClip(**kw).profile()
     R = 4
     closing = offset(r=-R)(offset(r=R)(plain)) * translate([-6, -20])(square([6, 40]))
     ref = (plain + closing) - circle(d=10)
-    a = area(render, round_clip_2d(**kw, web_r=R), "web", fn=96)
+    a = area(render, RoundClip(**kw, web_r=R).profile(), "web", fn=96)
     b = area(render, ref, "webref", fn=96)
     assert a == pytest.approx(b, abs=0.03)
     assert a > area(render, plain, "plain", fn=96) + 1.0
@@ -82,10 +84,10 @@ def test_web_fillet_matches_a_closing(render):
 
 def test_neck_and_jaw(render):
     kw = dict(d=10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=dict(length=5.4, angle=60, t=2))
-    a0 = area(render, round_clip_2d(**kw), "nj0")
-    assert area(render, round_clip_2d(**kw, neck_r=3.5), "nj1") > a0 + 0.3
+    a0 = area(render, RoundClip(**kw).profile(), "nj0")
+    assert area(render, RoundClip(**kw, neck_r=3.5).profile(), "nj1") > a0 + 0.3
     # rounding the jaw's corner takes off (1 - pi/4) r^2 / tan-ish: a little, less than r^2
-    a2 = area(render, round_clip_2d(**kw, jaw_r=0.65), "nj2")
+    a2 = area(render, RoundClip(**kw, jaw_r=0.65).profile(), "nj2")
     assert 0.01 < a0 - a2 < 0.65 ** 2
 
 
@@ -96,9 +98,9 @@ def test_neck_and_jaw(render):
     (dict(neck_r=1), "lip"),
     (dict(plate=dict(w=8, t=1), web_r=9), "off the plate"),
 ])
-def test_round_clip_2d_refuses(kw, msg):
+def test_round_clip_refuses(kw, msg):
     with pytest.raises(ValueError, match=msg):
-        round_clip_2d(10, wall=2, **kw)
+        RoundClip(10, wall=2, **kw).profile()
 
 
 # ---------------------------------------------------------------- SpringClip
@@ -173,7 +175,7 @@ def test_inset_slot_round_tongue(render):
 # ---------------------------------------------------------------- FlexStrip
 def test_rack_floor_latch():
     latch = FlexStrip(span=58, width=8, plate_t=1.6, slot=1, edge=True, nub=None, travel=3)
-    assert latch.strain() == pytest.approx(12 * 1.6 * 3 / 58 ** 2) == fixed_fixed_strain(1.6, 3, 58)
+    assert latch.strain() == pytest.approx(12 * 1.6 * 3 / 58 ** 2) == flex.fixed_beam(1.6, 3, 58)
     assert latch.strain() == pytest.approx(0.01712, abs=1e-5)
     assert latch.interface()["held"] == "both ends"
     with pytest.raises(ValueError, match="strip"):

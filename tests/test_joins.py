@@ -191,7 +191,7 @@ def test_peg_knob_refuses_a_groove_through_it():
 # ---------------------------------------------------------------- teardrop=
 def test_teardrop_is_the_only_spelling(render):
     for f, gone in ((ml.pole_bore, "teardrop_up"), (ml.cord_tunnel, "point"), (ml.bail, "pointed"),
-                    (ml.TiltJoint.tongue_holes, "up"), (ml.shapes.teardrop_rod, "point")):
+                    (ml.TiltJoint.tongue_holes, "up")):
         names = inspect.signature(f).parameters
         assert "teardrop" in names and gone not in names, f.__name__
     capped = render(ml.bore(16, 30, "y", teardrop=True, cap=9), "capped")
