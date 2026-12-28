@@ -217,7 +217,7 @@ intersecting the parts.
 - **Interfaces.** `r.interface(...)` records what a part offers another: a thread's diameter,
   pitch, starts and the angles a cap comes to rest at (with `Thread(stop=)`, always the same one); a
   hinge's knuckles; a case's inside. They go in the build record, and `makerlib.check_mate` checks
-  that two parts' records agree.
+  that two parts' records agree, and says so when they share nothing it can compare.
 - **Intersection tests.** `makerlib.testing.overlaps` renders an assembly and returns the volume
   each pair of parts shares. Zero where they shouldn't touch; more than zero where they should
   (a screw gripping its hole, a latch passing its pin).
@@ -282,7 +282,7 @@ drew on:
 - **The designs beside it.** The tests read the Pi 5 case's port and screw positions from that
   case's own project, so a change to the case fails the rack's tests rather than its print. A
   later level for two Pi 4s takes its sizes from an older case's STLs, assembled and measured.
-- **makerlib's blocks:** `round_clip` for the cable clips and `FlexStrip` for the latch that holds
+- **makerlib's blocks:** `RoundClip` for the cable clips and `FlexStrip` for the latch that holds
   the switch. One block was missing: the split snap peg the trays stand on. It went into makerlib
   as `SnapPeg`, because a peg and its socket are an interface other designs need too.
 - **The checks, as design input.** The first cable clip bent 8.2 %, against PLA's 2 %, and was

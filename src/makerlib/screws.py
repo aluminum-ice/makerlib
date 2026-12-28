@@ -35,7 +35,9 @@ drive, so the pocket is the same; security is recorded in screw_interface().
 fit chooses the shank hole:
     "free"   the screw enters without resistance or grip   (your 1.50 mm radius for M3)
     "grip"   self-tapping into the plastic, it holds          (your 1.35 mm radius for M3)
-    "insert" a heat-set insert bore (insert_d x insert_depth), then the free hole below it
+    "insert" a heat-set insert bore (insert_d x insert_depth), then the free hole below it. The
+             insert sits flush with the face, so it takes no head pocket (head="none": the screw's
+             head is on the other part), and a blind hole must be at least insert_depth deep
 """
 from __future__ import annotations
 import copy
@@ -144,6 +146,9 @@ def head_pocket(size: str = "M3", head: str = "counterbore", sink: float = 0.0, 
         raise ValueError("sink must be >= 0")
     if head == "none":
         return 0.0, 0.0
+    if fit == "insert" and head in HEADS:
+        raise ValueError(f"a heat-set insert sits flush with the face: a {head} pocket would cut its bore away. "
+                         "Give head='none' (the screw's head is on the other part)")
     if head == "counterbore":
         dia, depth = s["head_d"], s["head_h"]
     elif head == "countersink":
@@ -227,6 +232,9 @@ def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=Non
     bottom = -depth - (OVERSHOOT if through else 0.0)
     if fit == "insert":
         shank_d(size, fit)                                   # refuses a size with no insert
+        if not through and depth < s["insert_depth"] - 1e-9:
+            raise ValueError(f"a blind hole {depth:g} deep is too shallow for a {size} insert: it needs "
+                             f"{s['insert_depth']:g} (insert_depth)")
     d = _bore_d(size, fit, d)
     hd, hh = head_pocket(size, head, sink, head_d, head_h, hex_fit, fit, d)
     shank = [translate([0, 0, bottom])(_rod(d, -bottom + OVERSHOOT, teardrop))]
@@ -249,7 +257,8 @@ def screw_hole(size: str = "M3", depth: float = 10.0, fit: str = "free", head: s
                d: float | None = None, teardrop: str | None = None, sink: float = 0.0,
                hex_fit: str | float = "slide", security: str | None = None):
     """Cutting tool for one screw. depth = material thickness the shank passes through (from z = 0
-    down). through=False stops the shank at -depth (blind hole for a self-tapping screw).
+    down). through=False stops the shank at -depth (blind hole for a self-tapping screw, or for a
+    heat-set insert, which needs at least its own length). fit="insert" needs head="none".
     head_d / head_h override the table: counterbore diameter and depth, countersink diameter and
     cone depth (default: a 90 degree cone), or a "hex" pocket's across flats (before hex_fit) and
     depth. d overrides the shank hole diameter. teardrop points the hole (and a round head or

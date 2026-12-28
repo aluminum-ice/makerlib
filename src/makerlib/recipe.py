@@ -107,9 +107,8 @@ def facets(r: float, fn: int | None = None, fa: float = 12.0, fs: float = 2.0) -
     made in Python can match the circles round it: fn sides (at least 3; default: the $fn of the
     part a recipe is making, see current_fn), or with no fn, from $fa (degrees) and $fs (mm) as
     OpenSCAD does: ceil(max(min(360 / fa, 2 pi r / fs), 5)). A radius under 2^-20 mm (OpenSCAD's
-    GRID_FINE) gets 3. Nothing in makerlib uses it yet (0.23): the blocks' own fixed counts (a
-    thread's segments=96, LocLine's 64 and 48 point arcs, the AirTag's 24) don't follow the part's
-    $fn, so following it would change their parts.
+    GRID_FINE) gets 3. The blocks' own fixed counts (a thread's segments=96, LocLine's 64 and 48
+    point arcs, the AirTag's 24) don't follow the part's $fn: following it would change their parts.
 
         n = facets(12.5)            # 96 in a part built at the recipe's default $fn
     """
@@ -133,8 +132,8 @@ def _plastics():
     return plastics
 
 
-_ADOPT = object()
-_HOW = ("driven", "modulus_mpa", "motion", "held")   # a flex entry's optional fields (makerlib.flex._how)           # Recipe._flex: an interface's entry, not yet matched to a block built
+_ADOPT = object()                                    # Recipe._flex: an interface's entry, not yet matched to a block built
+_HOW = ("driven", "modulus_mpa", "motion", "held")   # a flex entry's optional fields (makerlib.flex._how)
 
 
 class Params(dict):
@@ -401,7 +400,7 @@ class Recipe:
     def service(self, environment: str | None = None, moulded_as: str | None = None, part: str | None = None):
         """Where the parts will be used, for their material reports (docs/design/0011): a service
         environment (makerlib.plastics.ENVIRONMENT_NAMES: "indoors", "car interior", "outdoors",
-        "bathroom", "dishwasher", "aquarium", "freezer"), and the moulded plastic the original was likely made of
+        "bathroom", "dishwasher", "aquarium", "freezer", "printer chamber"), and the moulded plastic the original was likely made of
         (makerlib.plastics.MOULDED_NAMES: "acetal", "nylon 6, dry", "ABS", "PC", ...), for the whole
         recipe or, with part=, for one part. Unknown names are refused with the known ones. It
         changes no check and no geometry: the report advises, the recipe's material decides.
@@ -842,7 +841,11 @@ def _load_params(path, spec):
     else:
         data = json.loads(text)
     data = {k.replace("-", "_"): v for k, v in data.items()}
-    # shared files may hold values for several parts: keep only the ones this recipe knows
+    # shared files may hold values for several recipes: keep only the ones this recipe knows, and say so,
+    # so a misspelt one is seen
+    ignored = [k for k in data if k not in spec]
+    if ignored:
+        print(f"{path}: ignored {', '.join(ignored)} (no such parameter in this recipe)")
     return {k: v for k, v in data.items() if k in spec}
 
 

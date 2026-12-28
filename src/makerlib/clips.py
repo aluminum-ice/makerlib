@@ -2,9 +2,10 @@
 Clips that hold round or flat objects, and the flexures (re-exported from makerlib.flexures).
 
   u_clip       U clip, round-ended or square (cr-v visor clip, wall broom clip, tea box staple)
-  round_clip   C-ring that snaps over a round object, with an optional back plate, its gap
+  RoundClip    C-ring that snaps over a round object, with an optional back plate, its gap
                facing any way, an optional lead-in lip, an eccentric outside and fillets
-               (cable clip, Relic XR2 clip, MOLLE water-tube clip); round_clip_2d: its outline
+               (cable clip, Relic XR2 clip, MOLLE water-tube clip): .solid(), .profile() (its
+               outline) and .interface()
   pole_bore    the socket a pole slides into: open, flat or cone-roofed, or a teardrop to print
                lying down; pole_interface is the record parts on one pole share   (starlink;
                in makerlib.features since 0.23, still imported from here)
@@ -13,14 +14,14 @@ From makerlib.flexures, imported here as before (0.22 had them in this module): 
 snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
 SeamClip, seam_clip, bend_strain and fixed_fixed_strain.
 
-round_clip's ring flexes: it works out its bending strain with makerlib.flex (flex.c_ring) and
+RoundClip's ring flexes: it works out its bending strain with makerlib.flex (flex.c_ring) and
 refuses sizes over its limit, as every flexing block: by default PLA flexed again and again,
 along the layers (2 %); material=, use="once" | "repeated" and layers="along" | "across" pick
 another (makerlib.fit.strain_limit, calibrated by a fit profile), and max_strain= sets it
-outright. clip_interface() reports the strain and the limit.
+outright. Its interface() reports the strain and the limit.
 
-round_clip is built with its axis along +Z (z = 0..length) and the opening facing +X; rotate it
-into place. The back plate sits on the -X side, opposite the opening.
+RoundClip.solid() is built with its axis along +Z (z = 0..length) and the opening facing +X;
+rotate it into place. The back plate sits on the -X side, opposite the opening.
 """
 from __future__ import annotations
 import math
@@ -40,13 +41,19 @@ def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: fl
     """U-shaped clip, h tall (z = 0..h), open at x = 0, its back at x = length, centred on y = 0.
 
       shape="round"   a stadium length x outer_w, minus a gap-wide slot with a round end (your
-                      cr-v / wall-broom clip(height, depth, diameter, gap))
+                      cr-v / wall-broom clip(height, depth, diameter, gap)). The slot opens through
+                      the rounded front, so the legs start past x = 0 and the clip is a little
+                      shorter than `length`: by outer_w / 2 - sqrt(outer_w^2 - gap^2) / 2 (the
+                      defaults: 46.3 long, not 50). length is at least outer_w
       shape="square"  a square U: a length x outer_w block minus a gap-wide slot, square inside
                       and out; its back is `back` thick (default the legs' width, (outer_w -
                       gap) / 2). The tea box's staple: legs 3.6 wide, back 2, 15.8 deep, 39.6 long,
                       7.6 thick, printed flat:
 
         staple = u_clip(length=15.8, outer_w=39.6, gap=39.6 - 2 * 3.6, h=7.6, shape="square", back=2)
+
+    It grips by springing open, and nothing here checks how far its legs may bend (SpringClip and
+    SnapHook do).
     """
     if gap >= outer_w:
         raise ValueError("gap must be smaller than outer_w")
@@ -60,6 +67,9 @@ def u_clip(length: float = 50.0, outer_w: float = 21.0, gap: float = 16.0, h: fl
         return body - translate([-OVERSHOOT, -gap / 2, -OVERSHOOT])(cube([length - b + OVERSHOOT, gap, h + 2 * OVERSHOOT]))
     if back is not None:
         raise ValueError("back is for shape='square': a round u_clip's back is its legs' width")
+    if length < outer_w - 1e-9:
+        raise ValueError(f"a round u_clip's length ({length:g}) must be at least its outer_w ({outer_w:g}), the width "
+                         "of its rounded ends: make it longer, narrower or shape='square'")
     c = hull()(translate([outer_w / 2, 0, 0])(cylinder(d=outer_w, h=h)),
                translate([length - outer_w / 2, 0, 0])(cylinder(d=outer_w, h=h)))
     g = hull()(translate([-OVERSHOOT, -gap / 2, -OVERSHOOT])(cube([gap + OVERSHOOT, gap, h + 2 * OVERSHOOT])),
@@ -74,20 +84,33 @@ def opening_for(d_inner: float, opening: float) -> float:
     return 2 * math.degrees(math.asin(opening / d_inner))
 
 
-def round_clip(d: float, wall: float | None = None, length: float = 10.0, fit: str | float = "free",
-               opening: float | None = None, opening_angle: float | None = None,
-               plate=None, opening_dir: float = 0.0, lip=None, outside=None, web_r: float = 0.0,
-               neck_r: float = 0.0, jaw_r: float = 0.0, root: float | None = None, max_strain: float | None = None,
-               material: str | None = None, use: str = "repeated", layers: str = "along"):
-    """C-ring for a round object of diameter d (inner diameter = d + fit clearance), its axis along
-    +z (z = 0..length), the opening facing +x by default, the back plate on -x.
+@dataclass
+class RoundClip(flex.Flexing):
+    """A C-ring for a round object of diameter d (inner diameter = d + fit clearance), its axis
+    along +z (z = 0..length), the opening facing +x by default, the back plate on -x.
+
+      solid()      the clip
+      profile()    its outline, seen along its axis (the axis at the origin, the plate on -x; the
+                   plate's length is ignored): a 2D shape to extrude, profile or combine with
+                   other outlines
+      interface()  its record: the object it holds, its inside, the gap (angle and chord), how far
+                   the object opens it, and the ring's strain as it does, with its limit
+
+    One object makes all three, so the record can't disagree with the clip.
+
+        clip = RoundClip(9.5, wall=1.5, length=40, opening_angle=110, plate=dict(w=16.5, t=2))
+        part = base + clip.solid()
+        r.interface(lambda p: clip.interface("cable-clip"))
 
     wall           the ring's wall (mm). Default (None): 2, or, when you give the gap and a 2 mm
                    wall would bend over the strain limit, the thickest wall (down to 0.8) that
                    doesn't (see "The defaults" below)
-    opening        chord width of the gap at the inner circle (how hard it snaps), or
+    opening        chord width of the gap at the inner circle (how hard it snaps): narrower than
+                   the object (d), or nothing holds it; or
     opening_angle  the gap as a full angle in degrees. Default (neither given): 60, or the
-                   narrowest gap over 60 the ring takes within its strain limit
+                   narrowest gap over 60 the ring takes within its strain limit. A wide angle is
+                   not refused: a gap wider than the object makes an open cradle, which holds
+                   nothing (snap_interference_mm in the record is then 0 or less, the strain 0)
     plate          optional back plate dict(w=, t=, length=None, face=None, ends="square",
                    flush=False): w across, t thick, length along the axis (default: the clip
                    length), outer face at x = -face (default: tangent to the ring, face = outer
@@ -125,55 +148,97 @@ def round_clip(d: float, wall: float | None = None, length: float = 10.0, fit: s
     The strain: the object (d) opens the gap's chord at the inner circle by d - chord as it
     snaps in, which bends the ring (flex.c_ring, a thick split ring touched at its inner corners,
     bending from the gap round to root on each side; `wall` thick all round: an eccentric outside
-    is left out). It is recorded for the build record and reported by clip_interface(), and
-    refused over its limit (makerlib 0.22.1, where the check was new, only reported it).
+    is left out). It is recorded for the build record, reported by interface(), and refused over
+    its limit.
 
     The defaults (makerlib 0.24): 0.23's wall 2 and 60 degree gap bent every ring under about 22 mm
-    over PLA's 2 % (round_clip(10): 3.8 %), so a bare round_clip(d) was refused. Now a gap you
+    over PLA's 2 % (d 10: 3.8 %), so a clip given only its d was refused. Now a gap you
     don't give is 60 degrees where that is within the limit (the ring is as before: every clip
     0.23 built with the defaults is unchanged) and otherwise the narrowest gap that is, found with
-    the strain model below for this ring, plate, root and limit (round_clip(10): 97.05 degrees,
-    the rod opening it by 2.1 mm, 2.0 %; round_clip(6): 105.1 degrees, 0.84 mm); a wall you don't give, with a gap you do, is 2 or the
+    the strain model below for this ring, plate, root and limit (RoundClip(10): 97.05 degrees,
+    the rod opening it by 2.1 mm, 2.0 %; RoundClip(6): 105.1 degrees, 0.84 mm); a wall you don't give, with a gap you do, is 2 or the
     thickest wall down to 0.8 within the limit. Where nothing within reach is (a ring held all
     round by its plate), the old defaults are kept and the check refuses them. The limit is the
     block's (material, use, layers, a fit profile, max_strain), so a tougher material gets a
-    narrower gap. clip_interface() and round_clip_2d() resolve them the same way.
+    narrower gap. The wall and opening_angle chosen are the block's own fields afterwards.
 
-    It is round_clip_2d(...) extruded (since 0.24), and the plate, if its length differs, extruded
-    to its own length.
+    solid() is profile() extruded, and the plate, if its length differs, extruded to its own length.
 
     The MOLLE water-tube clip: a 10 mm tube in a 2 wall C on a 1 mm spine, the gap facing up
     the spine (from the jaw at 60 degrees round to the spine) and a lip flaring at 60 degrees:
 
-        round_clip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
-                   lip=dict(length=5.4, angle=60, t=2), plate=dict(w=30, t=1, face=6))
+        RoundClip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
+                  lip=dict(length=5.4, angle=60, t=2), plate=dict(w=30, t=1, face=6)).solid()
 
     and its outline with the original's 3 floor, fillets and rounded jaw:
 
-        round_clip_2d(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
-                      lip=dict(length=5.4, angle=60, t=2), outside=dict(out=2.6, walls=((270, 3), (0, 2))),
-                      plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7, neck_r=3.5, jaw_r=0.65)
+        RoundClip(10, wall=2, fit=0, opening_angle=120, opening_dir=120,
+                  lip=dict(length=5.4, angle=60, t=2), outside=dict(out=2.6, walls=((270, 3), (0, 2))),
+                  plate=dict(w=30, t=1, face=6, ends="round", flush=True), web_r=7, neck_r=3.5, jaw_r=0.65).profile()
     """
-    wall, opening, opening_angle = _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, root,
-                                                  max_strain, material, use, layers)
-    clip = _round_clip(d, wall, length, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r,
-                       jaw_r)
-    _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers)
-    return clip
+    d: float
+    wall: float | None = None
+    length: float = 10.0
+    fit: str | float = "free"
+    opening: float | None = None
+    opening_angle: float | None = None
+    plate: dict | None = None
+    opening_dir: float = 0.0
+    lip: dict | tuple | None = None
+    outside: dict | None = None
+    web_r: float = 0.0
+    neck_r: float = 0.0
+    jaw_r: float = 0.0
+    root: float | None = None
+    KIND = "round-clip"
+    WHAT = "the ring opening over the object"
+    FIX = "a wider gap (opening), a thinner wall, a bigger ring or a looser fit"
 
+    def __post_init__(self):
+        if self.opening is not None:
+            if self.opening >= self.d:
+                raise ValueError(f"the opening ({self.opening:g}) must be narrower than the object ({self.d:g}), or "
+                                 "nothing holds it: a narrower opening (or, for an open cradle, opening_angle)")
+            self.opening_angle = opening_for(hole(self.d, self.fit), self.opening)
+        self.wall, self.opening_angle = _clip_defaults(self.d, self.wall, self.fit, self.opening_angle, self.plate,
+                                                       self.opening_dir, self.root, flex.block_limit(self))
+        self.profile()                                       # refuses sizes that don't fit, before the strain
+        self.check_strain()
 
-def _round_clip(d, wall, length, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r):
-    """round_clip's solid, without the strain check (made first, so its sizes are refused first)."""
-    shape = _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r,
-                           neck_r, jaw_r)
-    pl = (plate.get("length") or length) if plate else length
-    if pl == length:
-        return linear_extrude(length)(shape)
-    return linear_extrude(length)(shape) + linear_extrude(pl)(_plate_2d(plate, d, wall, fit))
+    def strain(self) -> float:
+        """The ring's peak strain as the object snaps in: 0 when nothing opens it."""
+        return _clip_strain(self.d, self.wall, self.fit, self.opening_angle, self.plate, self.opening_dir, self.root)
+
+    def motion(self) -> dict | None:
+        """How far the object opens the jaws (None: a closed ring, or a gap it doesn't touch)."""
+        spread = self.d - self._chord()
+        return flex.motion(spread, "jaws opened") if self.opening_angle > 0 and spread > 0 else None
+
+    def _chord(self) -> float:
+        """The gap at the inner circle (its widest, past 180 degrees)."""
+        return hole(self.d, self.fit) * math.sin(math.radians(min(self.opening_angle, 180) / 2))
+
+    def profile(self):
+        return _round_clip_2d(self.d, self.wall, self.fit, self.opening_angle, self.plate, self.opening_dir, self.lip,
+                              self.outside, self.web_r, self.neck_r, self.jaw_r)
+
+    def solid(self):
+        clip = linear_extrude(self.length)(self.profile())
+        pl = (self.plate.get("length") or self.length) if self.plate else self.length
+        if pl == self.length:
+            return clip
+        return clip + linear_extrude(pl)(_plate_2d(self.plate, self.d, self.wall, self.fit))
+
+    def interface(self, id: str = "round-clip") -> dict:
+        chord = self._chord()
+        return {"id": id, "type": "round-clip", "gender": "female", "holds_d_mm": self.d,
+                "inner_d_mm": round(hole(self.d, self.fit), 3), "opening_angle_deg": round(self.opening_angle, 3),
+                "opening_chord_mm": round(chord, 3), "snap_interference_mm": round(self.d - chord, 3),
+                "wall_mm": self.wall, **self.strain_report()}
 
 
 def _plate_2d(plate, d, wall, fit):
-    """round_clip's back plate, seen along the axis (see round_clip)."""
+    """RoundClip's back plate, seen along the axis (see RoundClip)."""
     unknown = set(plate) - {"w", "t", "length", "face", "ends", "flush"}
     if unknown:
         raise ValueError(f"plate takes dict(w=, t=, length=, face=, ends=, flush=), not {', '.join(sorted(unknown))}")
@@ -199,32 +264,10 @@ def _wedge_2d(opening_angle: float, opening_dir: float, R: float):
     return rotate([0, 0, opening_dir])(wedge) if opening_dir else wedge
 
 
-def round_clip_2d(d: float, wall: float | None = None, fit: str | float = "free", opening: float | None = None,
-                  opening_angle: float | None = None, plate=None, opening_dir: float = 0.0, lip=None,
-                  outside=None, web_r: float = 0.0, neck_r: float = 0.0, jaw_r: float = 0.0, root: float | None = None,
-                  max_strain: float | None = None, material: str | None = None, use: str = "repeated",
-                  layers: str = "along"):
-    """round_clip's outline, seen along its axis (the axis at the origin, the plate on -x): a 2D
-    shape to extrude, profile or combine with other outlines. The parameters are round_clip's
-    (no length; plate's length is ignored), its strain checked and recorded as round_clip's.
-
-        c = round_clip_2d(10, wall=2, fit=0, opening_angle=120, opening_dir=120, lip=(5.4, 60, 2), web_r=7,
-                          plate=dict(w=30, t=1, face=6))
-    """
-    wall, opening, opening_angle = _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, root,
-                                                  max_strain, material, use, layers)
-    shape = _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r)
-    _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers)
-    return shape
-
-
-def _round_clip_2d(d, wall, fit, opening, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r):
-    """round_clip_2d's outline, without the strain check (round_clip checks once, after it)."""
+def _round_clip_2d(d, wall, fit, opening_angle, plate, opening_dir, lip, outside, web_r, neck_r, jaw_r):
+    """RoundClip's outline (see it), without the strain check."""
     di = hole(d, fit)
     ro = di / 2 + wall
-    if opening is not None:
-        opening_angle = opening_for(di, opening)
-    opening_angle = 60.0 if opening_angle is None else opening_angle
     if min(web_r, neck_r, jaw_r) < 0:
         raise ValueError("web_r, neck_r and jaw_r must be >= 0")
     circles = [((0.0, 0.0), ro)]
@@ -311,7 +354,7 @@ def _lip_frame(di: float, wall: float, opening_angle: float, opening_dir: float,
 
 
 def _lip_2d(di: float, ro: float, wall: float, opening_angle: float, opening_dir: float, lip):
-    """round_clip's lead-in lip in 2D (see round_clip)."""
+    """RoundClip's lead-in lip in 2D (see RoundClip)."""
     if isinstance(lip, dict):
         unknown = set(lip) - {"length", "angle", "t", "side", "bead"}
         if unknown or "length" not in lip or "angle" not in lip:
@@ -344,45 +387,14 @@ def _lip_2d(di: float, ro: float, wall: float, opening_angle: float, opening_dir
     return hull()(bar, jaw) + hull()(bar, end) - circle(d=di)
 
 
-def clip_interface(d: float, wall: float | None = None, fit="free", opening=None, opening_angle=None, id="round-clip", *,
-                   plate=None, opening_dir: float = 0.0, root: float | None = None, max_strain: float | None = None,
-                   material: str | None = None, use: str = "repeated", layers: str = "along") -> dict:
-    """round_clip's record: the object it holds, its inside, the gap (angle and chord), how far
-    the object opens it, and the ring's strain as it does (round_clip's check: give the clip's
-    plate, opening_dir, root and limit the same as round_clip's, so the strain is the one its
-    build checks), with its limit (flex.report). wall and the gap default as round_clip's."""
-    wall, opening, opening_angle = _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, root,
-                                                  max_strain, material, use, layers)
-    di = hole(d, fit)
-    if opening is not None:
-        opening_angle = opening_for(di, opening)
-    opening_angle = 60.0 if opening_angle is None else opening_angle
-    chord = di * math.sin(math.radians(min(opening_angle, 180) / 2))
-    blk = _ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers,
-                    numbers=(d, wall, fit, opening, opening_angle, plate, opening_dir, root))
-    strain = _clip_strain(d, wall, fit, opening, opening_angle, plate, opening_dir, root)
-    flex._note(blk, what=_ClipFlex.WHAT)
-    return {"id": id, "type": "round-clip", "gender": "female", "holds_d_mm": d, "inner_d_mm": round(di, 3),
-            "opening_angle_deg": round(opening_angle, 3), "opening_chord_mm": round(chord, 3),
-            "snap_interference_mm": round(d - chord, 3), "wall_mm": wall, **blk.strain_report(strain)}
-
-
-@dataclass
-class _ClipFlex(flex.Flexing):
-    """round_clip's strain limit fields (a flexing block's), and its numbers (for the record's key)."""
-    numbers: tuple = ()
-    KIND = "round-clip"
-    WHAT = "the ring opening over the object"
-    FIX = "a wider gap (opening), a thinner wall, a bigger ring or a looser fit"
-
-
-WALL_DEFAULT = 2.0          # round_clip's wall when none is given (thinner only to bring a given gap's strain in)
+WALL_DEFAULT = 2.0          # RoundClip's wall when none is given (thinner only to bring a given gap's strain in)
 WALL_MIN = 0.8              # the thinnest wall the defaults choose: two 0.4 lines
-GAP_DEFAULT = 60.0          # round_clip's gap (degrees) when none is given (wider only to bring the strain in)
+GAP_DEFAULT = 60.0          # RoundClip's gap (degrees) when none is given (wider only to bring the strain in)
 
 
-def _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers):
-    """round_clip's wall and gap where they are not given: (wall, opening, opening_angle).
+def _clip_defaults(d, wall, fit, opening_angle, plate, opening_dir, root, limit):
+    """RoundClip's wall and gap where they are not given: (wall, opening_angle), to keep the ring within
+    its strain limit.
 
     A gap not given is GAP_DEFAULT degrees if the ring takes that within its limit, else the
     narrowest gap (to 0.01 degree, rounded up) that it does, found by bisection: the strain falls as
@@ -392,45 +404,36 @@ def _clip_defaults(d, wall, fit, opening, opening_angle, plate, opening_dir, roo
     the wall. Where no gap or wall within reach brings it in (or the geometry is refused), the plain
     defaults are returned and the check that follows refuses or explains them."""
     w = WALL_DEFAULT if wall is None else wall
-    if opening is not None or opening_angle is not None:
+    if opening_angle is not None:
         if wall is not None:
-            return w, opening, opening_angle
-        limit = flex.block_limit(_ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers))
+            return w, opening_angle
         try:
             def over(t):
-                return _clip_strain(d, t, fit, opening, opening_angle, plate, opening_dir, root) > limit
+                return _clip_strain(d, t, fit, opening_angle, plate, opening_dir, root) > limit
             if not over(w) or over(WALL_MIN):
-                return w, opening, opening_angle
+                return w, opening_angle
         except ValueError:
-            return w, opening, opening_angle
+            return w, opening_angle
         lo, hi = WALL_MIN, w                         # lo within the limit, hi over it
         for _ in range(40):
             mid = (lo + hi) / 2
             lo, hi = (lo, mid) if over(mid) else (mid, hi)
         t = math.floor(lo * 1000) / 1000
-        return (t if not over(t) else lo), opening, opening_angle
-    limit = flex.block_limit(_ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers))
+        return (t if not over(t) else lo), opening_angle
     top = 180.0 if root is None else min(180.0, 2 * float(root))
     try:
         def over(a):
-            return _clip_strain(d, w, fit, None, a, plate, opening_dir, root) > limit
+            return _clip_strain(d, w, fit, a, plate, opening_dir, root) > limit
         if not over(GAP_DEFAULT) or over(top - 1e-6):
-            return w, None, GAP_DEFAULT
+            return w, GAP_DEFAULT
     except ValueError:
-        return w, None, GAP_DEFAULT
+        return w, GAP_DEFAULT
     lo, hi = GAP_DEFAULT, top - 1e-6                 # lo over the limit, hi within it
     for _ in range(40):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if over(mid) else (lo, mid)
     a = math.ceil(hi * 100) / 100
-    return w, None, (a if a < top and not over(a) else hi)
-
-
-def _clip_check(d, wall, fit, opening, opening_angle, plate, opening_dir, root, max_strain, material, use, layers):
-    """round_clip's strain check (flex.check_block: recorded, refused over its limit)."""
-    blk = _ClipFlex(max_strain=max_strain, material=material, use=use, layers=layers,
-                    numbers=(d, wall, fit, opening, opening_angle, plate, opening_dir, root))
-    blk.check_strain(_clip_strain(d, wall, fit, opening, opening_angle, plate, opening_dir, root))
+    return w, (a if a < top and not over(a) else hi)
 
 
 def _plate_holds(plate, d, wall, fit, phi: float) -> bool:
@@ -466,13 +469,10 @@ def _first(pred, a0: float, a1: float, step: float = 0.5):
     return None
 
 
-def _clip_strain(d, wall, fit, opening, opening_angle, plate, opening_dir, root) -> float:
-    """round_clip's ring strain as the object snaps in (see round_clip): 0 when nothing opens it
+def _clip_strain(d, wall, fit, opening_angle, plate, opening_dir, root) -> float:
+    """RoundClip's ring strain as the object snaps in (see RoundClip): 0 when nothing opens it
     (no gap, or a gap as wide as the object)."""
     di = hole(d, fit)
-    if opening is not None:
-        opening_angle = opening_for(di, opening)
-    opening_angle = 60.0 if opening_angle is None else opening_angle
     if opening_angle <= 0 or wall <= 0:
         return 0.0
     m = min(opening_angle, 180) / 2

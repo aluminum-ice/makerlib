@@ -97,6 +97,8 @@ def round_corners(shape2d, r: float = 2.0, side: str = "both"):
     """
     if side not in ("both", "outside", "inside"):
         raise ValueError("side must be both, outside or inside")
+    if r < 0:
+        raise ValueError("r must be >= 0")
     if side in ("both", "outside"):
         shape2d = offset(r=r)(offset(r=-r)(shape2d))
     if side in ("both", "inside"):
@@ -141,8 +143,10 @@ def shell(size, wall: float = 1.5, floor: float = 1.5, r: float = 2.0, top: floa
 
 
 def chamfer_corners_2d(size, c: float = 8.0, center: bool = False):
-    """Rectangle (corner-anchored, or centred on the origin) with its four corners cut at 45 degrees by c."""
+    """Rectangle (corner-anchored, or centred on the origin) with its four corners cut at 45 degrees by c
+    (0 to half the smaller side)."""
     x, y = _xy(size)
+    check_corner_radius(x, y, c, "chamfer")
     s = polygon([(c, 0), (x - c, 0), (x, c), (x, y - c), (x - c, y), (c, y), (0, y - c), (0, c)])
     return translate([-x / 2, -y / 2])(s) if center else s
 
@@ -156,6 +160,8 @@ def tube(od: float, id: float, h: float):
     """Hollow cylinder standing on z = 0."""
     if id >= od:
         raise ValueError("tube id must be smaller than od")
+    if id < 0:
+        raise ValueError("tube id must be >= 0")
     return cylinder(d=od, h=h) - translate([0, 0, -EPS])(cylinder(d=id, h=h + 2 * EPS))
 
 
@@ -902,6 +908,8 @@ def profiled_extrude(shape2d, h: float, top=None, bottom=None, steps: int | None
         raise ValueError("steps must be >= 1")
     if square_end not in SQUARE_ENDS:
         raise ValueError(f"square_end must be one of {SQUARE_ENDS}: got {square_end!r}")
+    if square is None and square_end != "step":
+        raise ValueError(f"square_end={square_end!r} says how a squared edge ends: give the region that stays square (square=)")
     if square is not None:
         return _squared(shape2d, h, t, b, top, bottom, steps, convex, square, square_end)
     room = h - dzt - dzb > 2e-3
@@ -1166,7 +1174,7 @@ def loft(outline, h: float, twist=0.0, scale=1.0, slices: int | None = None, lev
 
 
 # ---------------------------------------------------------------- fillets between lines and circles
-# (round_clip's and SpringClip's: in makerlib.clips up to 0.22)
+# (RoundClip's and SpringClip's: in makerlib.clips up to 0.22)
 _BAND = 0.2      # how far into a circle (a share of its radius) a fillet's band reaches: past the
                  # facets of a circle drawn with 5 or more of them (1 - cos(36 degrees) = 0.19)
 
@@ -1240,7 +1248,7 @@ def _round_end_patch(o1, r1: float, o2, r2: float, r: float, s: float, x):
 
 
 def _outside_circle(di: float, outside):
-    """round_clip's eccentric outside: (centre, radius) of the circle `out` bigger in radius than
+    """RoundClip's eccentric outside: (centre, radius) of the circle `out` bigger in radius than
     the inner one, tangent to the two wall lines."""
     if not isinstance(outside, dict) or set(outside) - {"out", "walls"} or "out" not in outside or "walls" not in outside:
         raise ValueError("outside takes dict(out=, walls=((dir, wall), (dir, wall)))")

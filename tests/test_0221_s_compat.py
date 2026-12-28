@@ -60,9 +60,9 @@ ROUND = [
 @pytest.mark.parametrize("kw", ROUND)
 def test_round_clip(old, kw):
     k2 = {k: v for k, v in kw.items() if k != "length"}
-    same(ml.round_clip_2d(**k2, max_strain=1), old.round_clip_2d(**k2))
+    same(ml.RoundClip(**k2, max_strain=1).profile(), old.round_clip_2d(**k2))
     # 0.24: a gap not given is 60 degrees only within the limit (else the narrowest that is): give 0.22's 60
-    geo = {k: v for k, v in ml.clip_interface(kw["d"], kw.get("wall", 2.0), opening_angle=60).items()
+    geo = {k: v for k, v in ml.RoundClip(kw["d"], kw.get("wall", 2.0), opening_angle=60, max_strain=1).interface().items()
            if k in old.clip_interface(kw["d"], kw.get("wall", 2.0))}
     assert geo == old.clip_interface(kw["d"], kw.get("wall", 2.0))
 

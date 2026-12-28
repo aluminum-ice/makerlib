@@ -52,7 +52,7 @@ Modules
             rest_angles, tooth width, backlash, scaled bores, partial lugs, report() (no BOSL2)
   knurl     knurl (exact diamond/helical/straight V-groove polyhedron), knurl_aligned, knurl_offsets
   devices   sizes of the things designs hold (AirTags, Flipper Zero, its Wi-Fi devboard, the Raspberry Pi 4B),
-            an AirTag's estimated side profile and pocket, and battery cells (CELLS, cell: the largest
+            an AirTag's estimated outline and pocket, and battery cells (CELLS, cell: the largest
             AAA to D, CR2, CR123A, 14500 to 26650, protected or not)
   hose      LocLine (Loc-Line hose socket), twisted_vanes (flow straighteners and swirl fins)
   bowden    TubeSocket (a push-fit collet's socket for PTFE tube: pocket, barb groove for split parts, tube
@@ -72,8 +72,7 @@ Modules
             from clips, SnapPeg from joints), LivingHinge (a fold line printed flat; HINGE_MATERIALS), FinGrip
             (leaning fins that grip round things, inside a bore or outside a plug), FoldedSpring (a flat
             spring that pushes along its own length)
-  clips     u_clip (round or square), round_clip (gap direction, lead-in lip, eccentric outside, fillets), round_clip_2d,
-            clip_interface
+  clips     u_clip (round or square), RoundClip (gap direction, lead-in lip, eccentric outside, fillets)
   latches   ClipLatch (an over-centre clip latch, a C clip or open hook, its lugs and pins)
   hinges    SnapPivot (a tapered peg and its slotted socket, for pinless hinges and latches),
             lug_profile, hinge_pin, pin_hole (pinned hinges and latches with printed pins), KnuckleHinge (knuckles
@@ -116,8 +115,8 @@ from .threads import Thread, ThreadClick, thread_depth, THREAD_ANGLES, THREAD_EN
 from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G
 from .cords import CORDS, cord_d, bundle_d, cord_hole_d, cord_hole, cord_tunnel, bail, cord_interface
 from .knurl import knurl, knurl_aligned, knurl_offsets, knurl_lead, KNURL_KINDS
-from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASPBERRY_PI_4B, DEVICES, device, AIRTAG_SIDES,
-                      airtag_profile, airtag_pocket, airtag_widest_z, CELLS, cell)
+from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASPBERRY_PI_4B, DEVICES, device,
+                      airtag_profile, airtag_pocket, CELLS, cell)
 from .hose import LocLine, LOCLINE, twisted_vanes
 from .bowden import TubeSocket, COLLETS, filament_channel, merge_paths
 from .gears import Gear
@@ -128,7 +127,7 @@ from .recipe import Recipe, Params, render, mesh_report, stl_fingerprint, facets
 from .rails import slide_rail, rail_geometry, rail_interface
 from .joints import (PanelGroove, WallScrews, LipJoint, TongueGroove, SnapPeg, groove_ring, groove_width, panel_thickness, mate,
                      SlideKey, SplitLip, edge_band, Dovetail)
-from .clips import (u_clip, round_clip, round_clip_2d, clip_interface, opening_for, pole_bore, pole_interface, POLE_ENDS,
+from .clips import (u_clip, RoundClip, opening_for, pole_bore, pole_interface, POLE_ENDS,
                     SnapHook, snap_hook, FlexTab, flex_tab, FlexStrip, DetentBeam, inset_slot, SpringClip, spring_clip,
                     bend_strain, fixed_fixed_strain, SeamClip, seam_clip)
 from .latches import ClipLatch, KnuckleHinge, GRIPS

@@ -547,7 +547,7 @@ def test_chamfer_ring(render):
 
 
 def test_snap_pivot(render):
-    pv = ml.SnapPivot(d=5.0, length=2.0, taper=35, fit="free", snap=0.3)
+    pv = ml.SnapPivot(d=5.0, length=2.0, taper=35, fit="free", snap=0.7)
     assert pv.tip_d == pytest.approx(5.0 - 4 * math.tan(math.radians(35)))
     peg = render(pv.peg(), "peg", fn=96)
     r0, r1, h = 2.5, pv.tip_d / 2, 2.0
@@ -564,7 +564,7 @@ def test_snap_pivot(render):
     def man(t):
         return m3.Manifold(m3.Mesh(vert_properties=t.vertices.astype("float32"), tri_verts=t.faces.astype("uint32")))
     assert (man(px) ^ man(sock)).volume() == pytest.approx(0, abs=1e-6)
-    # the slot is narrower than the socket by snap: it holds the peg's root, never its tip
+    # the slot is narrower than the socket by snap: it holds the peg
     def width_at(m, x, z):          # the gap across the slot: section at x, crossings of the line z
         import trimesh
         ys = []
@@ -573,7 +573,9 @@ def test_snap_pivot(render):
                 ys.append(a[1] + (z - a[2]) / (b[2] - a[2]) * (b[1] - a[1]))
         ys = sorted(y for y in ys if -5.9 < y < 5.9)
         return ys[-1] - ys[0]
-    assert width_at(sock, 0.3, -6) == pytest.approx(5.0 + 0.5 - 0.3 - 2 * 0.3 * math.tan(math.radians(35)), abs=0.06)
+    peg_w = 5.0 - 2 * 0.3 * math.tan(math.radians(35))
+    slot_w = width_at(sock, 0.3, -6)
+    assert slot_w == pytest.approx(peg_w - (0.7 - 0.5) / math.cos(math.radians(35)), abs=0.06) and slot_w < peg_w
     with pytest.raises(ValueError):
         ml.SnapPivot(d=2, length=3, taper=35)                     # the taper closes the peg
     with pytest.raises(ValueError):
