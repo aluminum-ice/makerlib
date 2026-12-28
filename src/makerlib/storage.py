@@ -563,7 +563,7 @@ def vase_body(fr, zs, segments=96, vase: bool = True, wall: float | None = None,
     wall      vase=False: the wall's thickness square to the outside, mm (default 1)
     floor     vase=False: the floor's thickness, mm (default 1.2)
     inner     vase=False: your own inside, fr_in(z, phi), instead of the outside moved in by wall
-              (where it isn't a plain offset: a spout's flanks)
+              (where it isn't a plain offset: a spout's flanks), so it takes no wall
     overhang  the steepest the outside may lean from vertical, out or in, degrees, square to the
               wall: each turn is laid on the one below, and past 45 degrees less than about half of
               it is held up, so a steeper outside is refused (a 30 degree bowl is fine; a 60 degree
@@ -588,6 +588,8 @@ def vase_body(fr, zs, segments=96, vase: bool = True, wall: float | None = None,
     if vase and any(v is not None for v in (wall, floor, inner)):
         raise ValueError("wall, floor and inner shape a shelled body: give vase=False (in vase mode the slicer makes the "
                          "wall and the floor)")
+    if wall is not None and inner is not None:
+        raise ValueError("give wall or inner, not both: inner is the inside itself, so wall would be ignored")
     wall, floor = 1.0 if wall is None else wall, 1.2 if floor is None else floor
     phis = [2 * math.pi * i / segments for i in range(segments)] if isinstance(segments, int) else [float(v) for v in segments]
     k = math.tan(math.radians(overhang))

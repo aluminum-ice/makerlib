@@ -326,6 +326,8 @@ def _field(outline2d, border: float, keepouts, keepout_mode, who: str):
     kos, drops, avoids = [], [], []
     for k, mode in zip(keepouts, modes):
         kp = _outline_points(k)
+        if kp is not None and _area(_ccw(kp)) <= 1e-12:
+            raise ValueError("a keepout has no area: give it a width and a height, or leave it out")
         if kp is not None and mode == "drop":
             drops.append(_ccw(kp))
             continue
