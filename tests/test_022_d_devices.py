@@ -7,7 +7,7 @@ import pytest
 from solid2 import cube
 
 import makerlib as ml
-from makerlib.devices import AIRTAG_SIDES, airtag_pocket, airtag_profile, airtag_widest_z
+from makerlib.devices import airtag_pocket, airtag_profile
 from makerlib.patterns import BOTTLE_CAGE_SPACING, WRAP_MOTIFS, hole_pattern, wrap_pattern
 from makerlib.tambour import Tambour
 from makerlib.testing import manifold
@@ -77,13 +77,13 @@ def test_airtag_profile(render):
     pts = airtag_profile()
     assert pts[0] == (0.0, 0.0) and pts[-1][0] == pytest.approx(0) and pts[-1][1] == pytest.approx(8.0)
     widest = max(pts, key=lambda q: q[0])
-    assert widest[0] == pytest.approx(31.9 / 2) and widest[1] == pytest.approx(AIRTAG_SIDES["gen2"]["widest_z"])
-    assert AIRTAG_SIDES["gen1"]["src"].startswith("est")
+    assert widest[0] == pytest.approx(31.9 / 2) and widest[1] == pytest.approx(4.0)
+    assert [z for _, z in pts] == sorted(z for _, z in pts)
+    assert np.array(pts) == pytest.approx(np.array([(r, 8.0 - z) for r, z in reversed(pts)]))     # either side down
     tag = render(ml.lathe(pts), "tag", fn=64)
     assert tag.is_watertight and tag.bounds[1][2] == pytest.approx(8.0)
     big = render(ml.lathe(airtag_profile(fit=0.4)), "big", fn=64)
     assert big.bounds[1][0] == pytest.approx(31.9 / 2 + 0.2, abs=1e-3) and big.bounds[1][2] == pytest.approx(8.4, abs=1e-3)
-    assert airtag_widest_z() + airtag_widest_z(side="back") == pytest.approx(8.0)
     with pytest.raises(ValueError):
         airtag_profile(fit=-1)
 
@@ -101,10 +101,25 @@ def test_airtag_pocket_holds_the_tag_with_its_fit(render):
     tight = render(cube([40, 40, 9]).translate([-20, -20, 0]) - airtag_pocket(9.0, 0.0).translate([0, 0, 9]).scale([0.98, 0.98, 1]),
                    "tight", fn=96)
     assert (manifold(tight) ^ manifold(tag)).volume() > 1
-    shallow = render(airtag_pocket(3.0, side="back"), "shallow", fn=64)
+    shallow = render(airtag_pocket(3.0), "shallow", fn=64)
     assert shallow.bounds[0][2] == pytest.approx(-3.0)             # the tag stands proud of a 3 mm pocket
-    with pytest.raises(ValueError, match="side"):
-        airtag_pocket(5, side="top")
+    with pytest.raises(ValueError, match="depth"):
+        airtag_pocket(0)
+
+
+def test_airtag_outline_is_smooth_and_full():
+    """Design 0023: two domes and a round edge from Apple's 31.9 x 8.0. The outline has no corner (where
+    dome and edge meet it turns no more than along the edge), and a fit grows it square to itself."""
+    pts = airtag_profile(segments=48)[:97]                                   # one side, axis to widest point
+    turns = [math.degrees(math.atan2(d[1] - c[1], d[0] - c[0]) - math.atan2(b[1] - a[1], b[0] - a[0]))
+             for (a, b), (c, d) in zip(zip(pts, pts[1:]), zip(pts[1:], pts[2:]))]
+    assert min(turns) > 0 and max(turns) < 2
+    edge = [math.hypot(r - (31.9 / 2 - 3), z - 4) for r, z in pts[48:]]
+    assert edge == pytest.approx([3.0] * len(edge))
+    grown = airtag_profile(fit=0.4, segments=48)[:97]
+    assert [math.dist((r, z - 0.2), q) for (r, z), q in zip(grown, pts)] == pytest.approx([0.2] * 97)
+    with pytest.raises(ValueError, match="unknown AirTag"):
+        airtag_profile("gen9")
 
 
 # ---------------------------------------------------------------- Tambour handles
