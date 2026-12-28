@@ -86,7 +86,7 @@ No geometry changes: no STL or fingerprint moves. v0.26.2 is output-preserving (
 ## 6. Non-goals
 
 - Backfilling releases for the 13 existing tags.
-- Publishing to PyPI (designs install from the repository, 0001).
+- Publishing to PyPI (designs install from the repository, 0001). *(Lifted by [0028](0028-pypi.md).)*
 - Changing how the openscad designs move between versions (`make makerlib-version` there): it
   already takes an explicit version.
 

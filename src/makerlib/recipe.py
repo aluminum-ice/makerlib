@@ -649,6 +649,11 @@ class Recipe:
         if a.schema:
             print(json.dumps(self.schema(), indent=1, default=str))
             return
+        if a.stl or a.tmf or a.check:     # before any work: a missing OpenSCAD is the first thing to say
+            try:
+                openscad_exe()
+            except RuntimeError as e:
+                ap.error(str(e))
         flags = {n: getattr(a, n) for n in self.spec if getattr(a, n) is not None}
         if a.all_variants:
             if a.params or a.out:
@@ -852,7 +857,10 @@ def _load_params(path, spec):
 def openscad_exe():
     exe = shutil.which("openscad")
     if not exe:
-        raise RuntimeError("openscad not found on PATH")
+        raise RuntimeError(
+            "OpenSCAD isn't installed, or isn't on your PATH: makerlib renders with it, and pip can't install it. "
+            "Debian/Ubuntu: sudo apt install openscad. macOS: brew install --cask openscad. "
+            "Windows and others: https://openscad.org/downloads.html")
     return exe
 
 

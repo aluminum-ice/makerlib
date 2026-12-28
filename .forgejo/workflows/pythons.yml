@@ -1,0 +1,47 @@
+name: Pythons
+
+# The oldest and the newest Python makerlib supports (0028). Test covers 3.13 on every push; these run
+# when pyproject.toml changes, as every release's pull request does.
+on:
+  pull_request:
+    paths:
+    - pyproject.toml
+
+jobs:
+  test:
+    runs-on: docker
+    strategy:
+      matrix:
+        python: ["3.10", "3.14"]
+    container:
+      image: python:${{ matrix.python }}-bookworm
+
+    steps:
+    # Plain git instead of actions/checkout: that action needs Node in the job image.
+    - name: Checkout repository
+      run: |
+        git init -q .
+        git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+        git -c http.extraheader="Authorization: token $TOKEN" \
+          fetch -q --depth 1 origin "$GITHUB_SHA"
+        git checkout -q FETCH_HEAD
+      env:
+        TOKEN: ${{ github.token }}
+
+    - name: Install OpenSCAD
+      run: |
+        apt-get update -q
+        apt-get install -y -q --no-install-recommends openscad
+        openscad --version
+
+    - name: A plain install imports (no extras)
+      run: |
+        python -m venv /tmp/plain
+        /tmp/plain/bin/pip install -q .
+        /tmp/plain/bin/python -c "import makerlib; print('makerlib', makerlib.__version__)"
+
+    - name: Install makerlib and the test tools
+      run: python -m pip install -e ".[mesh]" "pytest==9.2.0"   # pinned: the version the suite is checked against
+
+    - name: Test
+      run: make test
