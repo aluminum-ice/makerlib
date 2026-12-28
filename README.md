@@ -434,6 +434,48 @@ and writes these tables, so they can't drift apart). Blocks that cut are shown c
 <!-- /gallery:release033 -->
 </details>
 
+![0.33: patterns for a flat face: wave fans, tumbling blocks plain and hatched, pinwheels, herringbone, nested corners, waves, hemp leaf, nested hexagons, linked circles, stripes and a zigzag, each raised in orange on a blue plate](docs/images/gallery-surface.png)
+
+`pattern_fill` lays a pattern of lines over a flat face, inside a border and round a label, to engrave,
+raise (in a second colour, as here) or sink between. It refuses lines too close together to print.
+
+```python
+room = square([30, 10]).translate([15, 15])                       # left plain, for a label
+fill = pattern_fill((60, 40), "seigaiha", size=12, line=0.8, border=2, keepouts=[room])
+lid = cube([60, 40, 3]) - fill.cutter.translate([0, 0, 3])
+```
+
+Nine have a name (`line_pattern`). A pattern of your own is a `LinePattern`: the lines of one repeat,
+the two steps `a` and `b` that carry it over the face, and `gap`, how close its lines come.
+Stripes and a zigzag take one line each:
+
+```python
+stripes = LinePattern([[(0, 0), (1, 0)]], a=(1, 0), b=(0, 1), gap=1)
+zigzag = LinePattern([[(0, 0), (0.5, 0.3), (1, 0)]], a=(1, 0), b=(0, 0.35), gap=0.3)
+pattern_fill((60, 40), stripes, size=4, angle=45)                 # diagonal lines, 4 mm apart
+pattern_fill((60, 40), zigzag, size=11)
+```
+
+<details><summary>The code for each pattern</summary>
+
+<!-- gallery:surface -->
+| Block | The code that drew it |
+|---|---|
+| `seigaiha` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'seigaiha', size=14).lines2d), ORANGE, 1)]` |
+| `blocks` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'blocks', size=11).lines2d), ORANGE, 1)]` |
+| `blocks, hatch=4` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), line_pattern('blocks', hatch=4), size=14).lines2d), ORANGE, 1)]` |
+| `pinwheel` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'pinwheel', size=12).lines2d), ORANGE, 1)]` |
+| `herringbone` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'herringbone', size=12).lines2d), ORANGE, 1)]` |
+| `corners` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'corners', size=11).lines2d), ORANGE, 1)]` |
+| `waves` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'waves', size=14).lines2d), ORANGE, 1)]` |
+| `asanoha` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'asanoha', size=12).lines2d), ORANGE, 1)]` |
+| `kikko` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'kikko', size=13).lines2d), ORANGE, 1)]` |
+| `shippo` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'shippo', size=10).lines2d), ORANGE, 1)]` |
+| `LinePattern: stripes` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), LinePattern([[(0, 0), (1, 0)]], a=(1, 0), b=(0, 1), gap=1), size=4, angle=45).lines2d), ORANGE, 1)]` |
+| `LinePattern: a zigzag` | `[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), LinePattern([[(0, 0), (0.5, 0.3), (1, 0)]], a=(1, 0), b=(0, 0.35), gap=0.3), size=11).lines2d), ORANGE, 1)]` |
+<!-- /gallery:surface -->
+</details>
+
 ## Putting blocks together
 
 A part is usually a few **solids added together**, minus a few **cutters**. The bracket at the top
@@ -705,6 +747,7 @@ the tag in every `pyproject.toml`, reinstall each design's environment, rebuild 
 | `screws` | `screw_hole(size, depth, fit=free/grip/insert, head=counterbore/countersink/none, teardrop=)` (`teardrop="-y"` points the hole and its counterbore toward the side that will be up, for a screw lying down), `screw_slot`, `nut_trap`, `bolt_length(size, grip)` (the shortest standard bolt for a grip, with its nut), `head_fits(size, bore)` (does the head, and the driver, go down a cup or socket: for a rule), the screw table (M2 to M5, #8, #10, #12); the table runs M1 to M5 (M1 to M1.6 for small boards: no insert size); `head="hex"/"button"/"socket"`, `sink=`, `security="pin-hex"/"pin-torx"`, `hex_head`, `head_size`, M6 | per-project `screw()` helpers |
 | `layout` | `place`, `corners`, `grid`, `line`, `polar`, `mirror_copy`, `row` (n items with walls between them and at the ends: positions and total length); `hex_grid` (honeycomb centres and neighbours); `orient` (turn a part modelled along +z to point along another axis; in `hinges` up to 0.22, still imported from there) | hand-unrolled placement loops; `n*item + (n+1)*gap` in `zippo`, `coin_battery_box`, `keycap_tray` |
 | `patterns` | `hole_pattern("pi_b" / "pi_zero" / "drive_2_5" / "fan_30" / "fan_40" / "bambu_h2_exhaust" / (dx, dy))`, `standoffs`, `perforation(outline2d, hole=hex/round/slot, size, web, angle, border, keepouts, partial)`: a hole field clipped to an outline inset by a border, minus keep-outs, with its hole count and open-area fraction (hexagons from `regular_polygon_points`); `perforation(keepout_mode="clip"\|"drop"\|"avoid")`, or one mode per keep-out; `hole_pattern("bottle_cage")` (2 × M5, 64 apart), `wrap_pattern` (scales, ribs, diamonds, dimples wrapped on a body, filled to 45° underneath); opt-in, faster, a different mesh: `Perforation.plate(outline2d, t=)` (the perforated plate cut in 2D and extruded once) and `perforation(depth=)`, `wrap_pattern(inner=, floor=)` (a cavity built into the same polyhedron instead of cut out); `radial_solid(fr, zs)` (a solid round the z axis whose radius changes with height and direction, one polyhedron: a cup with a pour spout, a lobed knob); `kumiko(outline2d, pattern="asanoha"\|"triangle", side, bar, angle, fit=None\|"x"\|"y")` (0.26: a kumiko lattice cut through a plate, every bar the same width, returning a `Perforation`; `fit` snaps whole cells to the field's edges) | Pi and fan hole patterns typed into many files; the Fluval covers' hand-placed hex fields |
+| `surface` | `pattern_fill(outline2d, pattern, size, line, angle, border, origin, keepouts, depth, min_web)`: a pattern of lines over a flat face: `.cutter` engraves the lines, `.cells_cutter` sinks what is between them, `.lines2d` / `.cells2d` to raise or colour; refuses a land or line under `min_web`; `line_pattern(name, options)` for the ready-made ones (`LINE_PATTERNS`: `seigaiha`, `blocks` with `hatch=`, `pinwheel`, `herringbone`, `corners`, `waves`, `asanoha`, `kikko`, `shippo`); `LinePattern(lines, a, b, gap)` for your own | new: `perforation` and `kumiko` cut holes through, `wrap_pattern` textures round bodies |
 | `features` | `port_cutout("usb_c" ...)`, `window`, `tube_window` (rectangular windows through a tube's wall, one side or straight across: the catches a snap clip's tabs spring into), `rounded_cutout` (a box cutter with rounded edges along the axis it exits through: a radius per corner or `corners="top"`, and `span` to round only the stretch through a wall), `vent_slots` (2D-first since 0.24: the slots unioned in 2D and extruded once, much faster, the same shape), `bore` (a round hole right through along x, y or z, with overshoot, `overshoot=` per end; `teardrop=True` for one lying down), `recess` (a pocket down from a top surface, or a clean through-cut when it is as deep as the part; `dome=` gives a round one a spherical floor, a cradle for a domed object), `label` (raised or engraved text, Liberation Sans by default), `ring_slot` (a slot round a tube's wall: a bolt through a pole turns between its ends), `arc_scale` (a dial's ticks and numbers along an arc, reading outward, engraved or raised; 2D-first, as vent_slots'), `label_2d` (a label's 2D outline), `pull_handle` (a 45° pull handle with finger pockets, printable standing out of a wall), `support_wedge` (a printable ramp under a knob or boss, or under any convex section); `label(chamfer=)` (45° text edges); `PegKnob` / `peg_knob` (a knob with alignment pegs and their holes); `pole_bore(d, depth, fit, end=open/flat/cone, teardrop_up, cap, lead)` (the socket a pole slides into; a cone roofs one printed mouth down, a teardrop one lying down; `lead` chamfers the mouth) and `pole_interface` (in `clips` up to 0.22, still imported from there); `recess(draft=)` (sloped walls), `PegKnob(back=, tip_style="dome")` | inline connector cubes, `vent()` copies; `rotate([90,0,0])(cylinder(...))` side holes (12 V boxes); starlink's slots of 91 cylinders and its Mac-only label font; round pockets subtracted by hand; text added in the slicer (`xtool`); the SciFi crates' handles, the Hive drawer's wedge |
 | `storage` | `profile_tray(profile2d, length, wall, floor, end_t, side_h, dividers, divider_t)`: an open-top bin or drawer from its end view (octagon, hexagon, chamfered square): full end plates and cross dividers, side walls trimmed where the pocket stops widening, dividers evenly or at given positions; `DrawerFit(profile2d, depth, fit, lead_in, stop, recess)`: a drawer and its carcass cavity from one profile (the fit, a 45° lead-in along the polygon, a back-stop lip, a recessed front), `.seat()`, `.interface()`; `hex_profile`; `profile_tray(straight=)`, `DrawerFit(stop_chamfer=)`, `.drawer_offset`; `KeyedModule` (a carcass that tiles, keyed on every face, its cavity and drawer from `DrawerFit`), `SpineTray` / `spine_tray` / `spine_bin` (a drawer with a spine the bins hang on), `cell_tray` (compartment inserts); `cell_tray(corner_r=)` (rounded cells; its facets from their size), `Nesting` (how tapered cups stack and whether they wedge: refuses a self-locking taper without `lift` unless `lock=True`), `vase_body` (a cup or pot from its outside: solid for vase mode, or hollowed) | hand-built bins and slots in the SciFi crates, Hive drawer and Modular Drawers |
 | `threads` | `Thread(d, pitch, length, fit, angle, lead)`: `.rod(lead=)` and `.bore(mouth=)`, a threaded rod and the hole it screws into, made from the same numbers so they mesh; ISO 60° or `"printable"` 45° flanks; 45° lead-in chamfers so a cap starts straight; `.interface()`; `starts=` / `lead_per_turn=` (multi-start), `profile="round"|"sine"`, `depth=`, `phase=`, `hand=`, `.rest_angles(z)` (where a cap comes to rest, one angle per start); `profile="polygon", tooth=[(x, y), ...]` (any tooth section twisted along the lead); `tooth_width=`, `backlash=`, `bore_mode="scale"`, `arc=` partial lugs, `.report()` (engagement, backlash, steepest flank) | BOSL2's `threaded_rod` (`airtag`), which needed BOSL2 installed where OpenSCAD could find it; the knurled twist container's 6-start rounded thread |
