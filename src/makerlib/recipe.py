@@ -397,22 +397,30 @@ class Recipe:
         self._interface_parts.append(part)
         return fn_or_dict
 
-    def service(self, environment: str | None = None, moulded_as: str | None = None, part: str | None = None):
+    def service(self, environment: str | None = None, moulded_as: str | None = None, part: str | None = None,
+                colour: str | None = None):
         """Where the parts will be used, for their material reports (docs/design/0011): a service
         environment (makerlib.plastics.ENVIRONMENT_NAMES: "indoors", "car interior", "outdoors",
         "bathroom", "dishwasher", "aquarium", "freezer", "printer chamber"), and the moulded plastic the original was likely made of
         (makerlib.plastics.MOULDED_NAMES: "acetal", "nylon 6, dry", "ABS", "PC", ...), for the whole
-        recipe or, with part=, for one part. Unknown names are refused with the known ones. It
+        recipe or, with part=, for one part. colour ("black" for any dark one, "mid", "white") sets
+        how hot a part gets in direct sun (0035). Unknown names are refused with the known ones. It
         changes no check and no geometry: the report advises, the recipe's material decides.
 
             r.service(environment="car interior", moulded_as="acetal")
             r.service(part="spring", environment="indoors")      # one part elsewhere
+            r.service(environment="outdoors", colour="white")    # 55 C in the sun, a black part 80
         """
         decl = {}
         if environment is not None:
             decl["environment"] = _plastics().environment(environment)
         if moulded_as is not None:
             decl["moulded_as"] = _plastics().moulded(moulded_as)
+        if colour is not None:
+            decl["colour"] = _plastics().colour(colour)
+            env = decl.get("environment")
+            if env and _plastics().ENVIRONMENTS[env]["sun"] != "yes":
+                raise ValueError(f"r.service(colour=...) is for direct sun (outdoors): {env!r} has none")
         if part is None:
             self._service.update(decl)
         else:
@@ -428,6 +436,7 @@ class Recipe:
             raise ValueError(f"r.service(part=...): no part {', '.join(map(repr, unknown))} in this recipe "
                              f"(its parts: {', '.join(self.parts)})")
         return {"environment": self._service["environment"], "moulded_as": self._service["moulded_as"],
+                **({"colour": self._service["colour"]} if self._service.get("colour") else {}),
                 "parts": {k: dict(v) for k, v in self._service["parts"].items()}}
 
     def material_report(self, parts=None, **overrides) -> dict:
@@ -583,6 +592,7 @@ class Recipe:
                 "interfaces_at_defaults": self.interfaces(self.defaults()), "fits": _fit.fits(),
                 "materials": _fit.materials(), "default_material": _fit.material_name(None),
                 "service": {**self.service_info(), "environments": list(_plastics().ENVIRONMENT_NAMES),
+                            "colours": list(_plastics().COLOURS),
                             "moulded": list(_plastics().MOULDED_NAMES)}}
 
     # ---------- command line ----------
