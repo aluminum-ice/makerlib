@@ -108,3 +108,4 @@ commit lists the docs it implements.
 | 0038 | [Loads that stay on](0038-loads-that-stay-on.md) | Proposed | – | A plastic's stiffness after six weeks under a load, for sag and for a spring held bent: ABS/ASA 61 %, PC 79 %, others from a test print |
 | 0039 | [PLA under water](0039-pla-under-water.md) | Proposed | – | A material report rules PLA out where a part stays bent in an aquarium: loaded PLA cracks slowly under water |
 | 0040 | [Loads carried many times](0040-loads-carried-many-times.md) | Proposed | – | The margin a load on PLA needs grows with how often it is carried: 2.5 at 1,000 times, 5.8 at 100,000, 10 at 2 million |
+| 0041 | [The force that shuts a seal](0041-seal-force.md) | Proposed | – | What it takes to squeeze a soft silicone foam cord by a quarter, as a range to share among a lid's latches |

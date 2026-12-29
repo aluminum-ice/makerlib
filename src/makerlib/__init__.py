@@ -28,7 +28,7 @@ Modules
             your own, hard stop
   screws    screw_hole (countersunk, button, socket or hex heads; pin-hex/pin-Torx security; slot_to= a slot), nut_trap,
             bolt_length, head_fits, head_pocket (the pocket a head gets) and the screw table
-  seals     ORingGland (face/piston/rod O-ring grooves with a hard stop), FlatGasket, oring/pick_ring (AS568, ISO 3601-1)
+  seals     ORingGland (face/piston/rod O-ring grooves with a hard stop), FlatGasket, foam_force, oring/pick_ring (AS568, ISO 3601-1)
   cords     cord sizes, cord_hole, cord_tunnel, bail
   layout    place, corners, grid, line, polar, mirror_copy, row (n items with walls between), hex_grid, orient
             (turn a part modelled along +z to another axis)
@@ -110,7 +110,7 @@ from .features import (port_cutout, port_size, window, tube_window, rounded_cuto
 from .storage import (profile_tray, DrawerFit, FIT_SIDES, cell_tray, Nesting, vase_body)
 from .threads import Thread, ThreadClick, thread_depth, THREAD_ANGLES, THREAD_ENDS, THREAD_PROFILES, BORE_MODES
 from .bayonet import Bayonet
-from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G, GLAND_KINDS, PRESSURES
+from .seals import ORing, ORingGland, FlatGasket, foam_force, oring, pick_ring, stretch_thinning, AS568, ISO3601_G, GLAND_KINDS, PRESSURES
 from .cords import CORDS, cord_d, bundle_d, cord_hole_d, cord_hole, cord_tunnel, bail, cord_interface
 from .knurl import knurl, knurl_aligned, knurl_offsets, knurl_lead, KNURL_KINDS
 from .devices import (AIRTAGS, airtag, FLIPPER_ZERO, FLIPPER_WIFI_DEVBOARD, RASPBERRY_PI_4B, DEVICES, device,
