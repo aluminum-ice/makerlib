@@ -24,6 +24,8 @@ __all__ = ["Source", "SOURCES", "get", "entries", "READ"]
 
 READ = "2026-12-13"
 """When the research for 0011 read the documents (and found every link current)."""
+READ_LOADS = "2026-12-29"
+"""When the research for 0033 and the docs after it read theirs."""
 
 STRAIN_COUPON = "https://git.3ntropy.io/aluminum-ice/makerlib/src/branch/main/examples/strain_coupon"
 
@@ -56,9 +58,9 @@ class Source:
         return out
 
 
-def _s(slug, ids, issuer, title, url, edition="", also=(), copy=False, note="", archived=""):
+def _s(slug, ids, issuer, title, url, edition="", also=(), copy=False, note="", archived="", read=READ):
     return Source(slug, tuple(ids), issuer, title, url, edition, tuple(tuple(a) for a in also), copy, note,
-                  READ, archived)
+                  read, archived)
 
 
 _LIST = [
@@ -350,6 +352,10 @@ _LIST = [
        edition="2025-11-14", also=[], copy=False,
        note="the H2 series' heated chamber; Bambu support calls the 70 °C some H2C printers reach a defect"),
 
+    # 0033 on: loads
+    _s("amesweb-flat-bar-fillet", [], "AMES Web", "Opposite shoulder fillets in a stepped flat bar (Peterson's formula)",
+       "https://amesweb.info/stress-concentration-factor-calculator/shoulder-fillets-in-flat-bar.aspx",
+       note="after Pilkey, Peterson's Stress Concentration Factors (2005), which wasn't read", read=READ_LOADS),
 ]
 
 SOURCES: dict[str, Source] = {s.slug: s for s in _LIST}

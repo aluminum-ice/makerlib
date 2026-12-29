@@ -21,8 +21,9 @@ tables, so it can be made again for any build:
     report(record)                       # {"parts": {part: ...}, "sources": {slug: ...}}
     python -m makerlib.plastics stl/*.build.json      # writes stl/<stem>.materials.md per part
 
-A report never fails a build, and nothing here changes a check or a mesh. Strength under load,
-fatigue life in cycles, impact and chemical resistance aren't modelled; a report says so.
+A feature that carries a load the recipe declared (flex.check_load) is compared by its stress and each
+plastic's strength (0033). A report never fails a build, and nothing here changes a check or a mesh.
+Fatigue life in cycles, impact and chemical resistance aren't modelled; a report says so.
 
 This module uses only the standard library and makerlib.fit / makerlib.sources, so the
 documentation check can run without makerlib's dependencies (tools/materials_doc_check.py).
@@ -162,8 +163,8 @@ PRINTED = {
     },
 }
 _FIT_NAME = {"ABS": "ABS/ASA", "ASA": "ABS/ASA", "TPU 95A": "TPU"}     # PRINTED name -> fit's
-NOT_MODELLED = ("Strength under load (brackets, shelves), fatigue life in cycles, impact and chemical resistance "
-                "aren't modelled.")
+NOT_MODELLED = ("Strength is compared only for a load the recipe declares; fatigue life in cycles, impact and chemical "
+                "resistance aren't modelled.")
 TPU_NOTE = ("TPU's limits mark where the small-deflection beam formulas stop being accurate, not where it fails, "
             "and it is about 100 times softer than the others: a TPU part only suits one meant to be soft")
 
@@ -358,7 +359,8 @@ def _table(record: dict) -> dict:
                      "repeated": float(lim.get("repeated", o.get("repeated", rep))),
                      "across": float(lim.get("across", o.get("across", across))),
                      "modulus": float(o.get("modulus", _fit._MODULUS[name][0])),
-                     "calibrated": {k for k in ("once", "repeated", "across", "modulus") if k in o}}
+                     "over": o,
+                     "calibrated": {k for k in ("once", "repeated", "across", "modulus", "strength", "strength_across") if k in o}}
     return out
 
 
@@ -386,7 +388,7 @@ def _num(x: float) -> str:
 
 def _result(strain: float, limit: float | None, use: str, motion: dict | None) -> dict:
     """{headroom, verdict, safe}: the share of the limit left, "21 %" or "breaks" (once) /
-    "fatigues" (repeated) over it, and how far the motion may go (value x limit / strain)."""
+    "fatigues" (repeated) / "too weak" (load) over it, and how far the motion may go (value x limit / strain)."""
     if limit is None:
         return {"headroom": None, "verdict": "not stated", "safe": None}
     if strain <= 0:
@@ -395,7 +397,7 @@ def _result(strain: float, limit: float | None, use: str, motion: dict | None) -
     safe = None
     if motion and isinstance(motion.get("value"), (int, float)):
         safe = round(motion["value"] * limit / strain, 4)
-    verdict = _pct(h) if h >= -1e-12 else ("breaks" if use == "once" else "fatigues")
+    verdict = _pct(h) if h >= -1e-12 else {"once": "breaks", "load": "too weak"}.get(use, "fatigues")
     return {"headroom": round(h, 4), "verdict": verdict, "safe": safe, "limit": round(limit, 6)}
 
 
@@ -420,9 +422,10 @@ def _flex_rows(entry: dict, table: dict) -> dict:
     use, built_layers = entry.get("use") or "repeated", entry.get("layers") or "along"
     motion = entry.get("motion")
     load = entry.get("driven") == "load"
+    stress = entry.get("load")                         # checked by its stress (0033; not in older records)
     yielding = entry.get("regime") == "yielding"
     out = {k: entry.get(k) for k in ("block", "id", "what", "part", "parts", "strain", "limit", "material", "use",
-                                     "layers", "regime", "driven", "modulus_mpa", "motion", "held") if entry.get(k) is not None}
+                                     "layers", "regime", "driven", "modulus_mpa", "load", "motion", "held") if entry.get(k) is not None}
     out.setdefault("use", use)
     out.setdefault("layers", built_layers)
     printed = []
@@ -430,6 +433,13 @@ def _flex_rows(entry: dict, table: dict) -> dict:
         row = {"material": name, "confidence": {}, "sources": []}
         for layers in ("along", "across"):
             limit = t[use] * (t["across"] if layers == "across" else 1.0)
+            takes = _fit._strength(name, layers, stress["how"], {name: t["over"]}) if stress else None
+            if takes is not None:                      # as strains, so that a stiffer plastic's motion is right too
+                row[layers] = _result(_strain_in(entry, t["modulus"]), takes / stress["needs"] / t["modulus"], "load", motion)
+                key = "strength" if layers == "along" else "strength_across"
+                row["confidence"][layers] = "calibrated" if key in t["calibrated"] else "starting point"
+                row["sources"] += [s for s, _ in _fit._STRENGTH[name][stress["how"], layers][1]]
+                continue
             if yielding:
                 ok = name in HINGE_MATERIALS
                 row[layers] = {"headroom": None, "safe": None,
@@ -531,7 +541,11 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
     if any(f.get("use") == "repeated" for f in flex):
         notes.append(note("Moulded and filled repeated limits are 60 % of once (Bayer); " + REPEATED_RATIO.note + ".",
                           REPEATED_RATIO.slugs + [s for s, _ in _STRICTER]))
-    if any(f.get("driven") == "load" for f in flex):
+    if any(f.get("load") for f in flex):
+        notes.append(note(f"A load is compared by its stress: the lowest strength a maker gives for printed bars, over {_fit.MARGIN:g}, or "
+                          f"{_fit.MARGIN_HELD:g} for a load that stays on. The headroom is what is left after that margin.",
+                          [s for s, _ in _fit._LOAD_CITES["margin"]]))
+    if any(f.get("driven") == "load" and not f.get("load") for f in flex):
         notes.append(note("Load-driven rows are scaled by stiffness: the strain times the built material's modulus "
                           "over each material's."))
     if env_rows:
@@ -557,7 +571,7 @@ def _recommend(flex: list, env_rows: list) -> dict:
             row = next(r for r in f["printed"] if r["material"] == fit_name)
             res = row[f["layers"]]
             h = res["headroom"]
-            if res["verdict"] in ("breaks", "fatigues", "cracks within a few folds"):
+            if res["verdict"] in ("breaks", "fatigues", "too weak", "cracks within a few folds"):
                 fails.append(f"{f.get('what') or f.get('block')} {res['verdict']}")
             if h is not None:
                 worst = h if worst is None else min(worst, h)
@@ -673,19 +687,21 @@ def markdown(part_report: dict, record: dict | None = None) -> str:
     for f in r["flex"]:
         lines.append(f"## {f.get('what') or f.get('block')}")
         lines.append("")
+        ld = f.get("load")
         how = [f"`{f.get('block')}`" + (f" ({f['id']})" if f.get("id") else ""),
-               f"strain {100 * float(f.get('strain') or 0):.2f} %",
-               "flexed once" if f["use"] == "once" else "flexed again and again",
+               *([f"{ld['stress_mpa']:g} MPa, {ld['how']}", f"a margin of {ld['margin']:g} (it needs {ld['needs']:g})"] if ld else
+                 [f"strain {100 * float(f.get('strain') or 0):.2f} %",
+                  "flexed once" if f["use"] == "once" else "flexed again and again"]),
                f"designed {f['layers']} the layers"]
         if f.get("material"):
             how.append(f"built for {f['material']}")
         if f.get("motion"):
             m = f["motion"]
             how.append(f"{m['what']} {_num(m['value'])} {m['unit']}")
-        if f.get("driven") == "load":
+        if f.get("driven") == "load" and not ld:
             how.append("load-driven: scaled by stiffness")
         if f.get("held"):
-            how.append("stays bent in use")
+            how.append("the load stays on" if ld else "stays bent in use")
         if f.get("regime") == "yielding":
             how.append("a yielding hinge: rated by whether the plastic folds")
         lines += ["; ".join(how) + ".", ""]
@@ -814,6 +830,23 @@ def doc() -> str:
         for k in ("once", "repeated", "across", "modulus"):
             c = use(Cited(None, _fit._CITES[name][k]), f"fit: {name} {k}")
             L.append(f"- {k}: {_cite_md(c)}")
+        L.append("")
+    L += ["## Printed: strength (makerlib.fit)", "",
+          "What a part that carries a load is checked against (`fit.strength`, `flex.check_load`, design "
+          "[0033](design/0033-strength-under-a-load.md)): the stress printed test bars broke or yielded at, MPa, the lowest a maker "
+          f"gives. A build allows it divided by {_fit.MARGIN:g}, or by {_fit.MARGIN_HELD:g} for a load that stays on: "
+          + _cite_md(use(Cited(None, _fit._LOAD_CITES["margin"]), "flex: the margin under a load")) + ". A sharp corner's factor "
+          "(`flex.fillet_factor`): " + _cite_md(use(Cited(None, _fit._LOAD_CITES["fillet_factor"]), "flex: fillet_factor")) + ". "
+          "Bars are solid, printed slowly and tested at about 23 °C; nylon is given wet. TPU bends without breaking and has none. "
+          "Prusa's own test of the bond between layers gives less than any of these: PLA 17, PETG 18, ASA 11.", "",
+          "| Material | Bent, along | Bent, across | Pulled, along | Pulled, across |", "| --- | --- | --- | --- | --- |"]
+    order = [(h, la) for h in _fit.HOW for la in _fit.LAYERS]
+    for name, s in _fit._STRENGTH.items():
+        L.append(f"| {name} | " + " | ".join(f"{s[k][0]:g}" for k in order) + " |")
+    L.append("")
+    for name, s in _fit._STRENGTH.items():
+        L += [f"**{name}.**", ""]
+        L += [f"- {h}, {la}: {_cite_md(use(Cited(None, s[h, la][1]), f'fit: {name} strength'))}" for h, la in order]
         L.append("")
     L += ["## Moulded: snap-fit strain limits", "",
           "`once` is the lowest value a read primary source gives for an unfilled, general-purpose grade; "

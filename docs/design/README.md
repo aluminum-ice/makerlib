@@ -100,3 +100,4 @@ commit lists the docs it implements.
 | 0030 | [Release notes give the PyPI install line](0030-notes-install-from-pypi.md) | Implemented | v0.34.2 | A stable release's notes say pip install first, then the repository's tag; a beta's still pin the tag |
 | 0031 | [Bayonet: a lid that drops on, twists and locks](0031-bayonet.md) | Proposed | – | Bayonet(d): lugs and sloped tracks that draw a lid down, a stop, and a click checked for strain |
 | 0032 | [Line patterns round a body, a plain honeycomb, and surfaces in the review brief](0032-line-patterns-round-a-body.md) | Proposed | – | wrap_pattern takes the line patterns, without a seam; kikko with one ring; the brief for new blocks looks at surfaces too |
+| 0033 | [Strength under a load](0033-strength-under-a-load.md) | Proposed | – | A part that carries a load is checked by its stress against printed bars' strength, with a margin of 2, or 4 for a load that stays on |

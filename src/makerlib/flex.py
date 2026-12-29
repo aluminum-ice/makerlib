@@ -28,6 +28,8 @@ calibrate the limit (examples/strain_coupon), which takes the rest in.
                       at its middle (a lid on a tag)
   torsion             a rod or a blade twisted (a spindle), by an angle or a torque;
                       torsion_torque: the torque at a shear stress
+  bend_stress         moment / section: the stress (MPa) a moment puts in a section, with its
+                      root's corner (fillet_factor), for check_load
   path_spring         any thin spring drawn as a path of lines and arcs (a folded spring, a hook,
                       a wave), its end pushed: the strain and the stiffness; path_spring_shape: where
                       it goes
@@ -40,7 +42,10 @@ material table's Young's modulus, a starting point a fit profile can set). The o
 deflection, which needs none.
 
 The limits come from makerlib.fit: strain_limit(material, use, layers), the material table, and a
-fit profile's strain section (calibration). A strain over its limit is refused with a
+fit profile's strain section (calibration). Those limits are for a part pushed a set distance: a snap, a spring.
+A part that carries a LOAD is checked by its stress instead (check_load, 0033): against what
+printed test bars break at (makerlib.fit.strength), with a margin of 2, or 4 for a load that stays
+on. A strain from a load-taking formula goes to that check by itself. A strain over its limit is refused with a
 message that says what to change; the blocks report their
 numbers in their interface() with report(), which the build record's `flex` section collects.
 A flexing block is a Flexing (a dataclass base with the limit's fields, max_strain, material, use
@@ -64,13 +69,15 @@ import math
 import weakref
 from typing import ClassVar
 
-from .fit import LAYERS, USES, material_name, strain_limit
+from .fit import LAYERS, MARGIN, MARGIN_HELD, USES, material_name, strain_limit
+from .fit import strength as _strength
 from .fit import modulus as _modulus
 
 __all__ = ["cantilever", "tapered_cantilever", "cantilever_sections", "gusset_cantilever",
            "cantilever_on_arm", "cantilever_load", "pulled_ring",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
-           "film_bend", "path_spring", "path_spring_shape", "deflection_for", "check_strain", "Flexing",
+           "film_bend", "path_spring", "path_spring_shape", "deflection_for", "check_strain", "bend_stress", "fillet_factor",
+           "check_load", "MARGIN", "MARGIN_HELD", "Flexing",
            "report", "record", "strain_limit", "USES", "LAYERS", "motion"]
 
 
@@ -78,16 +85,22 @@ class _Loaded(float):
     """A strain worked out from a load (cantilever_load, pulled_ring, torsion(torque=)): a float,
     with the Young's modulus (MPa) it was divided by. A check made with one records it as
     load-driven (driven "load", modulus_mpa), so a material report can scale it by
-    E_built / E_material for another material. Arithmetic on it gives a plain float."""
+    E_built / E_material for another material. Arithmetic on it gives a plain float.
+    how: "bent", or "pulled" where the stress is to be held against bars that were pulled."""
     modulus: float
+    how: str
 
-    def __new__(cls, value: float, modulus: float):
+    def __new__(cls, value: float, modulus: float, how: str = "bent"):
         obj = super().__new__(cls, value)
-        obj.modulus = float(modulus)
+        obj.modulus, obj.how = float(modulus), how
         return obj
 
     def __reduce__(self):
-        return (_Loaded, (float(self), self.modulus))
+        return (_Loaded, (float(self), self.modulus, self.how))
+
+    @property
+    def stress(self) -> float:
+        return float(self) * self.modulus
 
 
 def motion(value: float, what: str, unit: str = "mm") -> dict:
@@ -617,7 +630,7 @@ def torsion(twist: float | None = None, length: float | None = None, d: float | 
             raise ValueError("torsion takes a twist and its length, or a torque, not both")
         _torsion_section(d, d_in, b, t)
         E = _stiffness(modulus, material)
-        return _Loaded(math.sqrt(3) * abs(torque) / torsion_torque(1.0, d, d_in, b, t) / E, E)
+        return _Loaded(math.sqrt(3) * abs(torque) / torsion_torque(1.0, d, d_in, b, t) / E, E, "pulled")
     if twist is None or length is None:
         raise ValueError("torsion needs twist (degrees) and length (mm), or torque= (N mm)")
     if modulus is not None or material is not None:
@@ -797,10 +810,84 @@ def _check(what: str, strain: float, limit: float, fix: str, material=None, use=
     raise ValueError(_over(what, strain, limit, fix, material, use, layers, explicit))
 
 
-def _block_limit(block) -> float:
-    """A flexing block's limit: its max_strain if given, else strain_limit(material, use, layers)."""
+# ---------------------------------------------------------------- a load: stress and strength
+def fillet_factor(t: float, r: float) -> float:
+    """How many times more a corner of radius r is stressed than the bar beside it: a bar t thick
+    (in the direction it bends) standing on something much wider, a fillet r on both sides of its
+    root. Peterson's formula for a stepped bar in bending (at a step of 20 radii); a finite-element check agrees within 4 %
+    for r / t from 0.05 to 0.3. A corner drawn sharp prints at about 0.1 to 0.2: it is never 0.
+
+        fillet_factor(1.6, 0.5)      # 1.4
+        fillet_factor(1.6, 0.15)     # 2.0
+    """
+    _positive(t=t, r=r)
+    s = math.sqrt(20.0)
+    x = 40 * r / (t + 40 * r)
+    c = (1.058 + 1.002 * s - 0.76, -3.652 + 1.639 * s - 8.72, 6.170 - 5.687 * s + 23.5, -2.558 + 3.046 * s - 14.02)
+    return max(1.0, c[0] + x * (c[1] + x * (c[2] + x * c[3])))
+
+
+def bend_stress(moment: float, t: float | None = None, w: float | None = None, wall: float | None = None, *,
+                d: float | None = None, d_in: float = 0.0, root_r: float | None = None) -> float:
+    """The peak stress (MPa) that a bending moment (N mm: the force times its distance) puts in a section:
+    a rectangle t thick in the direction it bends and w wide, or a round d (a tube: d_in, its bore).
+    wall: count only the rectangle's walls, that thick, and not its sparse infill (three 0.45 mm lines:
+    1.35). root_r: the fillet at the root, for the peak in its corner (fillet_factor); None leaves the
+    corner out, for a section away from one.
+
+        bend_stress(20 * 40, t=4, w=10)                 # 30 MPa: 20 N, 40 mm out on a 10 x 4 bar
+        bend_stress(2100, t=20, w=19.5, wall=1.35)
+    """
+    if (d is None) == (t is None and w is None):
+        raise ValueError("bend_stress takes a rectangle (t and w) or a round section (d, and d_in for a tube)")
+    if d is not None:
+        if wall is not None:
+            raise ValueError("wall is for a rectangle: give a round's walls as d_in")
+        _positive(d=d)
+        if not 0 <= d_in < d:
+            raise ValueError("a tube's bore d_in must be 0 to less than d")
+        z, deep = math.pi * (d ** 4 - d_in ** 4) / (32 * d), d
+    else:
+        if t is None or w is None or d_in:
+            raise ValueError("a rectangle needs both t (its thickness, in the direction it bends) and w (its width), and no d_in")
+        _positive(t=t, w=w)
+        if wall is not None:
+            _positive(wall=wall)
+        inside = 0.0 if wall is None else max(0.0, w - 2 * wall) * max(0.0, t - 2 * wall) ** 3
+        z, deep = (w * t ** 3 - inside) / (6 * t), t
+    return abs(moment) / z * (1.0 if root_r is None else fillet_factor(deep, root_r))
+
+
+def _load(block, strain) -> dict | None:
+    """What a load-driven strain is checked by (0033): {stress, strength, margin, needs, how}, or None where the strain
+    limit stands (a deflection, a max_strain given outright, a plastic with no strength: TPU)."""
+    if not isinstance(strain, _Loaded) or getattr(block, "max_strain", None) is not None:
+        return None
+    takes = _strength(getattr(block, "material", None), getattr(block, "layers", "along"), strain.how)
+    if takes is None:
+        return None
+    return {"stress": strain.stress, "strength": takes, "margin": takes / strain.stress if strain.stress else math.inf,
+            "needs": MARGIN_HELD if getattr(block, "held", False) else MARGIN, "how": strain.how}
+
+
+def _check_strength(what: str, load: dict, fix: str, material, layers: str) -> None:
+    """Refuse a stress with too little margin (check_load)."""
+    if load["stress"] * load["needs"] <= load["strength"] * (1 + 1e-9):
+        return
+    held = "a load that stays on" if load["needs"] == MARGIN_HELD else "a load"
+    raise ValueError(f"{what} would carry {load['stress']:.1f} MPa. Printed {material_name(material)} breaks at {load['strength']:g} "
+                     f"{load['how']} {layers} the layers: a margin of {load['margin']:.1f}, and {held} needs {load['needs']:g}: "
+                     f"{fix}, a lighter load, a stronger material, or a strength from your own test print (a fit profile's strain section)")
+
+
+def _block_limit(block, strain=None) -> float:
+    """A flexing block's limit: its max_strain if given, else strain_limit(material, use, layers); for a
+    strain that a load put there, the strain at the most stress it may carry (_load)."""
     if getattr(block, "max_strain", None) is not None:
         return float(block.max_strain)
+    load = _load(block, strain)
+    if load is not None:
+        return load["strength"] / load["needs"] / strain.modulus
     return strain_limit(getattr(block, "material", None), getattr(block, "use", "repeated"),
                         getattr(block, "layers", "along"))
 
@@ -854,6 +941,11 @@ def _how(block, strain, motion=None) -> dict:
     out = {}
     if isinstance(strain, _Loaded):
         out["driven"], out["modulus_mpa"] = "load", round(strain.modulus, 3)
+        load = _load(block, strain)
+        if load is not None:
+            out["load"] = {"stress_mpa": round(load["stress"], 2), "strength_mpa": round(load["strength"], 2),
+                           "margin": None if math.isinf(load["margin"]) else round(load["margin"], 2), "needs": load["needs"],
+                           "how": load["how"]}
     elif getattr(block, "DRIVEN", "deflection") == "load":
         out["driven"] = "load"
         out["modulus_mpa"] = round(_modulus(None if getattr(block, "material", None) is None else block.material), 3)
@@ -885,6 +977,10 @@ def _check_block(block, kind: str, what: str, strain: float, fix: str, motion: d
     with _check() when over. kind is the block's interface type ("snap-hook"); motion: what the
     strain was worked out from (default the block's motion(), if it has one)."""
     record(block, kind, what, strain, motion)
+    load = _load(block, strain)
+    if load is not None:
+        _check_strength(what, load, fix, getattr(block, "material", None), getattr(block, "layers", "along"))
+        return
     _check(what, strain, _block_limit(block), fix, getattr(block, "material", None), getattr(block, "use", "repeated"),
            getattr(block, "layers", "along"), getattr(block, "max_strain", None) is not None)
 
@@ -895,7 +991,7 @@ def report(block, strain: float | None) -> dict:
     (the check's "what")."""
     explicit = getattr(block, "max_strain", None) is not None
     out = {"strain": None if strain is None else round(strain, 4),
-           "strain_limit": round(_block_limit(block), 4),
+           "strain_limit": round(_block_limit(block, strain), 4),
            "material": "max_strain" if explicit else material_name(getattr(block, "material", None)),
            "use": getattr(block, "use", "repeated"), "layers": getattr(block, "layers", "along")}
     if _noted(block, "what"):
@@ -917,8 +1013,8 @@ def check_strain(kind: str, what: str, strain: float, fix: str, material: str | 
     Returns report()'s fields, to put in an interface record (the flex entry the build records
     has motion, driven and held besides). For the material reports (0011):
     motion, what the strain was worked out from (flex.motion(0.4, "finger push")); held=True for a
-    part that stays bent in use. A strain from a load-taking formula is recorded as
-    load-driven by itself.
+    part that stays bent in use. A strain from a load-taking formula (cantilever_load, pulled_ring,
+    torsion(torque=)) is checked as check_load checks a stress, unless max_strain is given.
 
         rec = flex.check_strain("hole-cap", "the cap's snap ring", flex.cantilever(1.2, 0.4, 6),
                                 "a smaller snap or a longer finger", use="once",
@@ -927,6 +1023,28 @@ def check_strain(kind: str, what: str, strain: float, fix: str, material: str | 
     blk = _Strain(max_strain=max_strain, material=material, use=use, layers=layers, held=held, kind=kind, what=what)
     _check_block(blk, kind, what, strain, fix, motion)
     return report(blk, strain)
+
+
+def check_load(kind: str, what: str, stress: float, fix: str, material: str | None = None, layers: str = "along",
+               held: bool = False, how: str = "bent", motion: dict | None = None) -> dict:
+    """The check for a part that carries a load (0033): its peak stress (MPa: bend_stress, a force over an
+    area) against what printed test bars break at (makerlib.fit.strength: the lowest a maker gives), which
+    must be at least MARGIN (2) times as much, or MARGIN_HELD (4) for a load that stays on (held=True).
+    how="pulled" for a stress right through the section (a strap, a rod). Like check_strain it is recorded in the build
+    record's flex section, returns report()'s fields and refuses with a message that names `what` and `fix`.
+    The load is yours to give: a load guessed too low passes a part too weak. It doesn't see a screw pulling
+    out, a thin wall buckling, a knock, or infill taken as solid.
+
+        flex.check_load("arm", "the arm's root", flex.bend_stress(2100, t=20, w=19.5, wall=1.35, root_r=1.5),
+                        "a thicker arm", material="ASA", layers="across")
+    """
+    if not stress >= 0:
+        raise ValueError(f"stress must be 0 or more (MPa; got {stress})")
+    if _strength(material, layers, how) is None:
+        raise ValueError(f"{material_name(material)} has no breaking strength in makerlib.fit: it bends instead. "
+                         "Check how far it bends with check_strain")
+    E = _modulus(material)
+    return check_strain(kind, what, _Loaded(stress / E, E, how), fix, material=material, layers=layers, held=held, motion=motion)
 
 
 _UNSET = object()
