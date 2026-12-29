@@ -69,6 +69,24 @@ Nobody has published that test for PLA or PETG. Until someone does:
   fine white cracks.
 - Ordinary soap and water is the safe choice.
 
+## Knocks and drops
+
+makerlib doesn't predict whether a part survives a drop. Bayer's design guide calls impact figures "nearly impossible to apply
+quantitatively with good accuracy", and says to test the part. They do rank things, though:
+
+- **Which way it's hit matters most.** Across the layers a printed bar takes an eighth to a half of the blow it takes
+  along them. In one maker's bars: ASA an eighth, ABS a fifth, PC a quarter, PETG a third, PLA half. Lay the part down so that a
+  knock doesn't peel its layers.
+- **Round the corners.** Doubling a notch's radius from 0.13 to 0.25 mm made moulded PC about five times as hard to break. A
+  fillet costs nothing, and does more than a tougher plastic.
+- **Let it give.** A part that flexes takes a blow better than a stiffer one. More ribs and thicker walls can make it worse.
+- **By plastic, along the layers:** PLA is the brittle one. PETG is tough until it's notched. Then some makers'
+  figures put it no better than PLA, so a sharp corner costs it most. ABS and ASA put up with notches best. Nylon does too once it has taken up water, and is
+  brittle dry.
+- **Don't compare numbers between makers.** PETG's notched figure runs from 2.6 to 7.9 kJ/m² for the same test.
+
+Drop the part from the height you worry about, onto the floor it will meet, on each corner.
+
 ## Sources
 
 - J. H. Lienhard IV and J. H. Lienhard V, [A Heat Transfer Textbook](https://ahtt.mit.edu/), 6th ed. (2024), section 8.3.
@@ -81,3 +99,6 @@ Nobody has published that test for PLA or PETG. Until someone does:
   cracking](https://www.eastman.com/content/dam/eastman/corporate/en/literature/s/spmbs7664.pdf) (2018): bars bent for a day.
   It was written to sell another plastic.
 - Oil and acids: the Polymaker and Bambu Lab sheets in [materials.md](materials.md#sources).
+- Bayer MaterialScience, [Part and Mold Design](https://kompozit.org.tr/wp-content/uploads/2021/11/A_Design_Guide_Part_and_Mold_Design_Engi.pdf)
+  (2005), pages 76 to 78: notches, giving, and what impact figures are good for.
+- Impact figures: the Bambu Lab, Prusament, Polymaker and UltiMaker sheets in [materials.md](materials.md#sources).
