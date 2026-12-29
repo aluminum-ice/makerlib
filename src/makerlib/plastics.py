@@ -23,7 +23,7 @@ tables, so it can be made again for any build:
 
 A feature that carries a load the recipe declared (flex.check_load) is compared by its stress and each
 plastic's strength (0033). A report never fails a build, and nothing here changes a check or a mesh.
-Fatigue life in cycles, impact and chemical resistance aren't modelled; a report says so.
+Impact and chemical resistance aren't modelled; a report says so.
 
 This module uses only the standard library and makerlib.fit / makerlib.sources, so the
 documentation check can run without makerlib's dependencies (tools/materials_doc_check.py).
@@ -163,8 +163,8 @@ PRINTED = {
     },
 }
 _FIT_NAME = {"ABS": "ABS/ASA", "ASA": "ABS/ASA", "TPU 95A": "TPU"}     # PRINTED name -> fit's
-NOT_MODELLED = ("Strength is compared only for a load the recipe declares; fatigue life in cycles, impact and chemical "
-                "resistance aren't modelled.")
+NOT_MODELLED = ("Strength is compared only for a load the recipe declares, and wear from many uses only where it says how many; "
+                "impact and chemical resistance aren't modelled.")
 TPU_NOTE = ("TPU's limits mark where the small-deflection beam formulas stop being accurate, not where it fails, "
             "and it is about 100 times softer than the others: a TPU part only suits one meant to be soft")
 
@@ -616,6 +616,10 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
         notes.append(note(f"A load is compared by its stress: the lowest strength a maker gives for printed bars, over {_fit.MARGIN:g}, or "
                           f"{_fit.MARGIN_HELD:g} for a load that stays on. The headroom is what is left after that margin.",
                           [s for s, _ in _fit._LOAD_CITES["margin"]]))
+    if any("uses" in (f.get("load") or {}) for f in flex):
+        notes.append(note("The margin for a load carried many times is PLA's, along the layers. No other plastic, and no part loaded across its "
+                          "layers, has published figures: their rows use the same margin and are a guess.",
+                          [s for s, _ in _fit._FATIGUE["PLA"][3]]))
     if any(f.get("driven") == "load" and not f.get("load") for f in flex):
         notes.append(note("Load-driven rows are scaled by stiffness: the strain times the built material's modulus "
                           "over each material's."))
@@ -769,7 +773,8 @@ def markdown(part_report: dict, record: dict | None = None) -> str:
         ld = f.get("load")
         how = [f"`{f.get('block')}`" + (f" ({f['id']})" if f.get("id") else ""),
                *([f"{ld['stress_mpa']:g} MPa, {ld['how']}", f"a margin of {ld['margin']:g} (it needs {ld['needs']:g})",
-                  *([f"at {ld['at_c']:g} °C"] if "at_c" in ld else [])] if ld else
+                  *([f"at {ld['at_c']:g} °C"] if "at_c" in ld else []),
+                  *([f"carried {ld['uses']:,.0f} times"] if "uses" in ld else [])] if ld else
                  [f"strain {100 * float(f.get('strain') or 0):.2f} %",
                   "flexed once" if f["use"] == "once" else "flexed again and again"]),
                f"designed {f['layers']} the layers"]
@@ -954,6 +959,12 @@ def doc() -> str:
           "profile's `modulus_held` sets your own.", "", "| Material | Left | Sources |", "| --- | --- | --- |"]
     for name, (v, cites) in _fit._HELD.items():
         L.append(f"| {name} | {_pct(v)} | {_cite_md(use(Cited(None, cites), f'fit: {name} modulus held'))} |")
+    L += ["", "## Printed: a load carried many times (makerlib.fit)", "",
+          "The margin a part needs (`fit.fatigue_margin`, `flex.check_load(uses=)`, design [0040](design/0040-loads-carried-many-times.md)). "
+          "Along the layers only.", "", "| Material | 1,000 uses | 100,000 | 2 million | Sources |", "| --- | --- | --- | --- | --- |"]
+    for name, (*_, cites) in _fit._FATIGUE.items():
+        L.append(f"| {name} | " + " | ".join(f"{_fit.fatigue_margin(n, name):.1f}" for n in (1000, 100_000, 2_000_000))
+                 + f" | {_cite_md(use(Cited(None, cites), f'fit: {name} fatigue'))} |")
     L += ["", "## Growth with heat (makerlib.fit)", "",
           "Millionths of its length a degree C (`fit.growth`, design [0036](design/0036-growth-with-heat.md)). Printed figures are "
           "along the bed. Good to about 20 %.", "", "| Material | Grows by | Sources |", "| --- | --- | --- |"]

@@ -83,7 +83,7 @@ Modules
 __version__ = "0.34.2"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
-                  USES, LAYERS, FIT_NAMES, HINGE_MATERIALS, modulus, strength, friction, warm, growth, GROWS_ON, fit_value)
+                  USES, LAYERS, FIT_NAMES, HINGE_MATERIALS, modulus, strength, friction, warm, fatigue_margin, growth, GROWS_ON, fit_value)
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, cantilever_sections, gusset_cantilever,
                    fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,

@@ -135,6 +135,14 @@ What is left after 1000 hours, six weeks (`fit.modulus(held=True)`, design [0038
 | ABS/ASA | 61 % | [S2](https://protolabs.com/media/43bexs4t/luran-s-777k.pdf) ASA: creep modulus 1400 MPa at 1000 h, of a tensile modulus of 2300 |
 | PC | 79 % | [C1](https://www.okw.ch/it/PC/RW_Makrolon_2405_en.pdf) creep modulus 1900 MPa at 1000 h, of a tensile modulus of 2400 |
 
+## Printed: a load carried many times (makerlib.fit)
+
+The margin a part needs (`fit.fatigue_margin`, `flex.check_load(uses=)`, design [0040](design/0040-loads-carried-many-times.md)). Along the layers only.
+
+| Material | 1,000 uses | 100,000 | 2 million | Sources |
+| --- | --- | --- | --- | --- |
+| PLA | 2.5 | 5.8 | 10.0 | [ezeh-susmel-2019-pla-fatigue](https://eprints.whiterose.ac.uk/id/eprint/146276/) eqs. 5 and 6: 10 % of its pulled strength at 2 million cycles, a slope of 5.5; at least 90 % of parts last |
+
 ## Growth with heat (makerlib.fit)
 
 Millionths of its length a degree C (`fit.growth`, design [0036](design/0036-growth-with-heat.md)). Printed figures are along the bed. Good to about 20 %.
@@ -339,5 +347,6 @@ Every source a value above cites, with what it backs. IDs are design 0011's (§1
 - **grasso-2018-pla-temperature**: Rapid Prototyping Journal, [Effect of temperature on the mechanical properties of 3D-printed PLA tensile specimens, manuscript RPJ-04-2017-0055 (2018)](https://uhra.herts.ac.uk/id/eprint/7027/1/PDF_Proof.PDF); a copy hosted by someone other than the issuer; an accepted proof in a university archive, which names no authors; read 2026-12-29. Backs: fit: PLA warm.
 - **shi-2023-pla-hydrolytic-cracking**: Shi, Jiao, Yin, Vlassak and Suo, [Hydrolysis embrittles poly(lactic acid), MRS Bulletin 48 (2023)](https://doi.org/10.1557/s43577-022-00368-5); [open copy](https://par.nsf.gov/servlets/purl/10500451); stretched film, not a print; read 2026-12-29. Backs: PLA: cracks in water.
 - **sedlak-2023-printed-degradation**: Sedlak, Joska, Jansky, Zouhar and others, [Analysis of the Mechanical Properties of 3D-Printed Plastic Samples Subjected to Selected Degradation Effects, Materials 16, 3268 (2023)](https://doi.org/10.3390/ma16083268); read 2026-12-29. Backs: PLA: cracks in water.
+- **ezeh-susmel-2019-pla-fatigue**: Ezeh and Susmel, [Fatigue strength of additively manufactured polylactide (PLA): effect of raster angle and non-zero mean stresses, International Journal of Fatigue 126, 319-326 (2019), the authors' copy](https://eprints.whiterose.ac.uk/id/eprint/146276/); a copy hosted by someone other than the issuer; printed flat and solid, pulled; read 2026-12-29. Backs: fit: PLA fatigue.
 - **akbari-1996-solar-reflectance**: Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory), [ASTM Standards for Measuring Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)](https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf); read 2026-12-29. Backs: sun temperature.
 - **nrc-cbd-47**: National Research Council Canada, [Canadian Building Digest 47: Extreme Temperatures at the Outer Surfaces of Buildings (1963)](https://web.mit.edu/parmstr/Public/NRCan/CanBldgDigests/cbd047_e.html); a copy hosted by someone other than the issuer; building surfaces, not plastic; read 2026-12-29. Backs: colour: black, colour: mid, colour: white.

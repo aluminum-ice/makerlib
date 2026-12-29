@@ -31,7 +31,7 @@ import os
 import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
-           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "friction", "warm", "growth", "GROWS_ON", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
+           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "friction", "warm", "fatigue_margin", "growth", "GROWS_ON", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
            "fit_value", "load_profile", "profile_info", "strain_overrides"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
@@ -436,6 +436,31 @@ def warm(material: str | None = None, at_c: float = 23.0) -> float:
     for (t0, e0), (t1, e1) in zip(points, points[1:]):
         if at_c <= t1:
             return (e0 + (e1 - e0) * (at_c - t0) / (t1 - t0)) / points[0][1]
+
+
+# Printed PLA loaded again and again (0040): the share of its strength it lasts _FATIGUE_USES times at, and the curve's slope.
+_FATIGUE = {"PLA": (0.10, 2e6, 5.5, (("ezeh-susmel-2019-pla-fatigue", "eqs. 5 and 6: 10 % of its pulled strength at 2 million cycles, a slope "
+                                      "of 5.5; at least 90 % of parts last"),))}
+
+
+def fatigue_margin(uses: float, material: str | None = None, layers: str = "along") -> float:
+    """How many times stronger than its load a part must be to carry it `uses` times (0040), from a published curve
+    that at least 90 % of printed bars outlast. Only PLA has one, along the layers and solid; anything else is
+    refused past one use. Under a margin of MARGIN (2) check_load asks for 2 all the same.
+
+        fatigue_margin(1000)        # 2.5
+        fatigue_margin(100_000)     # 5.8
+    """
+    if not uses >= 1:
+        raise ValueError(f"uses must be 1 or more (got {uses})")
+    name = material_name(material)
+    if uses == 1:
+        return 1.0
+    if name not in _FATIGUE or layers != "along":
+        raise ValueError(f"nobody has published how many times printed {name} lasts a load {layers} the layers "
+                         "(only PLA along them): leave uses out, keep a wide margin, and test the print")
+    share, at, slope, _ = _FATIGUE[name]
+    return 1 / min(1.0, share * (at / uses) ** (1 / slope))
 
 
 # name: (millionths of its length a degree C, ((source slug, where in it), ...)) (0036)

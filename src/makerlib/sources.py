@@ -370,6 +370,9 @@ _LIST = [
        note="stretched film, not a print", read=READ_LOADS),
     _s("sedlak-2023-printed-degradation", [], "Sedlak, Joska, Jansky, Zouhar and others", "Analysis of the Mechanical Properties of 3D-Printed "
        "Plastic Samples Subjected to Selected Degradation Effects, Materials 16, 3268 (2023)", "https://doi.org/10.3390/ma16083268", read=READ_LOADS),
+    _s("ezeh-susmel-2019-pla-fatigue", [], "Ezeh and Susmel", "Fatigue strength of additively manufactured polylactide (PLA): effect of raster "
+       "angle and non-zero mean stresses, International Journal of Fatigue 126, 319-326 (2019), the authors' copy",
+       "https://eprints.whiterose.ac.uk/id/eprint/146276/", copy=True, note="printed flat and solid, pulled", read=READ_LOADS),
     _s("akbari-1996-solar-reflectance", [], "Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory)", "ASTM Standards for Measuring "
        "Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)",
        "https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf", read=READ_LOADS),
