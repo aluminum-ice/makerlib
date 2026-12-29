@@ -260,7 +260,7 @@ def test_star_import_unchanged(tmp_path):
                          "Gear", "FoldedSpring", "path_spring", "path_spring_shape",
                              "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick",
                          # 0.35
-                         "Bayonet",
+                         "Bayonet", "strength", "bend_stress", "fillet_factor", "check_load",
                          # designs 0024, 0025, 0026
                          "RoundClip", "head_pocket", "GLAND_KINDS", "PRESSURES"}
     assert was - new == {"StrainWarning",                 # 0.25: the 0.22.1 shim is gone

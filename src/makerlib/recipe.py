@@ -133,7 +133,7 @@ def _plastics():
 
 
 _ADOPT = object()                                    # Recipe._flex: an interface's entry, not yet matched to a block built
-_HOW = ("driven", "modulus_mpa", "motion", "held")   # a flex entry's optional fields (makerlib.flex._how)
+_HOW = ("driven", "modulus_mpa", "load", "motion", "held")   # a flex entry's optional fields (makerlib.flex._how)
 
 
 class Params(dict):

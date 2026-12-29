@@ -41,6 +41,11 @@ def citation_errors(plastics) -> list[str]:
     for name, vals in fit._CITES.items():
         for k in ("once", "repeated", "across", "modulus"):
             check(f"fit {name} {k}", vals.get(k, ()))
+    for name, vals in fit._STRENGTH.items():
+        for k, (_, cites) in vals.items():
+            check(f"fit {name} strength {k}", cites)
+    for k, cites in fit._LOAD_CITES.items():
+        check(f"fit load {k}", cites)
     if set(fit._CITES) != set(fit._MATERIALS):
         errors.append("fit._CITES and fit._MATERIALS name different materials")
     for name, c in plastics.MOULDED.items():

@@ -216,7 +216,7 @@ def test_every_example_record_reports():
 def test_blocks_record_motion_and_loads_record_driven():
     with flex._recording() as log:
         makerlib.SnapHook()
-        flex.check_strain("tab", "a loaded tab", flex.cantilever_load(5, 10, 1.5, 6), "x", held=True)
+        flex.check_strain("tab", "a loaded tab", flex.cantilever_load(4, 10, 1.5, 6), "x", held=True)
     hook, tab = log
     assert hook["motion"] == {"value": 0.8, "unit": "mm", "what": "hook pushed back"}
     assert tab["driven"] == "load" and tab["modulus_mpa"] == 3500.0 and tab["held"] is True

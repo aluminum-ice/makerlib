@@ -15,7 +15,7 @@ Modules
             (torque=), pulled_ring, cantilever_load, cantilever_on_arm, path_spring: any
             spring drawn as a path), the
             Flexing base every flexing block shares, and the strain check they use (check_strain for a recipe's
-            own: over the limit is refused; build records list each block's headroom and parts)
+            own, check_load for a part that carries a load, by its stress: over the limit is refused; build records list each block's headroom and parts)
   shapes    rounded_rect, rounded_box, round_corners, prism, views, flatted_circle, rounded_cuboid,
             sweep_outline, edge_ring (round, chamfer or fillet a ring's edge, inside or out; one polyhedron in a
             recipe; round_corners rounds any outline), arc_slot, teardrop, fluted_circle, lathe,
@@ -83,11 +83,12 @@ Modules
 __version__ = "0.34.2"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
-                  USES, LAYERS, FIT_NAMES, HINGE_MATERIALS, modulus, fit_value)
+                  USES, LAYERS, FIT_NAMES, HINGE_MATERIALS, modulus, strength, fit_value)
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, cantilever_sections, gusset_cantilever,
                    fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,
-                   Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring, path_spring, path_spring_shape)
+                   Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring, path_spring, path_spring_shape,
+                   bend_stress, fillet_factor, check_load)
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, shell, slab,
                      chamfer_corners_2d, gusset, tube, prism, views, flatted_circle, corner_radii, CORNERS,
                      rounded_cuboid, sweep_outline, arc_slot, fluted_circle,

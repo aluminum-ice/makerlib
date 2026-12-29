@@ -167,8 +167,8 @@ in a recommendation. Every value in it cites its source ([docs/materials.md](mat
    heat close to softening), fewest first. Only when every plastic fails something does it give the
    nearest.
 3. **Check what the report can't see.** It covers the flexing features makerlib checks and where
-   the part is used. Strength under load, impact, chemicals, and whether a plastic is safe for fish
-   aren't modelled. A part that flexes without a `flex` entry hasn't been checked at all.
+   the part is used. A load is checked only where the recipe declares one (`flex.check_load`).
+   Impact, chemicals, and whether a plastic is safe for fish aren't modelled. A part that flexes without a `flex` entry hasn't been checked at all.
 
 The example is a return nozzle for an aquarium, rebuilt from Cleven's Turbulent Flow Nozzle for
 Loc-Line hose (CC BY-NC-ND 4.0; the rebuild's recipe and STLs aren't published). It sits in the

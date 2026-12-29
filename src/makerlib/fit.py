@@ -31,7 +31,7 @@ import os
 import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
-           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "clearance", "hole", "slot", "pocket", "fits",
+           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
            "fit_value", "load_profile", "profile_info", "strain_overrides"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
@@ -167,6 +167,58 @@ _CITES = {
         "modulus": (("bambu-tpu-95a", "Young's modulus X-Y 9.2 MPa"), ("ultimaker-tpu-95a", "tensile modulus XY 67 MPa")),
     },
 }
+# name: {(how, layers): (MPa, ((source slug, where in it), ...))}: what printed test bars take before they
+# break or yield (0033): the LOWEST a maker's sheet gives, bent (ISO 178) or pulled (ISO 527, ASTM D3039),
+# along the layers or across them. 100 % infill, about 23 C, dry but for nylon, which is given wet, as
+# it ends up. makerlib.flex.check_load divides them by a margin. TPU has none: it bends without breaking.
+_STRENGTH = {
+    "PLA": {
+        ("bent", "along"): (76.0, (("bambu-pla-basic", "76 MPa"), ("prusament-pla", "83"), ("polymaker-polylite-pla", "86.9"),
+                                   ("ultimaker-pla", "96.8"))),
+        ("bent", "across"): (52.0, (("ultimaker-pla", "52.0 MPa"), ("bambu-pla-basic", "59"))),
+        ("pulled", "along"): (35.0, (("bambu-pla-basic", "35 MPa"), ("prusament-pla", "51"), ("polymaker-polylite-pla", "52.3"),
+                                     ("ultimaker-pla", "52.5"))),
+        ("pulled", "across"): (31.0, (("bambu-pla-basic", "31 MPa"), ("ultimaker-pla", "33.1"), ("polymaker-polylite-pla", "40.5"))),
+    },
+    "PETG": {
+        ("bent", "along"): (64.0, (("bambu-petg-hf", "64 MPa"), ("prusament-petg", "66"), ("polymaker-polylite-petg", "69.6"),
+                                   ("ultimaker-petg", "78.9"))),
+        ("bent", "across"): (48.0, (("bambu-petg-hf", "48 MPa"), ("ultimaker-petg", "50"))),
+        ("pulled", "along"): (34.0, (("bambu-petg-hf", "34 MPa"), ("ultimaker-petg", "46.2"), ("prusament-petg", "47"),
+                                     ("polymaker-polylite-petg", "50.8"))),
+        ("pulled", "across"): (19.0, (("ultimaker-petg", "19.0 ± 6.4 MPa"), ("bambu-petg-hf", "23"),
+                                      ("polymaker-polylite-petg", "42.8"))),
+    },
+    "ABS/ASA": {
+        ("bent", "along"): (56.2, (("polymaker-polylite-abs", "ABS 56.2 MPa"), ("ultimaker-abs", "ABS 61.1"), ("bambu-abs", "ABS 62"),
+                                   ("prusament-asa", "ASA 64"), ("bambu-asa", "ASA 65"), ("polymaker-polylite-asa", "ASA 73.4"))),
+        ("bent", "across"): (21.5, (("ultimaker-abs", "ABS 21.5 MPa"), ("bambu-abs", "ABS 39"), ("bambu-asa", "ASA 40"))),
+        ("pulled", "along"): (33.0, (("bambu-abs", "ABS 33 MPa"), ("polymaker-polylite-abs", "ABS 33.4"), ("bambu-asa", "ASA 37"),
+                                     ("ultimaker-abs", "ABS 38.1"), ("polymaker-polylite-asa", "ASA 43.8"))),
+        ("pulled", "across"): (19.0, (("ultimaker-abs", "ABS 19.0 MPa"), ("bambu-abs", "ABS 28"), ("polymaker-polylite-abs", "ABS 29.7"),
+                                      ("bambu-asa", "ASA 31"), ("polymaker-polylite-asa", "ASA 32"))),
+    },
+    "nylon": {
+        ("bent", "along"): (22.6, (("polymaker-polymide-copa", "22.6 MPa wet (109.8 dry)"), ("ultimaker-nylon", "82.9 at room conditions"))),
+        ("bent", "across"): (9.0, (("polymaker-polymide-copa", "wet: 22.6 x its pulled Z/XY, 13.7 / 34.3"),
+                                   ("ultimaker-nylon", "36.6 at room conditions"))),
+        ("pulled", "along"): (34.3, (("polymaker-polymide-copa", "34.3 MPa wet (78.0 dry)"), ("ultimaker-nylon", "63.1 at room conditions"))),
+        ("pulled", "across"): (13.7, (("polymaker-polymide-copa", "13.7 MPa wet (45.8 dry)"), ("ultimaker-nylon", "23.0 at room conditions"))),
+    },
+    "PC": {
+        ("bent", "along"): (89.4, (("ultimaker-pc", "89.4 MPa"), ("polymaker-polylite-pc", "106.1"), ("bambu-pc", "108"))),
+        ("bent", "across"): (32.3, (("ultimaker-pc", "32.3 MPa"), ("bambu-pc", "55"))),
+        ("pulled", "along"): (53.3, (("ultimaker-pc", "53.3 MPa"), ("bambu-pc", "62"), ("polymaker-polylite-pc", "69.1"))),
+        ("pulled", "across"): (25.2, (("ultimaker-pc", "25.2 MPa"), ("polymaker-polylite-pc", "52.8"), ("bambu-pc", "56"))),
+    },
+}
+HOW = ("bent", "pulled")
+MARGIN, MARGIN_HELD = 2.0, 4.0
+"""How many times a part's stress must go into what test bars broke at (flex.check_load): 2 for a load
+that comes and goes, 4 for one that stays on."""
+_LOAD_CITES = {"margin": (("bayer-part-mold-design-2005", "p. 59: a safety factor of at least 2.0; 25 % of the yield stress as a "
+                           "general limit"),),
+               "fillet_factor": (("amesweb-flat-bar-fillet", "bending, h / r = 20"),)}
 _ALIASES = {"PLA+": "PLA", "ABS": "ABS/ASA", "ASA": "ABS/ASA", "PA": "nylon", "PA6": "nylon",
             "PA12": "nylon", "NYLON": "nylon", "PCTG": "PETG", "TPE": "TPU"}
 
@@ -198,40 +250,42 @@ def _strain_profile() -> dict:
 
 def strain_overrides(section: dict | None) -> dict:
     """A fit profile's strain section (as loaded, or as a build record's fit_profile keeps it) by
-    table name: {"material": name or None, NAME: {once, repeated, across, modulus}}, the values it
+    table name: {"material": name or None, NAME: {once, repeated, across, modulus, strength, strength_across}}, the values it
     sets for each material (makerlib.plastics marks those limits "calibrated")."""
     s = section or {}
     out: dict = {"material": None}
     if s.get("material") is not None:
         out["material"] = material_name(s["material"])
-    top = {k: s[k] for k in ("once", "repeated", "across", "modulus") if k in s}
+    top = {k: s[k] for k in _PROFILE_KEYS if k in s}
     if top:
         out[out["material"]] = dict(top)
     for k, v in s.items():
-        if k not in ("material", "once", "repeated", "across", "modulus"):
+        if k != "material" and k not in _PROFILE_KEYS:
             out.setdefault(material_name(k), {}).update(v)
     return out
 
 
 _STRAIN_KEYS = ("once", "repeated", "across", "modulus")
+_MPA_KEYS = ("modulus", "strength", "strength_across")            # a strain section's values in MPa
+_PROFILE_KEYS = _STRAIN_KEYS + ("strength", "strength_across")
 
 
 def _check_strain_section(s, where) -> None:
     if not isinstance(s, dict):
-        raise ValueError(f"{where}: strain must be a mapping (material, once, repeated, across, modulus)")
-    if any(k in s for k in _STRAIN_KEYS) and s.get("material") is None:
-        raise ValueError(f"{where}: strain: once/repeated/across/modulus need the material they were measured for "
+        raise ValueError(f"{where}: strain must be a mapping (material, once, repeated, across, modulus, strength, strength_across)")
+    if any(k in s for k in _PROFILE_KEYS) and s.get("material") is None:
+        raise ValueError(f"{where}: strain: once/repeated/across/modulus/strength need the material they were measured for "
                          "(strain: {material: PLA, once: 0.03, ...})")
-    groups = [("material " + str(s.get("material")), {k: s[k] for k in _STRAIN_KEYS if k in s})]
+    groups = [("material " + str(s.get("material")), {k: s[k] for k in _PROFILE_KEYS if k in s})]
     for k, v in s.items():
-        if k == "material" or k in _STRAIN_KEYS:
+        if k == "material" or k in _PROFILE_KEYS:
             continue
         try:
             material_name(k)
         except ValueError as e:
             raise ValueError(f"{where}: strain: {e}") from None
-        if not isinstance(v, dict) or set(v) - set(_STRAIN_KEYS):
-            raise ValueError(f"{where}: strain: {k} takes once, repeated and across (and modulus, MPa), e.g. {k}: {{once: 0.05}}")
+        if not isinstance(v, dict) or set(v) - set(_PROFILE_KEYS):
+            raise ValueError(f"{where}: strain: {k} takes once, repeated and across (and modulus, strength and strength_across, MPa), e.g. {k}: {{once: 0.05}}")
         groups.append((k, v))
     if s.get("material") is not None:
         try:
@@ -240,10 +294,10 @@ def _check_strain_section(s, where) -> None:
             raise ValueError(f"{where}: strain: {e}") from None
     for name, g in groups:
         for k, v in g.items():
-            if k == "modulus":
+            if k in _MPA_KEYS:
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 1e6:
-                    raise ValueError(f"{where}: strain: {name} modulus = {v!r}: Young's modulus in MPa (3500 for "
-                                     "PLA), more than 0")
+                    what = "Young's modulus in MPa (3500 for PLA)" if k == "modulus" else "the stress a test bar broke at, in MPa"
+                    raise ValueError(f"{where}: strain: {name} {k} = {v!r}: {what}, more than 0")
                 continue
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
                 raise ValueError(f"{where}: strain: {name} {k} = {v!r}: a fraction (0.02 = 2 %), more than 0 and "
@@ -263,7 +317,7 @@ def materials() -> dict:
         o = over.get(k, {})
         out[k] = {"once": float(o.get("once", once)), "repeated": float(o.get("repeated", rep)),
                   "across": float(o.get("across", across)),
-                  "source": "fit profile" if set(o) - {"modulus"} else src,
+                  "source": "fit profile" if set(o) & {"once", "repeated", "across"} else src,
                   "modulus_mpa": float(o.get("modulus", _MODULUS[k][0])),
                   "modulus_source": "fit profile" if "modulus" in o else _MODULUS[k][1],
                   "sources": {v: [] if v in o else [{"slug": slug, "where": where} for slug, where in _CITES[k][v]]
@@ -281,6 +335,33 @@ def modulus(material: str | None = None) -> float:
         modulus("PETG")      # 2000.0
     """
     return materials()[material_name(material)]["modulus_mpa"]
+
+
+def strength(material: str | None = None, layers: str = "along", how: str = "bent") -> float | None:
+    """The stress (MPa) at which printed test bars of `material` break or yield: the lowest a maker's
+    sheet gives (0033), how="bent" (a beam, a tab, a ring's rim: the stress peaks at a face) or "pulled"
+    (a strap or a rod, stressed right through; a twisted rod too), along the layers or across them.
+    What it breaks at, not what to load it to: makerlib.flex.check_load divides it by a margin. None for
+    TPU, which bends without breaking. A fit profile's strain section sets it from a test print
+    (strength: 80, strength_across: 45, bent; pulled is scaled the same).
+
+        strength("PETG")                       # 64.0
+        strength("PETG", "across", "pulled")   # 19.0
+    """
+    if layers not in LAYERS:
+        raise ValueError(f"layers must be one of {LAYERS}")
+    if how not in HOW:
+        raise ValueError(f"how must be one of {HOW}: 'pulled' for a part stressed right through")
+    return _strength(material_name(material), layers, how, _strain_profile())
+
+
+def _strength(name: str, layers: str, how: str, over: dict) -> float | None:
+    """strength() for a table name, with a profile's overrides as strain_overrides gives them."""
+    if name not in _STRENGTH:
+        return None
+    table, key = _STRENGTH[name], "strength" if layers == "along" else "strength_across"
+    mine = (over.get(name) or {}).get(key)
+    return table[how, layers][0] if mine is None else float(mine) * table[how, layers][0] / table["bent", layers][0]
 
 
 def strain_limit(material: str | None = None, use: str = "repeated", layers: str = "along") -> float:
