@@ -37,8 +37,47 @@ standing on something, or packed tight inside, runs hotter. Put a thermometer in
 **When it is too hot:** let the hot air out through vents low and high in the walls. In a box that must stay sealed,
 use a bigger box, less power, or shade.
 
+## Chemicals
+
+Two questions matter: does the liquid attack the plastic, and is the part bent or loaded while it's wet?
+
+**Left in it for a week, unbent** (small printed blocks and filament):
+
+| Liquid | Attacks | Leaves alone |
+| --- | --- | --- |
+| Acetone | PLA, ABS and ASA fall apart; PETG and PC soak it up and swell | the one nylon tested |
+| Rubbing alcohol (isopropanol) | nothing tested | PLA, PETG, ABS, ASA, nylon, PC |
+| Ethanol | ASA goes soft until it dries; nylon soaks it up | PLA, PETG, ABS, PC |
+| Strong ammonia, 25 % | PLA and PC | PETG, ABS, ASA, nylon |
+| Strong hydrochloric acid, 37 % | nylon | PLA, PETG, ABS, ASA, PC |
+| Strong nitric or sulphuric acid | nearly every plastic | only polypropylene came through |
+
+The filament makers' sheets agree on oil and grease: "good" for PLA, PETG, ABS, PC and nylon. They disagree elsewhere:
+one rates PETG poor in strong acids, though a week in hydrochloric acid did nothing to it, and another says its ABS
+doesn't stand up to some oils.
+
+**Wet while bent is the real danger.** A liquid that does nothing to a resting part can crack one under strain. Moulded
+bars held bent for a day, then hit:
+
+- ABS kept under 30 % of its toughness after skin oil, rubbing alcohol, hand sanitiser, mayonnaise, sunscreen or insect repellent.
+- PC shrugged off rubbing alcohol, hand sanitiser and sunscreen, and failed after skin oil, acetone and insect repellent.
+
+Nobody has published that test for PLA or PETG. Until someone does:
+
+- Design latches and clips that get cleaned to rest unbent. `held=True` marks the ones that don't.
+- Try your own cleaner. Bend a printed strip over a jar, tape it there, wipe it every day for a week, and look for
+  fine white cracks.
+- Ordinary soap and water is the safe choice.
+
 ## Sources
 
 - J. H. Lienhard IV and J. H. Lienhard V, [A Heat Transfer Textbook](https://ahtt.mit.edu/), 6th ed. (2024), section 8.3.
 - Eastman, [Eastar copolyester 6763](https://irp.cdn-website.com/111de763/files/uploaded/Eastman+Eastar-6763-copolyester+TDS.pdf):
   PETG's conductivity, 0.21 W/m K.
+- Heikkinen and others, [Chemical compatibility of fused filament fabrication-based 3-D printed
+  components](https://doi.org/10.1016/j.addma.2018.07.015), Additive Manufacturing 23 (2018): a week's soak. The nylon is
+  taulman's Alloy 910.
+- Eastman, [The role of environmental stress
+  cracking](https://www.eastman.com/content/dam/eastman/corporate/en/literature/s/spmbs7664.pdf) (2018): bars bent for a day.
+  It was written to sell another plastic.
+- Oil and acids: the Polymaker and Bambu Lab sheets in [materials.md](materials.md#sources).
