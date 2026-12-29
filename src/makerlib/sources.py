@@ -365,6 +365,11 @@ _LIST = [
     _s("grasso-2018-pla-temperature", [], "Rapid Prototyping Journal", "Effect of temperature on the mechanical properties of "
        "3D-printed PLA tensile specimens, manuscript RPJ-04-2017-0055 (2018)",
        "https://uhra.herts.ac.uk/id/eprint/7027/1/PDF_Proof.PDF", copy=True, note="an accepted proof in a university archive, which names no authors", read=READ_LOADS),
+    _s("shi-2023-pla-hydrolytic-cracking", [], "Shi, Jiao, Yin, Vlassak and Suo", "Hydrolysis embrittles poly(lactic acid), MRS Bulletin 48 (2023)",
+       "https://doi.org/10.1557/s43577-022-00368-5", also=[("open copy", "https://par.nsf.gov/servlets/purl/10500451")],
+       note="stretched film, not a print", read=READ_LOADS),
+    _s("sedlak-2023-printed-degradation", [], "Sedlak, Joska, Jansky, Zouhar and others", "Analysis of the Mechanical Properties of 3D-Printed "
+       "Plastic Samples Subjected to Selected Degradation Effects, Materials 16, 3268 (2023)", "https://doi.org/10.3390/ma16083268", read=READ_LOADS),
     _s("akbari-1996-solar-reflectance", [], "Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory)", "ASTM Standards for Measuring "
        "Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)",
        "https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf", read=READ_LOADS),

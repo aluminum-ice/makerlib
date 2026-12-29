@@ -106,3 +106,4 @@ commit lists the docs it implements.
 | 0036 | [Growth with heat](0036-growth-with-heat.md) | Proposed | – | How much play a printed part gains or loses between two temperatures, on metal, glass or another plastic |
 | 0037 | [Strength when warm](0037-strength-when-warm.md) | Proposed | – | A load on warm PLA is checked against what is left of its strength: 82 % at 40 °C, 69 % at 50, 25 % at 60 |
 | 0038 | [Loads that stay on](0038-loads-that-stay-on.md) | Proposed | – | A plastic's stiffness after six weeks under a load, for sag and for a spring held bent: ABS/ASA 61 %, PC 79 %, others from a test print |
+| 0039 | [PLA under water](0039-pla-under-water.md) | Proposed | – | A material report rules PLA out where a part stays bent in an aquarium: loaded PLA cracks slowly under water |
