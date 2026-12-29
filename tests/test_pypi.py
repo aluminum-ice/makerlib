@@ -66,10 +66,14 @@ def test_openscad_exe_says_it_too(monkeypatch, tmp_path):
 
 
 def test_the_pin_the_page_gives_installs_this_version():
-    """`~= X.Y.Z` takes X.Y releases from Z up: it must name this minor version, and nothing newer."""
+    """`~= X.Y.Z` takes X.Y releases from Z up: it must name this minor version, and nothing newer. A beta isn't on PyPI
+    (0028), so there the page still names the stable release before it."""
     pin = [int(n) for n in re.search(r"`makerlib ~= (\d+\.\d+\.\d+)`", PAGE).group(1).split(".")]
     here = [int(n) for n in makerlib.__version__.split("-")[0].split(".")]
-    assert pin[:2] == here[:2] and pin[2] <= here[2]
+    if "-beta." in makerlib.__version__:
+        assert pin < here
+    else:
+        assert pin[:2] == here[:2] and pin[2] <= here[2]
 
 
 def test_the_metadata_agrees_with_itself():
