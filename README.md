@@ -847,7 +847,8 @@ along and across the layers), bend each tab to its stop, and the first that whit
 the limit; put it under `strain:` in your fit profile. Every build record lists each flexing part's
 strain, its limit and the headroom (the share of the limit left), under `flex`, and each part's
 material report shows the same strain against every other plastic. Where each limit comes from is
-in [docs/materials.md](docs/materials.md).
+in [docs/materials.md](docs/materials.md). What the checks leave out (heat in a closed box, to start with) is in
+[docs/plastics-in-use.md](docs/plastics-in-use.md).
 
 **What your part carries.** A bracket, a pin or a hook isn't pushed a set distance: it holds a load.
 Say what load, and `flex.check_load` checks its stress against what printed test bars break at,
