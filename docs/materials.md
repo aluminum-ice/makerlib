@@ -118,6 +118,14 @@ What holds a snap or a wedge (`fit.friction`, `flex.hold`, `flex.wedge_stays`, d
 | nylon | 0.3 | 0.6 | [MS4](https://solutions.covestro.com/-/media/covestro/solution-center/brands/downloads/imported/1557220896.pdf?rev=eddddfe557c345aabdc870fa52b1bf30&hash=F236CDB9DE8DD815F4843BAE86A083CE) Table 3: PA 0.30 to 0.40 on steel, x 1.5 on itself; moulded |
 | PC | 0.45 | 0.66 | [MS4](https://solutions.covestro.com/-/media/covestro/solution-center/brands/downloads/imported/1557220896.pdf?rev=eddddfe557c345aabdc870fa52b1bf30&hash=F236CDB9DE8DD815F4843BAE86A083CE) Table 3: PC 0.45 to 0.55 on steel, x 1.2 on itself; moulded |
 
+## Printed: strength when warm (makerlib.fit)
+
+What is left at a temperature (`fit.warm`, `flex.check_load(at_c=)`, design [0037](design/0037-strength-when-warm.md)): a printed line's stiffness over its stiffness at 30 °C, taken for its strength too. Only PLA has published figures.
+
+| Material | 30 °C | 40 °C | 50 °C | 60 °C | Sources |
+| --- | --- | --- | --- | --- | --- |
+| PLA | 100 % | 82 % | 69 % | 25 % | [grasso-2018-pla-temperature](https://uhra.herts.ac.uk/id/eprint/7027/1/PDF_Proof.PDF) Table 3: a printed line's modulus, 1400 MPa at 30 °C, 1143 at 40, 961 at 50, 350 at 60 |
+
 ## Growth with heat (makerlib.fit)
 
 Millionths of its length a degree C (`fit.growth`, design [0036](design/0036-growth-with-heat.md)). Printed figures are along the bed. Good to about 20 %.
@@ -317,5 +325,6 @@ Every source a value above cites, with what it backs. IDs are design 0011's (§1
 - **amesweb-flat-bar-fillet**: AMES Web, [Opposite shoulder fillets in a stepped flat bar (Peterson's formula)](https://amesweb.info/stress-concentration-factor-calculator/shoulder-fillets-in-flat-bar.aspx); after Pilkey, Peterson's Stress Concentration Factors (2005), which wasn't read; read 2026-12-29. Backs: flex: fillet_factor.
 - **santana-2020-static-friction**: Santana, Alves and Netto, [Effect of the angle of the laid-up filaments on the coefficient of static friction between parts manufactured by extrusion-based 3D printing, Proc. IMechE Part L 235 (2020)](https://doi.org/10.1177/1464420720978997); only its abstract was read; read 2026-12-29. Backs: fit: PETG friction, fit: PLA friction.
 - **matsika-klossa-2024-printed-cte**: Matsika-Klossa, Chatzidai, Kousiatza and Karalekas, [Characterization of Thermal Expansion Coefficient of 3D Printing Polymeric Materials Using Fiber Bragg Grating Sensors, Materials 17, 4668 (2024)](https://www.mdpi.com/1996-1944/17/18/4668); read 2026-12-29. Backs: fit: ABS/ASA growth, fit: PLA growth, fit: nylon growth.
+- **grasso-2018-pla-temperature**: Rapid Prototyping Journal, [Effect of temperature on the mechanical properties of 3D-printed PLA tensile specimens, manuscript RPJ-04-2017-0055 (2018)](https://uhra.herts.ac.uk/id/eprint/7027/1/PDF_Proof.PDF); a copy hosted by someone other than the issuer; an accepted proof in a university archive, which names no authors; read 2026-12-29. Backs: fit: PLA warm.
 - **akbari-1996-solar-reflectance**: Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory), [ASTM Standards for Measuring Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)](https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf); read 2026-12-29. Backs: sun temperature.
 - **nrc-cbd-47**: National Research Council Canada, [Canadian Building Digest 47: Extreme Temperatures at the Outer Surfaces of Buildings (1963)](https://web.mit.edu/parmstr/Public/NRCan/CanBldgDigests/cbd047_e.html); a copy hosted by someone other than the issuer; building surfaces, not plastic; read 2026-12-29. Backs: colour: black, colour: mid, colour: white.

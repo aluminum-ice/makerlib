@@ -261,7 +261,7 @@ def test_star_import_unchanged(tmp_path):
                              "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick",
                          # 0.35
                          "Bayonet", "strength", "bend_stress", "fillet_factor", "check_load",
-                         "growth", "GROWS_ON", "friction", "cantilever_force", "hold", "wedge_stays",
+                         "warm", "growth", "GROWS_ON", "friction", "cantilever_force", "hold", "wedge_stays",
                          # designs 0024, 0025, 0026
                          "RoundClip", "head_pocket", "GLAND_KINDS", "PRESSURES"}
     assert was - new == {"StrainWarning",                 # 0.25: the 0.22.1 shim is gone

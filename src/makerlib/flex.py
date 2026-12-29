@@ -73,9 +73,10 @@ import weakref
 from typing import ClassVar
 
 from .fit import LAYERS, MARGIN, MARGIN_HELD, USES, material_name, strain_limit
-from .fit import strength as _strength
 from .fit import friction as _friction
 from .fit import modulus as _modulus
+from .fit import strength as _strength
+from .fit import warm as _warm
 
 __all__ = ["cantilever", "tapered_cantilever", "cantilever_sections", "gusset_cantilever",
            "cantilever_on_arm", "cantilever_load", "pulled_ring",
@@ -90,17 +91,19 @@ class _Loaded(float):
     with the Young's modulus (MPa) it was divided by. A check made with one records it as
     load-driven (driven "load", modulus_mpa), so a material report can scale it by
     E_built / E_material for another material. Arithmetic on it gives a plain float.
-    how: "bent", or "pulled" where the stress is to be held against bars that were pulled."""
+    how: "bent", or "pulled" where the stress is to be held against bars that were pulled;
+    at_c: how warm the part is, C, where that was said (check_load)."""
     modulus: float
     how: str
+    at_c: float | None
 
-    def __new__(cls, value: float, modulus: float, how: str = "bent"):
+    def __new__(cls, value: float, modulus: float, how: str = "bent", at_c: float | None = None):
         obj = super().__new__(cls, value)
-        obj.modulus, obj.how = float(modulus), how
+        obj.modulus, obj.how, obj.at_c = float(modulus), how, at_c
         return obj
 
     def __reduce__(self):
-        return (_Loaded, (float(self), self.modulus, self.how))
+        return (_Loaded, (float(self), self.modulus, self.how, self.at_c))
 
     @property
     def stress(self) -> float:
@@ -933,7 +936,9 @@ def _load(block, strain) -> dict | None:
     takes = _strength(getattr(block, "material", None), getattr(block, "layers", "along"), strain.how)
     if takes is None:
         return None
-    return {"stress": strain.stress, "strength": takes, "margin": takes / strain.stress if strain.stress else math.inf,
+    if strain.at_c is not None:
+        takes *= _warm(getattr(block, "material", None), strain.at_c)
+    return {"at_c": strain.at_c, "stress": strain.stress, "strength": takes, "margin": takes / strain.stress if strain.stress else math.inf,
             "needs": MARGIN_HELD if getattr(block, "held", False) else MARGIN, "how": strain.how}
 
 
@@ -941,8 +946,9 @@ def _check_strength(what: str, load: dict, fix: str, material, layers: str) -> N
     """Refuse a stress with too little margin (check_load)."""
     if load["stress"] * load["needs"] <= load["strength"] * (1 + 1e-9):
         return
+    warm = "" if load["at_c"] is None else f" at {load['at_c']:g} C,"
     held = "a load that stays on" if load["needs"] == MARGIN_HELD else "a load"
-    raise ValueError(f"{what} would carry {load['stress']:.1f} MPa. Printed {material_name(material)} breaks at {load['strength']:g} "
+    raise ValueError(f"{what} would carry {load['stress']:.1f} MPa. Printed {material_name(material)} breaks at {load['strength']:.3g}{warm} "
                      f"{load['how']} {layers} the layers: a margin of {load['margin']:.1f}, and {held} needs {load['needs']:g}: "
                      f"{fix}, a lighter load, a stronger material, or a strength from your own test print (a fit profile's strain section)")
 
@@ -1012,7 +1018,7 @@ def _how(block, strain, motion=None) -> dict:
         if load is not None:
             out["load"] = {"stress_mpa": round(load["stress"], 2), "strength_mpa": round(load["strength"], 2),
                            "margin": None if math.isinf(load["margin"]) else round(load["margin"], 2), "needs": load["needs"],
-                           "how": load["how"]}
+                           "how": load["how"], **({} if load["at_c"] is None else {"at_c": load["at_c"]})}
     elif getattr(block, "DRIVEN", "deflection") == "load":
         out["driven"] = "load"
         out["modulus_mpa"] = round(_modulus(None if getattr(block, "material", None) is None else block.material), 3)
@@ -1093,11 +1099,12 @@ def check_strain(kind: str, what: str, strain: float, fix: str, material: str | 
 
 
 def check_load(kind: str, what: str, stress: float, fix: str, material: str | None = None, layers: str = "along",
-               held: bool = False, how: str = "bent", motion: dict | None = None) -> dict:
+               held: bool = False, how: str = "bent", motion: dict | None = None, at_c: float | None = None) -> dict:
     """The check for a part that carries a load (0033): its peak stress (MPa: bend_stress, a force over an
     area) against what printed test bars break at (makerlib.fit.strength: the lowest a maker gives), which
     must be at least MARGIN (2) times as much, or MARGIN_HELD (4) for a load that stays on (held=True).
-    how="pulled" for a stress right through the section (a strap, a rod). Like check_strain it is recorded in the build
+    how="pulled" for a stress right through the section (a strap, a rod). at_c: how warm the part gets, C: PLA's strength is cut to what
+    makerlib.fit.warm says is left (0037). Like check_strain it is recorded in the build
     record's flex section, returns report()'s fields and refuses with a message that names `what` and `fix`.
     The load is yours to give: a load guessed too low passes a part too weak. It doesn't see a screw pulling
     out, a thin wall buckling, a knock, or infill taken as solid.
@@ -1111,7 +1118,7 @@ def check_load(kind: str, what: str, stress: float, fix: str, material: str | No
         raise ValueError(f"{material_name(material)} has no breaking strength in makerlib.fit: it bends instead. "
                          "Check how far it bends with check_strain")
     E = _modulus(material)
-    return check_strain(kind, what, _Loaded(stress / E, E, how), fix, material=material, layers=layers, held=held, motion=motion)
+    return check_strain(kind, what, _Loaded(stress / E, E, how, at_c), fix, material=material, layers=layers, held=held, motion=motion)
 
 
 _UNSET = object()

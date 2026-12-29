@@ -362,6 +362,9 @@ _LIST = [
     _s("matsika-klossa-2024-printed-cte", [], "Matsika-Klossa, Chatzidai, Kousiatza and Karalekas", "Characterization of Thermal Expansion "
        "Coefficient of 3D Printing Polymeric Materials Using Fiber Bragg Grating Sensors, Materials 17, 4668 (2024)",
        "https://www.mdpi.com/1996-1944/17/18/4668", read=READ_LOADS),
+    _s("grasso-2018-pla-temperature", [], "Rapid Prototyping Journal", "Effect of temperature on the mechanical properties of "
+       "3D-printed PLA tensile specimens, manuscript RPJ-04-2017-0055 (2018)",
+       "https://uhra.herts.ac.uk/id/eprint/7027/1/PDF_Proof.PDF", copy=True, note="an accepted proof in a university archive, which names no authors", read=READ_LOADS),
     _s("akbari-1996-solar-reflectance", [], "Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory)", "ASTM Standards for Measuring "
        "Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)",
        "https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf", read=READ_LOADS),

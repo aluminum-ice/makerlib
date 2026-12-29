@@ -31,7 +31,7 @@ import os
 import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
-           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "friction", "growth", "GROWS_ON", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
+           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "friction", "warm", "growth", "GROWS_ON", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
            "fit_value", "load_profile", "profile_info", "strain_overrides"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
@@ -386,6 +386,33 @@ def friction(material: str | None = None) -> tuple[float, float]:
     if name not in _FRICTION:
         raise ValueError(f"makerlib has no friction for {name}: measure it (tilt two printed plates until one slides) and give mu=")
     return _FRICTION[name][0]
+
+
+# Printed PLA's stiffness against the heat, MPa at C (0037). Its strength is taken to fall by the same share.
+_WARM = {"PLA": (((30.0, 1400.0), (40.0, 1143.0), (50.0, 961.0), (60.0, 350.0)),
+                 (("grasso-2018-pla-temperature", "Table 3: a printed line's modulus, 1400 MPa at 30 °C, 1143 at 40, 961 at 50, 350 at 60"),))}
+
+
+def warm(material: str | None = None, at_c: float = 23.0) -> float:
+    """The share of its strength printed `material` keeps at at_c degrees C (0037): 1 up to 30 C, less above. Only
+    PLA has published figures, and those are of its stiffness: strength is taken to go with it. For another plastic
+    above 30 C, and for PLA above 60 C (it is soft), there is no answer and it is refused: keep those 10 C under
+    their softening temperature (a material report's heat flags).
+
+        warm("PLA", 50)      # 0.69
+    """
+    name = material_name(material)
+    if at_c <= 30:
+        return 1.0
+    if name not in _WARM:
+        raise ValueError(f"no published strength for warm {name}: leave the temperature out, and keep it 10 C under its softening "
+                         "temperature (r.service(environment=...) flags that in the material report)")
+    points = _WARM[name][0]
+    if at_c > points[-1][0]:
+        raise ValueError(f"{name} is soft at {at_c:g} C (its figures end at {points[-1][0]:g}): use a plastic that softens later")
+    for (t0, e0), (t1, e1) in zip(points, points[1:]):
+        if at_c <= t1:
+            return (e0 + (e1 - e0) * (at_c - t0) / (t1 - t0)) / points[0][1]
 
 
 # name: (millionths of its length a degree C, ((source slug, where in it), ...)) (0036)
