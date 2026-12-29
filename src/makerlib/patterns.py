@@ -701,6 +701,49 @@ def _motif(name, size, w, p):
     return lambda x, y: math.sqrt(max(0.0, 1 - (x * x + y * y) / (rho * rho)))
 
 
+def _lines_of(motif):
+    """The LinePattern a motif names or is, or None; one that can't close round a body is refused."""
+    from .surface import LINE_PATTERNS, LinePattern, line_pattern              # surface is built on this module
+    pat = line_pattern(motif) if isinstance(motif, str) and motif in LINE_PATTERNS else motif
+    if not isinstance(pat, LinePattern):
+        return None
+    if abs(pat.a[1]) > 1e-9 or pat.a[0] <= 0 or pat.b[1] <= 0:
+        raise ValueError(f"round a body a pattern's step a must be level and its step b climb, or the seam won't close: "
+                         f"got a={pat.a} and b={pat.b}")
+    return pat
+
+
+def _check_lines(pat, line: float, res: float, w: float, p: float, per_row: int):
+    """Refuse lines, or lands between them, too thin to print; w is a repeat at the narrowest radius."""
+    if line < max(0.4, 2 * res) - 1e-9:
+        raise ValueError(f"a {line:g} line is too thin: 0.4 or more, and at least twice res ({res:g})")
+    across = pat.gap * w / pat.a[0]
+    land = min(across, pat.gap * p / pat.b[1]) - line
+    if land < 0.4 - 1e-9:
+        fewer = math.floor(per_row * across / (line + 0.4) + 1e-9)
+        raise ValueError(f"the narrowest land is {max(land, 0):.2f} wide, under 0.4: "
+                         + (f"per_row={fewer} or fewer" if 0 < fewer < per_row else "a bigger pitch or body") + ", or thinner lines")
+
+
+def _line_relief(pat, w: float, p: float, y: float, line: float, res: float, n: int) -> list[float]:
+    """The relief (0..1) of a pattern's lines at height y above a repeat's (0, 0), at n places across one
+    repeat, w wide; rows are p apart. A line's edge is one mesh step wide."""
+    (a, _), (bx, by), reach = pat.a, pat.b, (line + res) / 2
+    sx, sy, near = w / a, p / by, [math.inf] * n
+    for pts in pat.lines:
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            x0, y0, x1, y1 = x0 * sx, y0 * sy, x1 * sx, y1 * sy
+            dx, dy = x1 - x0, y1 - y0
+            for j in range(math.ceil((y - reach - max(y0, y1)) / p), math.floor((y + reach - min(y0, y1)) / p) + 1):
+                oy, ox = y0 + j * p, (x0 + j * bx * sx) % w                   # the line's start, in the first repeat
+                lo, hi = ox + min(dx, 0) - reach, ox + max(dx, 0) + reach
+                for i in range(math.ceil(lo / w * n), math.floor(hi / w * n) + 1):
+                    px, py = i * w / n - ox, y - oy
+                    t = min(1.0, max(0.0, (px * dx + py * dy) / (dx * dx + dy * dy)))
+                    near[i % n] = min(near[i % n], math.hypot(px - t * dx, py - t * dy))
+    return [min(1.0, max(0.0, (line / 2 - d) / res + 0.5)) for d in near]
+
+
 def _base_fn(base):
     if callable(base):
         return base
@@ -721,11 +764,11 @@ def _base_fn(base):
 
 
 def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float | None = None, depth: float = 1.0,
-                 size: float | None = None, stagger: float = 0.5, tilt: float = 0.0, band=None,
-                 overhang: float | None = 45.0, res: float = 0.4, inner=None, floor: float = 0.0):
+                 size: float | None = None, stagger: float | None = None, tilt: float = 0.0, band=None,
+                 overhang: float | None = 45.0, res: float | None = None, inner=None, floor: float = 0.0, line: float | None = None):
     """A solid of revolution about the z axis, from z = 0 to h, with a texture wrapped round it:
-    rows of motifs (fish scales, ribs, diamonds, dimples) standing out of (or sunk into) its
-    surface, made as one polyhedron (a few hundred motifs unioned as solids take OpenSCAD minutes).
+    rows of motifs (fish scales, ribs, diamonds, dimples) or a pattern of lines (surface's: waves,
+    hemp leaf, hexagons, ...) standing out of (or sunk into) its surface, made as one polyhedron (a few hundred motifs unioned as solids take OpenSCAD minutes).
     Any part of the texture that would overhang more than `overhang` degrees is filled below at
     that angle, so it prints upright without support: a scale's lower rim gets a 45 degree
     chamfer under it, a dimple's top edge a 45 degree slope.
@@ -738,19 +781,25 @@ def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float
               (half-round, along z; tilt them for a helix), "diamonds" (pyramids, a diamond
               knurl), "dimples" (spherical caps; give a negative depth to sink them), or a
               function f(x, y, w, p) -> 0..1: the relief at (x round, y up) mm from a motif's
-              centre, in a cell w round by p tall
+              centre, in a cell w round by p tall. Or lines: a name from LINE_PATTERNS,
+              line_pattern(name, options) or a LinePattern of your own whose step `a` is level
+              (a whole number of them then closes the seam). Lines keep their shape and are cut
+              off at the band's ends, a repeat's (0, 0) half way up it
     per_row   motifs round the circumference; a cell is w = 2 pi r / per_row round (at the
               local radius, so the motifs follow a tapering base)
-    pitch     the rows' spacing along z (mm); default w at z = 0
+    pitch     the rows' spacing along z (mm); default w at z = 0. Lines: how far step `b` climbs;
+              default true to the pattern, at the band's middle radius
     depth     how far a motif stands out (mm, square to the axis); negative sinks it in
     size      the motif's size (mm): a scale's or a dimple's diameter (default w, 0.8 of the
               smaller side), a rib's width (default w / 2)
-    stagger   how far each row is turned from the one below, in cells (0.5: half a cell)
+    stagger   how far each row is turned from the one below, in cells (default 0.5: half a cell)
     tilt      the columns' lean from the axis (degrees): ribs become helical
     band      (z0, z1): where the rows are (default the whole height); a motif may reach past
               the band's ends by its own size
     overhang  the steepest overhang left, degrees from vertical (None: as drawn)
-    res       the mesh's spacing round and along z (mm): finer is truer and slower
+    res       the mesh's spacing round and along z (mm): finer is truer and slower. Default 0.4,
+              and 0.25 for lines, whose edges are one step wide
+    line      the lines' width, mm (default 0.8). size, stagger and tilt are for motifs, not lines
     inner     a cavity, built into the same polyhedron instead of cut out of the solid (cutting a
               cylinder out of a textured body is what makes it slow: dimples r 40 h 80, 40 s
               -> 3 s): its radius, a lathe profile [(r, z), ...] or a function r(z), as base.
@@ -765,11 +814,24 @@ def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float
 
         body = wrap_pattern(16, 31, "scales", per_row=16, pitch=2.9, depth=1.6, size=6.4, band=(4.9, 31))
         cup = wrap_pattern(40, 80, "dimples", per_row=24, depth=-1, inner=37, floor=2)
+        pot = wrap_pattern(20, 42, "asanoha", per_row=7, depth=-0.6, band=(3, 39), inner=17, floor=2)
+
+    Square studs, a motif in one line:
+
+        wrap_pattern(18, 26, lambda x, y, w, p: 1 - 2 * max(abs(x) / w, abs(y) / p), per_row=45, stagger=0, depth=0.8)
     """
+    pat = _lines_of(motif)
+    if pat is None and line is not None:
+        raise ValueError("line is the width of a pattern's lines: a motif has none (its size is size=)")
+    if pat is not None and (size is not None or stagger is not None or tilt):
+        raise ValueError("size, stagger and tilt are for motifs: a pattern of lines has its own steps (per_row sets its size)")
+    line = 0.8 if line is None else float(line)
+    stagger = 0.5 if stagger is None else stagger
+    res = (0.4 if pat is None else 0.25) if res is None else res
     if h <= 0 or per_row < 1 or res <= 0:
         raise ValueError("wrap_pattern needs h > 0, per_row >= 1 and res > 0")
-    if not callable(motif) and motif not in WRAP_MOTIFS:
-        raise ValueError(f"motif must be one of {WRAP_MOTIFS} or a function f(x, y, w, p): got {motif!r}")
+    if pat is None and not callable(motif) and motif not in WRAP_MOTIFS:
+        raise ValueError(f"motif must be one of {WRAP_MOTIFS}, a pattern of lines or a function f(x, y, w, p): got {motif!r}")
     if overhang is not None and not 0 < overhang < 90:
         raise ValueError("overhang must be between 0 and 90 degrees (or None)")
     rb = _base_fn(base)
@@ -783,7 +845,8 @@ def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float
     r_ref = rb(0.0)
     if r_ref <= 0:
         raise ValueError("the base's radius must be > 0")
-    p = float(pitch) if pitch else 2 * math.pi * r_ref / per_row
+    p = float(pitch) if pitch else 2 * math.pi * r_ref / per_row if pat is None else \
+        2 * math.pi * rb((z0 + z1) / 2) / per_row * pat.b[1] / pat.a[0]
     if p <= 0:
         raise ValueError("pitch must be > 0")
     rows = max(1, round((z1 - z0) / p))
@@ -794,9 +857,15 @@ def wrap_pattern(base, h: float, motif="scales", per_row: int = 16, pitch: float
     base_r = [rb(z) for z in zs]
     if min(base_r) <= 0:
         raise ValueError("the base's radius must stay > 0")
+    if pat is not None:
+        _check_lines(pat, line, res, 2 * math.pi * min(r for z, r in zip(zs, base_r) if z0 <= z <= z1) / per_row, p, per_row)
     grid = []
     for z, r in zip(zs, base_r):
         w = 2 * math.pi * r / per_row
+        if pat is not None:
+            cell = _line_relief(pat, w, p, z - (z0 + z1) / 2, line, res, cols // per_row) if z0 <= z <= z1 else [0.0] * (cols // per_row)
+            grid.append([r + depth * v for v in cell] * per_row)
+            continue
         f = motif if callable(motif) else None
         g = (lambda x, y, w=w: f(x, y, w, p)) if f else _motif(motif, size, w, p)
         jz = math.floor((z - z0) / p)

@@ -212,8 +212,8 @@ sides of a joint from one definition, records each part's interface, and tests t
 intersecting the parts.
 
 - **One definition, both sides.** A `Thread` makes the rod and the hole it screws into, the fit's
-  clearance added to the hole: `t.rod()` and `t.bore()` always match. Hinges, latches, seals and
-  sliding keys work the same way.
+  clearance added to the hole: `t.rod()` and `t.bore()` always match. Bayonet locks, hinges, latches,
+  seals and sliding keys work the same way.
 - **Interfaces.** `r.interface(...)` records what a part offers another: a thread's diameter,
   pitch, starts and the angles a cap comes to rest at (with `Thread(stop=)`, always the same one); a
   hinge's knuckles; a case's inside. They go in the build record, and `makerlib.check_mate` checks

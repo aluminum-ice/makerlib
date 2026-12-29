@@ -17,7 +17,7 @@ ZIGZAG = LinePattern([[(0, 0), (0.5, 0.3), (1, 0)]], a=(1, 0), b=(0, 0.35), gap=
 EACH = [*((n, line_pattern(n)) for n in LINE_PATTERNS),
         ("blocks, hatched", line_pattern("blocks", hatch=4)), ("seigaiha of 3", line_pattern("seigaiha", rings=3)),
         ("long herringbone", line_pattern("herringbone", plank=4)), ("steep waves", line_pattern("waves", rise=0.25, step=0.4)),
-        ("stripes", STRIPES), ("zigzag", ZIGZAG)]
+        ("honeycomb", line_pattern("kikko", rings=1)), ("stripes", STRIPES), ("zigzag", ZIGZAG)]
 
 
 def flat(tmp_path, shape, name, fn=32):
@@ -117,6 +117,10 @@ def test_what_is_refused():
         pattern_fill((60, 40), "tartan")
     with pytest.raises(ValueError, match="hatch must be a whole number, 1 or more"):
         line_pattern("blocks", hatch=2.5)
+    with pytest.raises(ValueError, match="rings must be a whole number, 2 or more"):
+        line_pattern("seigaiha", rings=1)                               # one ring is only a honeycomb for kikko
+    with pytest.raises(ValueError, match="rings must be a whole number, 1 or more"):
+        line_pattern("kikko", rings=0)
     with pytest.raises(ValueError, match="two directions"):
         LinePattern([[(0, 0), (1, 0)]], a=(1, 0), b=(2, 0), gap=1)
     with pytest.raises(ValueError, match="gap must be > 0"):
@@ -131,4 +135,5 @@ def test_the_readmes_snippets_run():
     blocks = [b for b in re.findall(r"```python\n(.*?)```", text, flags=re.S) if "pattern_fill(" in b]
     assert len(blocks) == 2
     for code in blocks:
-        exec(code, dict(cube=cube, square=square, pattern_fill=pattern_fill, LinePattern=LinePattern))       # noqa: S102 (our own README)
+        exec(code, dict(cube=cube, square=square, pattern_fill=pattern_fill, LinePattern=LinePattern,
+                         line_pattern=line_pattern))       # noqa: S102 (our own README)

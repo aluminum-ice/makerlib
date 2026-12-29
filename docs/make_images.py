@@ -251,6 +251,15 @@ GALLERIES = {
         ('Thread(stop=), ThreadClick', 'the tooth ends flat, a notch before it', "[((Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2).rod() - ThreadClick(Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2), wall=2.5).notches() - cylinder(d=35, h=20, center=True)).rotate([0, 0, 180]), BLUE, 1), (cylinder(d=46, h=3).translate([0, 0, -3]), BLUE, 1)]"),
         ('ThreadClick.bumps()', 'its cap, mouth up: a bump in the groove', "cylinder(d=46, h=10).translate([0, 0, -2]) - Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2).bore() + ThreadClick(Thread(40, 4.5, 8, angle='printable', depth=1.1, fit=0.5, stop=6.2), wall=2.5).bumps()"),
     ]),
+    "release035": ("0.35: a bayonet lock, and line patterns round a body", [
+        ('Bayonet.neck()', 'a pot: lugs that slope, a notch in each', "cylinder(d=88, h=14) + Bayonet(74, wall=6).neck().translate([0, 0, 14]) - cylinder(d=68, h=40).translate([0, 0, 2])"),
+        ('Bayonet.bore()', 'its lid, mouth up: ways in, and tracks', "(cylinder(d=88, h=13) - Bayonet(74, wall=6).bore('top').translate([0, 0, 3]), ORANGE, 1)"),
+        ('wrap_pattern: asanoha', 'hemp leaf round a cup, engraved', "wrap_pattern(20, 42, 'asanoha', per_row=7, depth=-0.6, band=(3, 39), inner=17, floor=2)"),
+        ('wrap_pattern: seigaiha', 'wave fans, raised', "wrap_pattern(20, 42, 'seigaiha', per_row=8, depth=0.6, band=(3, 39), inner=17, floor=2)"),
+        ('wrap_pattern on a cone', 'tumbling blocks on a plant pot', "wrap_pattern([(16, 0), (23, 42)], 42, 'blocks', per_row=8, depth=-0.6, band=(3, 36), inner=[(12.5, 0), (19.5, 42)], floor=2)"),
+        ("line_pattern('kikko', rings=1)", 'a plain honeycomb', "wrap_pattern(20, 42, line_pattern('kikko', rings=1), per_row=16, depth=-0.6, band=(3, 39), inner=17, floor=2)"),
+        ('wrap_pattern: square studs', 'your own motif: one line', "wrap_pattern(20, 42, lambda x, y, w, p: 1 - 2 * max(abs(x) / w, abs(y) / p), per_row=36, stagger=0, depth=1, band=(4, 38), res=0.3, inner=17, floor=2)"),
+    ]),
     "surface": ("0.33: patterns for a flat face", [
         ('seigaiha', 'overlapping wave fans', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'seigaiha', size=14).lines2d), ORANGE, 1)]"),
         ('blocks', 'tumbling blocks', "[(cube([60, 40, 2]), BLUE, 1), (linear_extrude(2.6)(pattern_fill((60, 40), 'blocks', size=11).lines2d), ORANGE, 1)]"),
@@ -284,7 +293,7 @@ def gallery(name, work):
     out = []
     for tile, cap, code in tiles:
         obj = eval(code, namespace())                   # noqa: S307 (our own code strings)
-        items = obj if isinstance(obj, list) else [(obj, BLUE, 1)]
+        items = obj if isinstance(obj, list) else [obj if isinstance(obj, tuple) else (obj, BLUE, 1)]
         slug = re.sub(r"\W+", "_", tile).strip("_")
         print("  %s" % tile, flush=True)
         out.append((picture(items, work / f"{name}_{slug}.png", work, CAMERAS.get(name, ISO)), tile, cap))

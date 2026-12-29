@@ -259,6 +259,8 @@ def test_star_import_unchanged(tmp_path):
                          # 0.33
                          "Gear", "FoldedSpring", "path_spring", "path_spring_shape",
                              "pattern_fill", "PatternFill", "line_pattern", "LinePattern", "LINE_PATTERNS", "ThreadClick",
+                         # 0.35
+                         "Bayonet",
                          # designs 0024, 0025, 0026
                          "RoundClip", "head_pocket", "GLAND_KINDS", "PRESSURES"}
     assert was - new == {"StrainWarning",                 # 0.25: the 0.22.1 shim is gone
@@ -277,7 +279,7 @@ def test_interface_records_have_id_and_type():
     recs = [ml.Thread(20, 2, 6).interface(), ml.LocLine("1/2").interface(), ml.cord_interface("550"),
             ml.screw_interface("M3", "free", "button"), ml.ORingGland("18x2.5", kind="face").interface(),
             ml.FlatGasket(23.0, 28.6, 1.5).interface(), ml.magnet_interface("m", [(0, 0)]),
-            ml.TubeSocket().interface(), ml.Gear().interface(), ml.FoldedSpring().interface()]
+            ml.TubeSocket().interface(), ml.Gear().interface(), ml.FoldedSpring().interface(), ml.Bayonet(74).interface()]
     for r in recs:
         assert isinstance(r["id"], str) and isinstance(r["type"], str), r
 
