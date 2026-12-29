@@ -44,6 +44,9 @@ The glands (kind)
             rod (the rod's diameter).
             Frame for both radial kinds: the axis is z, the groove from z = 0 up to its width.
 
+Soft foam cord instead of an O-ring: foam_force gives what it takes to shut a lid on it (Rogers BISCO HT-800
+data sheet, 180-070, 2023).
+
 The hard stop. A face gland's groove depth IS the squeeze: the two faces meet on the land
 outside the groove (gap=0), or stop `gap` mm apart against a stop elsewhere (a rim on a
 shoulder), so turning harder can't squeeze it more. Radial glands are set by the diameters.
@@ -61,7 +64,7 @@ from .fit import OVERSHOOT, clearance
 from .shapes import lathe
 
 __all__ = ["AS568", "ISO3601_G", "SQUEEZE_RANGE", "GLAND_KINDS", "PRESSURES", "ORing", "oring", "pick_ring",
-           "stretch_thinning", "ORingGland", "FlatGasket"]
+           "stretch_thinning", "ORingGland", "foam_force", "FlatGasket"]
 
 _INCH = 25.4
 
@@ -427,6 +430,23 @@ class ORingGland:
     def interface(self, id: str = "o-ring", land: float | None = None) -> dict:
         """The gland's record for build.json: both parts and the ring to buy; land as report()'s."""
         return {"id": id, "type": "o-ring-gland", **self.report(land)}
+
+
+FOAM_KPA = (41.0, 97.0)        # Rogers BISCO HT-800, a medium silicone foam, squeezed 25 % (67 typical; ASTM D1056)
+
+
+def foam_force(length: float, width: float) -> tuple[float, float]:
+    """(least, most): the force (N) that squeezes a seal of soft silicone foam by a quarter, all round (0041):
+    its length (the loop's, mm) x the width it touches (mm) x what such foam presses back with. Share it among
+    the latches, and a hinge takes its part. For a round cord give its diameter: it touches less than that, so the
+    answer is on the high side. The figures are one maker's medium foam, in flat sheet; solid silicone or a printed TPU
+    gasket takes many times more, and isn't covered.
+
+        foam_force(434, 3.2)       # (57, 135): a box's 3.2 mm cord, 14 to 34 N on each of two latches and two hinge ends
+    """
+    if not (length > 0 and width > 0):
+        raise ValueError(f"length and width must be more than 0 (mm; got {length}, {width})")
+    return tuple(k * 1e-3 * length * width for k in FOAM_KPA)
 
 
 @dataclass
