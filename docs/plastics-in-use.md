@@ -87,6 +87,20 @@ quantitatively with good accuracy", and says to test the part. They do rank thin
 
 Drop the part from the height you worry about, onto the floor it will meet, on each corner.
 
+## Humidity
+
+Nylon takes up water from the air after it is printed. It swells, and it changes character:
+
+- **It grows.** A carbon-filled nylon that had taken up 2.4 % water in a room was 0.5 % longer and wider and 1.5 % taller: half a
+  millimetre on 100 mm, and three times that upright. The fibres hold it back along the lines and not between the layers. No
+  figure was found for nylon without fibres, which has nothing to hold it back.
+- **It weakens.** One nylon fell from 78 to 34 MPa pulled along the layers, and from 46 to 14 across them. It took four times the
+  blow. makerlib's nylon strengths are the wet ones, since that is how a part ends up.
+
+So for a fit in nylon, let the print take up water before you measure it, and give it a looser fit than you would PLA. For a part
+that must hold its size, use another plastic: PLA, PETG, ABS, ASA and PC take up well under 1 % (the water column in
+[materials.md](materials.md)).
+
 ## Sources
 
 - J. H. Lienhard IV and J. H. Lienhard V, [A Heat Transfer Textbook](https://ahtt.mit.edu/), 6th ed. (2024), section 8.3.
@@ -102,3 +116,6 @@ Drop the part from the height you worry about, onto the floor it will meet, on e
 - Bayer MaterialScience, [Part and Mold Design](https://kompozit.org.tr/wp-content/uploads/2021/11/A_Design_Guide_Part_and_Mold_Design_Engi.pdf)
   (2005), pages 76 to 78: notches, giving, and what impact figures are good for.
 - Impact figures: the Bambu Lab, Prusament, Polymaker and UltiMaker sheets in [materials.md](materials.md#sources).
+- Faust, Kelly, Jones and Roy-Mayhew, [Effects of Coefficient of Thermal Expansion and Moisture Absorption on the Dimensional
+  Accuracy of Carbon-Reinforced 3D Printed Parts](https://doi.org/10.3390/polym13213637), Polymers 13, 3637 (2021): swelling.
+- Polymaker, PolyMide CoPA's sheet in [materials.md](materials.md#sources): the same nylon dry and wet.
