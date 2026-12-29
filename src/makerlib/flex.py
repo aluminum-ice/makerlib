@@ -30,6 +30,9 @@ calibrate the limit (examples/strain_coupon), which takes the rest in.
                       torsion_torque: the torque at a shear stress
   bend_stress         moment / section: the stress (MPa) a moment puts in a section, with its
                       root's corner (fillet_factor), for check_load
+  cantilever_force    the force that pushes a cantilever's end so far
+  hold, wedge_stays   what friction makes of it: the pull that opens a snap (a range), whether a
+                      wedge stays put
   path_spring         any thin spring drawn as a path of lines and arcs (a folded spring, a hook,
                       a wave), its end pushed: the strain and the stiffness; path_spring_shape: where
                       it goes
@@ -71,13 +74,14 @@ from typing import ClassVar
 
 from .fit import LAYERS, MARGIN, MARGIN_HELD, USES, material_name, strain_limit
 from .fit import strength as _strength
+from .fit import friction as _friction
 from .fit import modulus as _modulus
 
 __all__ = ["cantilever", "tapered_cantilever", "cantilever_sections", "gusset_cantilever",
            "cantilever_on_arm", "cantilever_load", "pulled_ring",
            "fixed_beam", "c_ring", "ring_ovalize", "ring_stretch", "clamped_plate", "torsion", "torsion_torque",
            "film_bend", "path_spring", "path_spring_shape", "deflection_for", "check_strain", "bend_stress", "fillet_factor",
-           "check_load", "MARGIN", "MARGIN_HELD", "Flexing",
+           "check_load", "cantilever_force", "hold", "wedge_stays", "MARGIN", "MARGIN_HELD", "Flexing",
            "report", "record", "strain_limit", "USES", "LAYERS", "motion"]
 
 
@@ -309,6 +313,69 @@ def cantilever_load(force: float, length: float, t: float, w: float, modulus: fl
     _positive(length=length, t=t, w=w)
     E = _stiffness(modulus, material)
     return _Loaded(6 * force * length / (w * t * t) / E, E)
+
+
+def cantilever_force(deflection: float, length: float, t: float, w: float, modulus: float | None = None,
+                     material: str | None = None) -> float:
+    """The force (N) that pushes the end of a cantilever t thick and w wide `deflection` sideways at
+    `length` from its root (mm): 3 E I d / L^3. What a snap's hook presses with, for hold().
+
+        cantilever_force(0.8, 12, t=1.5, w=6, material="PETG")      # 4.7 N
+    """
+    _positive(length=length, t=t, w=w)
+    return _stiffness(modulus, material) * w * t ** 3 * deflection / (4 * length ** 3)
+
+
+def _mus(material, mu) -> tuple[float, float]:
+    if mu is None:
+        return _friction(material)
+    if material is not None:
+        raise ValueError("give mu= (the friction) or material= (its friction from makerlib.fit), not both")
+    lo, hi = mu if isinstance(mu, (tuple, list)) else (mu, mu)
+    if not 0 <= lo <= hi:
+        raise ValueError(f"mu must be a friction of 0 or more, or (least, most); got {mu}")
+    return float(lo), float(hi)
+
+
+def hold(side_force: float, face_deg: float, material: str | None = None, mu=None) -> tuple[float, float]:
+    """(least, most): the force (N) that pulls a snap open, for the friction the plastic may have (0034):
+
+        W = P (mu + tan a) / (1 - mu tan a)        (Bayer, Snap-Fit Joints for Plastics, pp. 14-15)
+
+    side_force P: what the spring presses sideways once it is pushed clear of the catch (cantilever_force; all
+    the hooks together); face_deg a: the catch's face, in degrees from the way it is pulled (90: a square
+    ledge). Where friction holds the face altogether (mu tan a of 1 or more) the force is math.inf: it locks,
+    and lets go only by breaking. The same formula with the lead-in's angle gives the push that shuts it.
+    An estimate and never a check: friction is the least known number here, and it holds only if the
+    parts can move no other way. (A lid whose hooks could slide sideways as well came straight off, where this gives 44 N.)
+
+        hold(8, 75, "PLA")         # (55.8, inf)
+        hold(8, 45, "PLA")         # (10.2, 17.8)
+    """
+    if not side_force >= 0:
+        raise ValueError(f"side_force must be 0 or more (N; got {side_force})")
+    if not 0 <= face_deg <= 90:
+        raise ValueError(f"face_deg must be 0 to 90 degrees from the way it is pulled (got {face_deg})")
+    if side_force == 0:
+        return 0.0, 0.0
+    out = []
+    for m in _mus(material, mu):
+        s, c = math.sin(math.radians(face_deg)), math.cos(math.radians(face_deg))
+        out.append(side_force * (m * c + s) / (c - m * s) if c - m * s > 1e-12 else math.inf)
+    return out[0], out[1]
+
+
+def wedge_stays(half_deg: float, material: str | None = None, mu=None) -> float:
+    """How surely a wedge or a tapered pin stays where it is pushed: the least friction the plastic may have over the slope of
+    its faces, half_deg off its axis (half the angle between them). Over 1 it stays, under 1 it works
+    loose; give it 1.5 or so. A pin with no slope has nothing pressing on it, so nothing
+    but its fit holds it, however high this reads: use a press fit there.
+
+        wedge_stays(3.4, "PETG")       # 2.2: a taper of 0.12 mm of diameter a millimetre
+    """
+    if not 0 < half_deg < 90:
+        raise ValueError("half_deg must be more than 0 and under 90 (a straight pin isn't a wedge: it holds by its fit)")
+    return _mus(material, mu)[0] / math.tan(math.radians(half_deg))
 
 
 # ---------------------------------------------------------------- strips held at both ends
