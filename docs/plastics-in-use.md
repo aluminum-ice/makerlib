@@ -101,6 +101,24 @@ So for a fit in nylon, let the print take up water before you measure it, and gi
 that must hold its size, use another plastic: PLA, PETG, ABS, ASA and PC take up well under 1 % (the water column in
 [materials.md](materials.md)).
 
+## Screws and inserts
+
+What holds a screw in a print is the plastic round it, so give it plastic.
+
+- **Six walls round an insert, or solid.** In pull tests of a heat-set insert (8 mm hole, a stiff wood-based plastic, 30 % infill), going
+  from three walls (1.2 mm) to six (2.4 mm) raised the pull it took from 1.0 to 1.5 kN. Eight walls added nothing.
+- **Then more infill.** With 3.2 mm of wall it held 1.5 kN at 30 % infill, 2.3 at 50 % and 3.5 at 70 %. A slicer's modifier block round
+  the hole does it without filling the part.
+- **Don't take those newtons for yours.** They are for one large insert in one plastic. Nobody has published them for PLA or
+  PETG, or for M3. Take the pattern, and pull on a test piece for the number.
+- **A screw pulls harder than it feels.** Its pull is roughly the torque over 0.2 times its diameter, so an M3 done up to half a
+  newton metre pulls about 800 N. Under a bare M3 head that is around 55 MPa, more than most prints can bear for long. Use a
+  washer, or stop when it's snug.
+- **It goes slack.** A bolt clamping a printed part for a week lost 3 % of its torque on PLA and 12 % on PETG. Tighten it again
+  after a week, or let it clamp metal: a screw into an insert, through a part that only sits between.
+- **Pull along the layers, not across them.** An upright boss is pulled apart between its layers, its weakest way. Run the walls
+  the way of the pull, or put a nut on the far side so the plastic is squeezed instead.
+
 ## Sources
 
 - J. H. Lienhard IV and J. H. Lienhard V, [A Heat Transfer Textbook](https://ahtt.mit.edu/), 6th ed. (2024), section 8.3.
@@ -119,3 +137,9 @@ that must hold its size, use another plastic: PLA, PETG, ABS, ASA and PC take up
 - Faust, Kelly, Jones and Roy-Mayhew, [Effects of Coefficient of Thermal Expansion and Moisture Absorption on the Dimensional
   Accuracy of Carbon-Reinforced 3D Printed Parts](https://doi.org/10.3390/polym13213637), Polymers 13, 3637 (2021): swelling.
 - Polymaker, PolyMide CoPA's sheet in [materials.md](materials.md#sources): the same nylon dry and wet.
+- Kästner and others, [Investigation of the Pull-Out Behaviour of Metal Threaded Inserts in Thermoplastic Fused-Layer Modelling
+  Components](https://doi.org/10.3390/jmmp7010042), J. Manuf. Mater. Process. 7, 42 (2023): walls and infill, in a lignin-based plastic.
+- Barrett, NASA, [Fastener Design Manual, RP-1228](https://ntrs.nasa.gov/citations/19900009424) (1990): torque and pull. The 0.2 is
+  the usual guess, for metal; it varies with friction.
+- Amza and others, [Accelerated Aging Effect on Mechanical Properties of Common 3D-Printing
+  Polymers](https://pmc.ncbi.nlm.nih.gov/articles/PMC8659210/), Polymers (2021): a clamped bolt's torque after a week.
