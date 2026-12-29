@@ -31,7 +31,7 @@ import os
 import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
-           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "friction", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
+           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "friction", "growth", "GROWS_ON", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
            "fit_value", "load_profile", "profile_info", "strain_overrides"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
@@ -386,6 +386,47 @@ def friction(material: str | None = None) -> tuple[float, float]:
     if name not in _FRICTION:
         raise ValueError(f"makerlib has no friction for {name}: measure it (tilt two printed plates until one slides) and give mu=")
     return _FRICTION[name][0]
+
+
+# name: (millionths of its length a degree C, ((source slug, where in it), ...)) (0036)
+_GROWTH = {
+    "PLA": (97.0, (("matsika-klossa-2024-printed-cte", "printed 96 to 99, in the bed's plane, 25 to 50 °C"),)),
+    "PETG": (51.0, (("eastman-eastar-6763-brochure", "51, the moulded resin: no printed figure"),)),
+    "ABS/ASA": (88.0, (("matsika-klossa-2024-printed-cte", "printed ABS 86 to 89, in the bed's plane"),
+                       ("ineos-terluran-gp-22", "80 to 110, moulded"))),
+    "nylon": (118.0, (("matsika-klossa-2024-printed-cte", "printed PA 118 to 119, in the bed's plane"),)),
+    "PC": (70.0, (("bayer-part-mold-design-2005", "Table 3-8: 70, moulded"),)),
+}
+_GROWTH_ON = {k: (v, (("bayer-part-mold-design-2005", f"Table 3-8: {v:g}"),))
+              for k, v in {"steel": 14.0, "aluminium": 23.0, "brass": 18.0, "glass": 9.0}.items()}
+GROWS_ON = tuple(_GROWTH_ON)
+
+
+def _growth_rate(name) -> float:
+    if isinstance(name, str) and name.strip().lower() in _GROWTH_ON:
+        return _GROWTH_ON[name.strip().lower()][0]
+    m = material_name(name)
+    if m not in _GROWTH:
+        raise ValueError(f"makerlib has no growth with heat for {m}")
+    return _GROWTH[m][0]
+
+
+def growth(length: float, material: str | None = None, on: str | None = None, from_c: float = 20.0, to_c: float = 40.0) -> float:
+    """How much (mm) a printed length grows from from_c to to_c, in C; less than 0 when it shrinks (0036):
+    length x the degrees x the plastic's rate. on= takes away what the thing it fits grows by: a metal
+    or glass (GROWS_ON) or another plastic. A hole grows as its plastic does, so this is the play a socket
+    gains on its pole. An estimate, good to about 20 %: PLA, ABS and nylon were measured on prints, along the
+    bed only (upright isn't known), PETG and PC are the moulded resin, and a carbon-filled filament grows
+    far less along its lines.
+
+        growth(32.4, "ASA", on="steel", to_c=78)      # 0.14: a socket in the sun, on its steel pole
+        growth(32.4, "ASA", on="steel", to_c=-20)     # -0.10: the same in a freeze
+        growth(300, "PLA")                            # 0.58: a long part, 20 to 40 C
+    """
+    if not length >= 0:
+        raise ValueError(f"length must be 0 or more (mm; got {length})")
+    rate = _growth_rate(material) - (_growth_rate(on) if on is not None else 0.0)
+    return length * (to_c - from_c) * rate * 1e-6
 
 
 def strain_limit(material: str | None = None, use: str = "repeated", layers: str = "along") -> float:

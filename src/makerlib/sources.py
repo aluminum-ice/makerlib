@@ -359,6 +359,9 @@ _LIST = [
     _s("santana-2020-static-friction", [], "Santana, Alves and Netto", "Effect of the angle of the laid-up filaments on the coefficient of "
        "static friction between parts manufactured by extrusion-based 3D printing, Proc. IMechE Part L 235 (2020)",
        "https://doi.org/10.1177/1464420720978997", note="only its abstract was read", read=READ_LOADS),
+    _s("matsika-klossa-2024-printed-cte", [], "Matsika-Klossa, Chatzidai, Kousiatza and Karalekas", "Characterization of Thermal Expansion "
+       "Coefficient of 3D Printing Polymeric Materials Using Fiber Bragg Grating Sensors, Materials 17, 4668 (2024)",
+       "https://www.mdpi.com/1996-1944/17/18/4668", read=READ_LOADS),
     _s("akbari-1996-solar-reflectance", [], "Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory)", "ASTM Standards for Measuring "
        "Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)",
        "https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf", read=READ_LOADS),
