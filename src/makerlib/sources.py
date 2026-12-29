@@ -356,6 +356,9 @@ _LIST = [
     _s("amesweb-flat-bar-fillet", [], "AMES Web", "Opposite shoulder fillets in a stepped flat bar (Peterson's formula)",
        "https://amesweb.info/stress-concentration-factor-calculator/shoulder-fillets-in-flat-bar.aspx",
        note="after Pilkey, Peterson's Stress Concentration Factors (2005), which wasn't read", read=READ_LOADS),
+    _s("santana-2020-static-friction", [], "Santana, Alves and Netto", "Effect of the angle of the laid-up filaments on the coefficient of "
+       "static friction between parts manufactured by extrusion-based 3D printing, Proc. IMechE Part L 235 (2020)",
+       "https://doi.org/10.1177/1464420720978997", note="only its abstract was read", read=READ_LOADS),
 ]
 
 SOURCES: dict[str, Source] = {s.slug: s for s in _LIST}

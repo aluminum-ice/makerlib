@@ -83,12 +83,12 @@ Modules
 __version__ = "0.34.2"
 
 from .fit import (EPS, OVERSHOOT, clearance, hole, slot, pocket, fits, load_profile, strain_limit, materials, material_name,
-                  USES, LAYERS, FIT_NAMES, HINGE_MATERIALS, modulus, strength, fit_value)
+                  USES, LAYERS, FIT_NAMES, HINGE_MATERIALS, modulus, strength, friction, fit_value)
 from . import flex
 from .flex import (cantilever, deflection_for, tapered_cantilever, cantilever_sections, gusset_cantilever,
                    fixed_beam, c_ring, film_bend, ring_ovalize, ring_stretch, clamped_plate, torsion, torsion_torque,
                    Flexing, check_strain, cantilever_on_arm, cantilever_load, pulled_ring, path_spring, path_spring_shape,
-                   bend_stress, fillet_factor, check_load)
+                   bend_stress, fillet_factor, check_load, cantilever_force, hold, wedge_stays)
 from .shapes import (rounded_rect, rounded_box, round_corners, stadium_2d, shell, slab,
                      chamfer_corners_2d, gusset, tube, prism, views, flatted_circle, corner_radii, CORNERS,
                      rounded_cuboid, sweep_outline, arc_slot, fluted_circle,

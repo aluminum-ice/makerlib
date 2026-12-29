@@ -848,7 +848,13 @@ def doc() -> str:
         L += [f"**{name}.**", ""]
         L += [f"- {h}, {la}: {_cite_md(use(Cited(None, s[h, la][1]), f'fit: {name} strength'))}" for h, la in order]
         L.append("")
-    L += ["## Moulded: snap-fit strain limits", "",
+    L += ["## Printed: friction (makerlib.fit)", "",
+          "What holds a snap or a wedge (`fit.friction`, `flex.hold`, `flex.wedge_stays`, design "
+          "[0034](design/0034-holding-force.md)): the plastic on itself, at rest. Thin evidence, so makerlib gives a "
+          "range and never refuses on it.", "", "| Material | Least | Most | Sources |", "| --- | --- | --- | --- |"]
+    for name, ((lo, hi), cites) in _fit._FRICTION.items():
+        L.append(f"| {name} | {lo:g} | {hi:g} | {_cite_md(use(Cited(None, cites), f'fit: {name} friction'))} |")
+    L += ["", "## Moulded: snap-fit strain limits", "",
           "`once` is the lowest value a read primary source gives for an unfilled, general-purpose grade; "
           "`repeated` is " + _pct(REPEATED_RATIO.value) + " of it: " + _cite_md(use(REPEATED_RATIO, "moulded: repeated ratio"))
           + ". " + REPEATED_RATIO.note + ": " + _cite_md(use(Cited(None, _STRICTER), "moulded: repeated ratio")) + ".", "",

@@ -31,7 +31,7 @@ import os
 import pathlib
 
 __all__ = ["EPS", "OVERSHOOT", "FIT_NAMES", "USES", "LAYERS", "DEFAULT_MATERIAL", "material_name",
-           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
+           "HINGE_MATERIALS", "materials", "strain_limit", "modulus", "strength", "friction", "MARGIN", "MARGIN_HELD", "clearance", "hole", "slot", "pocket", "fits",
            "fit_value", "load_profile", "profile_info", "strain_overrides"]
 
 EPS = 0.01          # overlap used so joined solids never just touch and cuts never leave a skin
@@ -362,6 +362,30 @@ def _strength(name: str, layers: str, how: str, over: dict) -> float | None:
     table, key = _STRENGTH[name], "strength" if layers == "along" else "strength_across"
     mine = (over.get(name) or {}).get(key)
     return table[how, layers][0] if mine is None else float(mine) * table[how, layers][0] / table["bent", layers][0]
+
+
+# name: ((least, most), ((source slug, where in it), ...)): static friction, the plastic on itself (0034)
+_FRICTION = {
+    "PLA": ((0.12, 0.38), (("santana-2020-static-friction", "printed on printed, by the angle between the strands"),)),
+    "PETG": ((0.13, 0.21), (("santana-2020-static-friction", "printed on printed"),)),
+    "ABS/ASA": ((0.50, 0.78), (("bayer-snap-fit-2005", "Table 3: ABS 0.50 to 0.65 on steel, x 1.2 on itself; moulded"),)),
+    "nylon": ((0.30, 0.60), (("bayer-snap-fit-2005", "Table 3: PA 0.30 to 0.40 on steel, x 1.5 on itself; moulded"),)),
+    "PC": ((0.45, 0.66), (("bayer-snap-fit-2005", "Table 3: PC 0.45 to 0.55 on steel, x 1.2 on itself; moulded"),)),
+}
+
+
+def friction(material: str | None = None) -> tuple[float, float]:
+    """(least, most): the static friction of `material` on itself (0034). A wide range, and thin evidence:
+    one study of printed PLA and PETG, and moulded figures for the rest, which may be too high for a print. So work with both
+    ends, and never count on the high one. TPU has none and is refused. Yours: tilt two flat printed
+    plates until the top one slides; the friction is that slope (tan of the angle).
+
+        friction("PETG")     # (0.13, 0.21)
+    """
+    name = material_name(material)
+    if name not in _FRICTION:
+        raise ValueError(f"makerlib has no friction for {name}: measure it (tilt two printed plates until one slides) and give mu=")
+    return _FRICTION[name][0]
 
 
 def strain_limit(material: str | None = None, use: str = "repeated", layers: str = "along") -> float:
