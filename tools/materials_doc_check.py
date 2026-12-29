@@ -46,6 +46,8 @@ def citation_errors(plastics) -> list[str]:
             check(f"fit {name} strength {k}", cites)
     for name, (_, cites) in fit._FRICTION.items():
         check(f"fit {name} friction", cites)
+    for name, (_, cites) in {**fit._GROWTH, **fit._GROWTH_ON}.items():
+        check(f"fit {name} growth", cites)
     check("sun temperature", plastics.SUN_MODEL)
     for name, c in plastics.COLOURS.items():
         check(f"colour {name}", c.cites)

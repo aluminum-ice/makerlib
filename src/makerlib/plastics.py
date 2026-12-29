@@ -910,6 +910,11 @@ def doc() -> str:
           "range and never refuses on it.", "", "| Material | Least | Most | Sources |", "| --- | --- | --- | --- |"]
     for name, ((lo, hi), cites) in _fit._FRICTION.items():
         L.append(f"| {name} | {lo:g} | {hi:g} | {_cite_md(use(Cited(None, cites), f'fit: {name} friction'))} |")
+    L += ["", "## Growth with heat (makerlib.fit)", "",
+          "Millionths of its length a degree C (`fit.growth`, design [0036](design/0036-growth-with-heat.md)). Printed figures are "
+          "along the bed. Good to about 20 %.", "", "| Material | Grows by | Sources |", "| --- | --- | --- |"]
+    for name, (v, cites) in {**_fit._GROWTH, **_fit._GROWTH_ON}.items():
+        L.append(f"| {name} | {v:g} | {_cite_md(use(Cited(None, cites), f'fit: {name} growth'))} |")
     L += ["", "## Moulded: snap-fit strain limits", "",
           "`once` is the lowest value a read primary source gives for an unfilled, general-purpose grade; "
           "`repeated` is " + _pct(REPEATED_RATIO.value) + " of it: " + _cite_md(use(REPEATED_RATIO, "moulded: repeated ratio"))
