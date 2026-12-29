@@ -68,7 +68,15 @@ class SnapHook(flex.Flexing):
       - a lead-in ramp from the top of the land back to the tip, which is `tip` thick;
       - the top corners rounded by corner_r (default width / 4, or less where the tab's top
         above the land is shorter: length - catch_at - land), seen from the face;
-      - optionally a gusset (depth, height) sloping down the inner face to the root.
+      - optionally a gusset (depth, height) sloping down the inner face to the root;
+      - optionally root_r (makerlib 0.35), a round fillet where the tab meets the face it stands on, on both its
+        faces (the outer one only, beside a gusset).
+
+    Give a tab printed standing a root_r of a third of its thickness or more (0042). Pushed back, it opens at the
+    root of its OUTER face, along a layer, and a corner drawn sharp there is stressed about twice as much as the tab
+    beside it (flex.fillet_factor); a gusset is on the other face and doesn't help. The fillet stands root_r out from the outer face,
+    so a wall that comes down to the root beside it needs its edge cut back by as much. It is off by default. The check
+    doesn't ask for it: the strain it compares leaves the corner out, with or without one.
 
     It prints standing, root on the bed. The flat catch face is a short overhang of `hook` mm: it
     prints for a hook up to about 1.5 mm (or use release=45).
@@ -113,6 +121,7 @@ class SnapHook(flex.Flexing):
     direction: str = "+x"
     _: KW_ONLY
     travel: float | None = None
+    root_r: float | None = None
     KIND = "snap-hook"
     WHAT = "the tab"
     FIX = "make the hook smaller, the tab thinner, its arm (catch_at) longer or the gusset shorter"
@@ -141,6 +150,8 @@ class SnapHook(flex.Flexing):
             gd, gh = self.gusset
             if gd <= 0 or gh <= 0 or gh >= self.catch_at:
                 raise ValueError("the gusset (depth, height) needs both > 0 and its height below the catch")
+        if self.root_r is not None and not 0 < self.root_r <= min(self.thickness, self.catch_at - self._drop() - EPS):
+            raise ValueError(f"root_r must be more than 0, at most the tab's thickness ({self.thickness:g}), and stop below the catch face")
         if self.travel is not None and self.travel < self.hook:
             raise ValueError(f"travel ({self.travel:g}) is less than the hook ({self.hook:g}): it could never let go")
         self.check_strain()
@@ -155,7 +166,20 @@ class SnapHook(flex.Flexing):
     def strain(self) -> float:
         """Peak bending strain as the hook passes the edge (pushed back by `hook`, or by travel):
         at the root, or with a gusset wherever along the arm it peaks (flex.gusset_cantilever)."""
-        return flex.gusset_cantilever(self.thickness, self._push(), self.catch_at, self.gusset)[0]
+        if self.root_r is None:
+            return flex.gusset_cantilever(self.thickness, self._push(), self.catch_at, self.gusset)[0]
+        gd, gh = self.gusset or (0.0, 1.0)
+        faces = 1 if self.gusset else 2
+        zs = sorted({z for z, _ in self._fillet()} | ({gh} if self.gusset else set()))
+        out = dict(self._fillet())
+        thick = [(z, self.thickness + faces * out.get(z, 0.0) + gd * max(0.0, 1 - z / gh)) for z in zs]
+        return flex.cantilever_sections(thick, self._push(), self.catch_at)[0]
+
+    def _fillet(self, steps: int = 12) -> list:
+        """The root fillet's curve: (height above the face, how far it stands out), from the face up."""
+        r = self.root_r
+        turns = [math.pi / 2 * i / steps for i in range(steps + 1)]
+        return [(round(r * (1 - math.cos(a)), 6), round(r * (1 - math.sin(a)), 6)) for a in turns]
 
     def motion(self) -> dict | None:
         """The hook pushed back as it passes the edge (`hook`), or as far as travel lets it."""
@@ -181,6 +205,8 @@ class SnapHook(flex.Flexing):
             raise ValueError(f"the stop must reach the catch: height {self.catch_at:g} to {self.length:g}")
         if depth <= max(gap, self.room(h)):
             raise ValueError(f"the stop needs a depth over {max(gap, self.room(h)):.2f}, the room the arm takes")
+        if self.root_r is not None and gap <= self.root_r:
+            raise ValueError(f"the root fillet stands {self.root_r:g} out, into the stop: give the stop a gap over that")
         zs = [h * i / steps for i in range(steps + 1)]
         face = [(-max(gap, self.room(z)), z) for z in zs]
         body = prism(polygon([(-depth, -EPS), (-gap, -EPS), *face, (-depth, h)]), self.width, "y")
@@ -209,13 +235,22 @@ class SnapHook(flex.Flexing):
             gd, gh = self.gusset
             side = [(-gd, -EPS)] + side[1:] + [(0.0, gh)]
             back = gd
+        more = 0.0
+        if self.root_r is not None:                # the outer face's fillet, and the inner's unless a gusset is there
+            more, curve = self.root_r, self._fillet()
+            foot = [(t + more, -EPS), *[(t + out, z) for z, out in curve]]
+            if self.gusset is None:
+                side = [(-more, -EPS), *foot, *side[2:], *[(-out, z) for z, out in reversed(curve)]]
+                back = more
+            else:
+                side = side[:1] + foot + side[2:]
         body = translate([0, -w / 2, 0])(prism(polygon(side), w, "y"))
         face = translate([-w / 2, -EPS])(square([w, L - r + EPS]))
         if r > 0:
             face = hull()(face, translate([-w / 2 + r, L - r])(circle(r=r)), translate([w / 2 - r, L - r])(circle(r=r)))
         else:
             face = translate([-w / 2, -EPS])(square([w, L + EPS]))
-        outline = translate([-back - 1, 0, 0])(prism(face, back + t + h + 2, "x"))
+        outline = translate([-back - 1, 0, 0])(prism(face, back + t + h + 2 + more, "x"))
         return self._turn(body * outline)
 
     def solid(self):
@@ -238,6 +273,7 @@ class SnapHook(flex.Flexing):
         return {"id": id, "type": "snap-hook", "width_mm": self.width, "thickness_mm": self.thickness,
                 "catch_at_mm": self.catch_at, "hook_mm": self.hook, "land_mm": self.land,
                 "release_deg": self.release, "travel_mm": self._push(),
+                **({} if self.root_r is None else {"root_r_mm": self.root_r}),
                 "flex_room_mm": round(self.room(self.length), 4), **self.strain_report()}
 
 

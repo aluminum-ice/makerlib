@@ -109,3 +109,4 @@ commit lists the docs it implements.
 | 0039 | [PLA under water](0039-pla-under-water.md) | Proposed | – | A material report rules PLA out where a part stays bent in an aquarium: loaded PLA cracks slowly under water |
 | 0040 | [Loads carried many times](0040-loads-carried-many-times.md) | Proposed | – | The margin a load on PLA needs grows with how often it is carried: 2.5 at 1,000 times, 5.8 at 100,000, 10 at 2 million |
 | 0041 | [The force that shuts a seal](0041-seal-force.md) | Proposed | – | What it takes to squeeze a soft silicone foam cord by a quarter, as a range to share among a lid's latches |
+| 0042 | [A rounded root for snap hooks](0042-snap-hook-root.md) | Proposed | – | `SnapHook(root_r=)` rounds the corners where the tab stands, on the face that opens; optional, and no strain limit changes |

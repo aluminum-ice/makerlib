@@ -11,8 +11,8 @@ A crack in PLA grows under water at a ten-thousandth of the energy it takes in a
 
 ## 2. Evidence
 
-An aquarium cover's page says "PLA or PETG", and its tabs stay under water. One set lasted about two years without a fault, so this
-is a warning about parts that stay bent, not about every PLA part in a tank.
+An aquarium cover's page says "PLA or PETG", and its tabs stay under water. One set lasted about two years
+without a fault, but in PETG as far as remembered, so it says nothing about PLA. No PLA part is known to have failed this way.
 
 ## 3. Design
 
