@@ -34,7 +34,7 @@ Modules
             (turn a part modelled along +z to another axis)
   patterns  hole_pattern presets (Pi B, Pi Zero, 2.5in drive, fans, Bambu H2 exhaust), standoffs, perforation
             (hex/round/slot hole fields with count and open area, keepout_mode; Perforation.plate), bottle-cage
-            bolts, wrap_pattern (printable textures wrapped on a body; inner= opt-in), radial_solid, kumiko
+            bolts, wrap_pattern (printable textures and surface's line patterns wrapped on a body; inner= opt-in), radial_solid, kumiko
             (asanoha and triangle lattices with even bars, fit to the field)
   surface   pattern_fill: lines engraved, raised or sunk between on a flat face (wave fans, tumbling blocks,
             pinwheel, herringbone, hemp leaf, hexagons, ...: LINE_PATTERNS, or a LinePattern of your own)
@@ -47,6 +47,7 @@ Modules
   magnets   magnet_pocket and the disc magnet table
   threads   Thread: threaded rod and hole, single or multi-start, trapezoid/round/sine/polygon profiles,
             rest_angles, tooth width, backlash, scaled bores, partial lugs, report() (no BOSL2)
+  bayonet   Bayonet: a lid that drops on, twists and locks: lugs, sloped tracks that draw it down, a stop, a click
   knurl     knurl (exact diamond/helical/straight V-groove polyhedron), knurl_aligned, knurl_offsets
   devices   sizes of the things designs hold (AirTags, Flipper Zero, its Wi-Fi devboard, the Raspberry Pi 4B),
             an AirTag's estimated outline and pocket, and battery cells (CELLS, cell: the largest
@@ -107,6 +108,7 @@ from .features import (port_cutout, port_size, window, tube_window, rounded_cuto
                        LABEL_FONT, LABEL_STYLES, PegKnob, label_2d)
 from .storage import (profile_tray, DrawerFit, FIT_SIDES, cell_tray, Nesting, vase_body)
 from .threads import Thread, ThreadClick, thread_depth, THREAD_ANGLES, THREAD_ENDS, THREAD_PROFILES, BORE_MODES
+from .bayonet import Bayonet
 from .seals import ORing, ORingGland, FlatGasket, oring, pick_ring, stretch_thinning, AS568, ISO3601_G, GLAND_KINDS, PRESSURES
 from .cords import CORDS, cord_d, bundle_d, cord_hole_d, cord_hole, cord_tunnel, bail, cord_interface
 from .knurl import knurl, knurl_aligned, knurl_offsets, knurl_lead, KNURL_KINDS

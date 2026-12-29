@@ -11,7 +11,7 @@ your own is a LinePattern: the lines of one repeat, and its two steps.
     lid = cube([60, 40, 3]) - fill.cutter.translate([0, 0, 3])
 
 Holes right through a plate: perforation (a grille) and kumiko (even bars), which count them and
-drop slivers. A texture round a body: wrap_pattern.
+drop slivers. Round a body: wrap_pattern takes these patterns too.
 """
 from __future__ import annotations
 import math
@@ -156,7 +156,7 @@ def _asanoha():
 def _kikko(rings=3):
     out = [_HEX[:4]]
     out += [[(x * k / rings, y * k / rings) for x, y in [*_HEX, _HEX[0]]] for k in range(1, rings)]
-    return LinePattern(out, (1, 0), _ROWS, 0.5 / rings)
+    return LinePattern(out, (1, 0), _ROWS, 0.5 / rings if rings > 1 else 1)       # one ring: the hexagon itself
 
 
 def _shippo():
@@ -167,6 +167,7 @@ def _shippo():
 _MAKE = {"seigaiha": _seigaiha, "blocks": _blocks, "pinwheel": _pinwheel, "herringbone": _herringbone, "corners": _corners,
          "waves": _waves, "asanoha": _asanoha, "kikko": _kikko, "shippo": _shippo}
 _COUNTS = {"rings": 2, "hatch": 1, "plank": 2, "n": 2}          # whole-number options and their smallest value
+_FEWER = {("kikko", "rings"): 1}                                # a plain honeycomb
 
 
 def line_pattern(name: str, **options) -> LinePattern:
@@ -179,7 +180,7 @@ def line_pattern(name: str, **options) -> LinePattern:
     corners(n=4)                  squares, each with n nested corners along its diagonal
     waves(rise=0.16, step=0.3)    sine lines, rise above and below their middle, step apart
     asanoha()                     hemp leaf, a triangle's side (kumiko cuts it right through)
-    kikko(rings=3)                hexagons inside hexagons, across the flats
+    kikko(rings=3)                hexagons inside hexagons, across the flats; rings=1: a plain honeycomb
     shippo()                      circles overlapping into four petals
 
         line_pattern("blocks", hatch=4)
@@ -187,8 +188,9 @@ def line_pattern(name: str, **options) -> LinePattern:
     if name not in _MAKE:
         raise ValueError(f"no pattern {name!r}: one of {', '.join(LINE_PATTERNS)}, or draw a LinePattern")
     for k, v in options.items():
-        if k in _COUNTS and (v != int(v) or v < _COUNTS[k]):
-            raise ValueError(f"{k} must be a whole number, {_COUNTS[k]} or more")
+        least = _FEWER.get((name, k), _COUNTS.get(k))
+        if least and (v != int(v) or v < least):
+            raise ValueError(f"{k} must be a whole number, {least} or more")
     return _MAKE[name](**options)
 
 
