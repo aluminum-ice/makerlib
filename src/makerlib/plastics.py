@@ -275,6 +275,11 @@ ENVIRONMENTS = {
                 "wet": False, "sun": "no"},
 }
 ENVIRONMENT_NAMES = tuple(ENVIRONMENTS)
+# What stays under water in use, and the plastics that crack there while they are bent or loaded (0039).
+IMMERSED = ("aquarium",)
+CRACKS_IN_WATER = {"PLA": _c("cracks in water", ("shi-2023-pla-hydrolytic-cracking", "a loaded crack in PLA film grows under water at about 1 J/m2, "
+                             "against over 10,000 in air; faster in acid or alkali"),
+                             ("sedlak-2023-printed-degradation", "printed PLA lost 2 to 28 % of its strength in a damp chamber, by brand"))}
 # How much of the sun's heat a surface takes up, by its colour (0035). A dark one is the outdoors maximum as it stands.
 COLOURS = {
     "black": _c(0.90, ("nrc-cbd-47", "dark green, brown and black about 90 %")),
@@ -362,7 +367,7 @@ def flags(material: str, env: str, held: bool = False, colour: str | None = None
     heat (its maximum at or above the softening temperature), near softening (within HEAT_MARGIN
     below it), cold (below 0 C and the material loses its toughness), water (wet and high uptake),
     UV (sun and poor UV), creep (a held block and high creep: in every environment, "creep, worse
-    in heat" with heat or near softening). CAUTIONS are the flags that limit use rather than rule a
+    in heat" with heat or near softening), cracks in water (a held block of PLA that stays under water, 0039). CAUTIONS are the flags that limit use rather than rule a
     plastic out. Notes say where the table has no data ("no cold data", "UV not stated"). In direct sun a
     colour (a COLOURS name) sets the maximum (0035)."""
     row, e = PRINTED[material], ENVIRONMENTS[environment(env)]
@@ -384,6 +389,8 @@ def flags(material: str, env: str, held: bool = False, colour: str | None = None
             out.append("UV")
         elif row["uv"].value is None:
             notes.append("UV not stated")
+    if held and environment(env) in IMMERSED and material in CRACKS_IN_WATER:
+        out.append(CRACKS_IN_WATER[material].value)
     if held and row["creep"].value == "high":
         out.append("creep, worse in heat" if {"heat", "near softening"} & set(out) else "creep")
     return out, notes
@@ -586,6 +593,8 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
         for name, row in PRINTED.items():
             fl, notes = flags(name, e, held, col)
             used = row["softening"].slugs + row["cold"].slugs + row["water"].slugs + row["uv"].slugs
+            if "cracks in water" in fl:
+                used += CRACKS_IN_WATER[name].slugs
             if held:
                 used += row["creep"].slugs
             env_rows.append({"material": name, "flags": fl, "notes": notes, "sources": list(dict.fromkeys(used))})
@@ -613,6 +622,9 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
     if env_rows:
         notes.append(note("Nylon's softening figure: " + PRINTED["nylon"]["softening"].note + ".",
                           PRINTED["nylon"]["softening"].slugs))
+    if any("cracks in water" in r["flags"] for r in env_rows):
+        notes.append(note("PLA under water grows cracks slowly while it is bent or loaded. How fast a print does isn't published (the film tested "
+                          "wasn't printed). Use another plastic, or shape the part so nothing stays bent.", CRACKS_IN_WATER["PLA"].slugs))
     if col:
         notes.append(note(f"The maximum is for a {col} part mounted against something, on a hot, sunny day with a moderate wind: "
                           f"about {sun_temperature(COLOURS[col].value, open_back=True):.0f} °C with its back open to the air, "
@@ -991,7 +1003,8 @@ def doc() -> str:
           "A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximum at or above the "
           f"softening temperature), near softening (within {HEAT_MARGIN:g} °C below it), cold (below 0 °C and the "
           "plastic loses), water (wet and high uptake), UV (in sun and poor), creep (a block that stays bent, and "
-          "high creep). Cold and near softening are cautions: when no plastic passes cleanly, the report names the "
+          "high creep), cracks in water (PLA that stays bent in an aquarium: design "
+          "[0039](design/0039-pla-under-water.md)). Cold and near softening are cautions: when no plastic passes cleanly, the report names the "
           "least bad, the ones with only cautions (0014).", "",
           "| `environment` | Max °C | Min °C | Wet | Sun | Sources |", "| --- | --- | --- | --- | --- | --- |"]
     for name, e in ENVIRONMENTS.items():
@@ -1001,6 +1014,8 @@ def doc() -> str:
         src = "; ".join(x for x in (_cite_md(e["max"]), _cite_md(e["min"])) if x)
         L.append(f"| {name} | {_deg(e['max'])} | {_deg(e['min'])} | {'yes' if e['wet'] else 'no'} | {e['sun']} | "
                  + "; ".join(x for x in (src, notes) if x) + " |")
+    for name, c in CRACKS_IN_WATER.items():
+        L += ["", f"{name} that stays bent under water: {_cite_md(use(c, f'{name}: cracks in water'))}."]
     L += ["", "In direct sun, `r.service(colour=...)` sets the maximum (design [0035](design/0035-sun-by-colour.md)): the sum "
           "of what the surface takes up and what it loses, on a hot, sunny day (37 °C air, a moderate wind). Without a "
           "colour the maximum is the dark panel's above.", "",
