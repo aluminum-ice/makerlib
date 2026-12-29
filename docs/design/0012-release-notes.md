@@ -1,6 +1,6 @@
 # 0012: Release notes written for the people who upgrade
 
-- **Status:** Implemented
+- **Status:** Superseded by 0030
 - **Implemented:** v0.27.0
 - **Supersedes:** 0010
 

@@ -64,12 +64,14 @@ def notes(message: str) -> tuple[str, str]:
 
 
 def install_line(tag: str) -> str:
-    """How to install the release, as the notes' last line before the footer."""
+    """How to install the release, as the notes' last line before the footer (0030)."""
     pin = f"`makerlib @ git+{HOST}/{REPO}.git@{tag}`"
     if kind(tag) == "beta":
         stable = tag.split("-beta.")[0]
         return f"_Install: a beta, to try it: pin {pin} on purpose, and move to {stable} when it ships._"
-    return f"_Install: pin {pin} and relock._"
+    version = tag[1:]
+    return (f'_Install: `pip install "makerlib[mesh]=={version}"`, or pin `makerlib == {version}` and relock. '
+            f"From this repository instead: {pin}._")
 
 
 def release_notes(tag: str, body: str, built_from: str) -> str:
