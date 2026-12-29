@@ -473,6 +473,7 @@ def _flex_rows(entry: dict, table: dict) -> dict:
     load = entry.get("driven") == "load"
     stress = entry.get("load")                         # checked by its stress (0033; not in older records)
     yielding = entry.get("regime") == "yielding"
+    at_c = (stress or {}).get("at_c")                  # how warm it is, where the recipe said (0037)
     out = {k: entry.get(k) for k in ("block", "id", "what", "part", "parts", "strain", "limit", "material", "use",
                                      "layers", "regime", "driven", "modulus_mpa", "load", "motion", "held") if entry.get(k) is not None}
     out.setdefault("use", use)
@@ -483,6 +484,18 @@ def _flex_rows(entry: dict, table: dict) -> dict:
         for layers in ("along", "across"):
             limit = t[use] * (t["across"] if layers == "across" else 1.0)
             takes = _fit._strength(name, layers, stress["how"], {name: t["over"]}) if stress else None
+            if takes is not None and at_c is not None:
+                try:
+                    takes *= _fit.warm(name, at_c)
+                    row["sources"] += [s for s, _ in _fit._WARM[name][1]] if name in _fit._WARM else []
+                except ValueError:                     # no curve for it, or past its end: only its softening says
+                    soft = [PRINTED[n]["softening"] for n in PRINTED if _FIT_NAME.get(n, n) == name]
+                    row["sources"] += [s for c in soft for s in c.slugs]
+                    if at_c > min(c.value for c in soft) - HEAT_MARGIN:
+                        row[layers] = {"headroom": None, "safe": None, "verdict": "too soft"}
+                        row["confidence"][layers] = "starting point"
+                        continue
+                    row["note"] = f"compared cold: its strength at {at_c:g} °C isn't published"
             if takes is not None:                      # as strains, so that a stiffer plastic's motion is right too
                 row[layers] = _result(_strain_in(entry, t["modulus"]), takes / stress["needs"] / t["modulus"], "load", motion)
                 key = "strength" if layers == "along" else "strength_across"
@@ -625,7 +638,7 @@ def _recommend(flex: list, env_rows: list) -> dict:
             row = next(r for r in f["printed"] if r["material"] == fit_name)
             res = row[f["layers"]]
             h = res["headroom"]
-            if res["verdict"] in ("breaks", "fatigues", "too weak", "cracks within a few folds"):
+            if res["verdict"] in ("breaks", "fatigues", "too weak", "too soft", "cracks within a few folds"):
                 fails.append(f"{f.get('what') or f.get('block')} {res['verdict']}")
             if h is not None:
                 worst = h if worst is None else min(worst, h)
@@ -743,7 +756,8 @@ def markdown(part_report: dict, record: dict | None = None) -> str:
         lines.append("")
         ld = f.get("load")
         how = [f"`{f.get('block')}`" + (f" ({f['id']})" if f.get("id") else ""),
-               *([f"{ld['stress_mpa']:g} MPa, {ld['how']}", f"a margin of {ld['margin']:g} (it needs {ld['needs']:g})"] if ld else
+               *([f"{ld['stress_mpa']:g} MPa, {ld['how']}", f"a margin of {ld['margin']:g} (it needs {ld['needs']:g})",
+                  *([f"at {ld['at_c']:g} °C"] if "at_c" in ld else [])] if ld else
                  [f"strain {100 * float(f.get('strain') or 0):.2f} %",
                   "flexed once" if f["use"] == "once" else "flexed again and again"]),
                f"designed {f['layers']} the layers"]
@@ -771,6 +785,10 @@ def markdown(part_report: dict, record: dict | None = None) -> str:
             lines.append(f"| {row['material']} | {cells[0]} | {cells[1]} | {conf} | {_fn(row['sources'], order)} |")
         if any(row.get("note") for row in f["printed"]):
             lines += ["", "TPU: " + TPU_NOTE + "."]
+            cold = [row["material"] for row in f["printed"] if row.get("note", "").startswith("compared cold")]
+            if cold:
+                lines += ["", f"{', '.join(cold)}: compared cold. No strength is published for them warm; at {ld['at_c']:g} °C each is still "
+                          f"{HEAT_MARGIN:g} °C or more under its softening."]
         lines += ["", "Moulded (no layers):", "", "| Material | Result | Note | Sources |", "| --- | --- | --- | --- |"]
         for row in f["moulded"]:
             lines.append(f"| moulded {row['material']} | {_cell(row['result'], mv)} | {row.get('note', '')} | "
@@ -910,6 +928,14 @@ def doc() -> str:
           "range and never refuses on it.", "", "| Material | Least | Most | Sources |", "| --- | --- | --- | --- |"]
     for name, ((lo, hi), cites) in _fit._FRICTION.items():
         L.append(f"| {name} | {lo:g} | {hi:g} | {_cite_md(use(Cited(None, cites), f'fit: {name} friction'))} |")
+    L += ["", "## Printed: strength when warm (makerlib.fit)", "",
+          "What is left at a temperature (`fit.warm`, `flex.check_load(at_c=)`, design [0037](design/0037-strength-when-warm.md)): "
+          "a printed line's stiffness over its stiffness at 30 °C, taken for its strength too. Only PLA has published figures.", "",
+          "| Material | " + " | ".join(f"{t:g} °C" for t, _ in _fit._WARM["PLA"][0]) + " | Sources |",
+          "| --- |" + " --- |" * (len(_fit._WARM["PLA"][0]) + 1)]
+    for name, (points, cites) in _fit._WARM.items():
+        L.append(f"| {name} | " + " | ".join(_pct(e / points[0][1]) for _, e in points)
+                 + f" | {_cite_md(use(Cited(None, cites), f'fit: {name} warm'))} |")
     L += ["", "## Growth with heat (makerlib.fit)", "",
           "Millionths of its length a degree C (`fit.growth`, design [0036](design/0036-growth-with-heat.md)). Printed figures are "
           "along the bed. Good to about 20 %.", "", "| Material | Grows by | Sources |", "| --- | --- | --- |"]

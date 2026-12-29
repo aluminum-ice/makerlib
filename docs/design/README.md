@@ -104,3 +104,4 @@ commit lists the docs it implements.
 | 0034 | [Holding force and wedges](0034-holding-force.md) | Proposed | – | The pull that opens a snap, as a range over the plastic's friction, and whether a wedge stays put; an estimate, never a refusal |
 | 0035 | [Sun temperature by colour](0035-sun-by-colour.md) | Proposed | – | An outdoor part's colour sets the maximum its material report uses: 80 °C for black, 68 mid, 55 white |
 | 0036 | [Growth with heat](0036-growth-with-heat.md) | Proposed | – | How much play a printed part gains or loses between two temperatures, on metal, glass or another plastic |
+| 0037 | [Strength when warm](0037-strength-when-warm.md) | Proposed | – | A load on warm PLA is checked against what is left of its strength: 82 % at 40 °C, 69 % at 50, 25 % at 60 |
