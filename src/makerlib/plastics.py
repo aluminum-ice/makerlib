@@ -40,8 +40,8 @@ from . import fit as _fit
 from . import sources as _sources
 from .fit import HINGE_MATERIALS
 
-__all__ = ["Cited", "MOULDED", "PRINTED", "FILLED", "ENVIRONMENTS", "ENVIRONMENT_NAMES", "MOULDED_NAMES",
-           "environment", "moulded", "flags", "report", "markdown", "doc", "write_reports", "REPEATED_RATIO",
+__all__ = ["Cited", "MOULDED", "PRINTED", "FILLED", "ENVIRONMENTS", "ENVIRONMENT_NAMES", "COLOURS", "MOULDED_NAMES",
+           "environment", "colour", "sun_temperature", "moulded", "flags", "report", "markdown", "doc", "write_reports", "REPEATED_RATIO",
            "CAUTIONS", "main"]
 
 
@@ -275,6 +275,13 @@ ENVIRONMENTS = {
                 "wet": False, "sun": "no"},
 }
 ENVIRONMENT_NAMES = tuple(ENVIRONMENTS)
+# How much of the sun's heat a surface takes up, by its colour (0035). A dark one is the outdoors maximum as it stands.
+COLOURS = {
+    "black": _c(0.90, ("nrc-cbd-47", "dark green, brown and black about 90 %")),
+    "mid": _c(0.65, ("nrc-cbd-47", "halfway between its white and its black"), note="between the two: not measured"),
+    "white": _c(0.40, ("nrc-cbd-47", "white about 40 %")),
+}
+SUN_MODEL = (("akbari-1996-solar-reflectance", "eq. 1 and its standard conditions: 1000 W/m2, air 37 °C, sky 27 °C, 12 W/m2K"),)
 HEAT_MARGIN = 10.0          # near softening: the environment's maximum within this below the softening temperature
 CAUTIONS = ("cold", "near softening")   # flags that limit use, rather than rule a plastic out (0014)
 
@@ -287,6 +294,47 @@ def environment(name: str) -> str:
             if k == name.strip().lower():
                 return k
     raise ValueError(f"unknown environment {name!r}; known: {', '.join(ENVIRONMENTS)}")
+
+
+def colour(name: str) -> str:
+    """The table's name for a colour ("White" -> "white"); an unknown name is refused with the known ones."""
+    if isinstance(name, str) and name.strip().lower() in COLOURS:
+        return name.strip().lower()
+    raise ValueError(f"unknown colour {name!r}; known: {', '.join(COLOURS)} (black for any dark colour, mid when unsure)")
+
+
+def sun_temperature(absorbs: float, air: float = 36.85, sky: float = 26.85, sun: float = 1000.0, wind: float = 12.0,
+                    open_back: bool = False) -> float:
+    """How hot (C) a surface that takes up `absorbs` (0 to 1) of the sun's heat gets, once steady (0035):
+
+        absorbs x sun = 0.9 s (T^4 - Tsky^4) + wind (T - Tair)          (Akbari 1996, eq. 1)
+
+    The defaults are that paper's hot, sunny day with a moderate wind (its film, W/m2K; about 6 in still air, 25 in a
+    wind). The back loses no heat, as on a part mounted against something; open_back=True lets it lose
+    as much as the front (makerlib's simplification, for a thin part in the open). Good to about 10 C.
+
+        sun_temperature(0.9)       # 80: a black part
+        sun_temperature(0.4)       # 55: a white one
+    """
+    if not 0 <= absorbs <= 1:
+        raise ValueError(f"absorbs is a share of the sun's heat, 0 to 1 (got {absorbs})")
+    ta, ts, eps = air + 273.15, sky + 273.15, 0.9 * 5.67e-8
+    around = (ts ** 4 + ta ** 4) / 2 if open_back else ts ** 4      # the front sees the sky, the back what is round it
+    lo, hi = min(ta, ts) - 1, 600.0
+    for _ in range(60):
+        t = (lo + hi) / 2
+        lost = (2 if open_back else 1) * (eps * (t ** 4 - around) + wind * (t - ta))
+        lo, hi = (t, hi) if lost < absorbs * sun else (lo, t)
+    return lo - 273.15
+
+
+def _env_max(env: str, col: str | None) -> Cited:
+    """The environment's maximum, or what the part's colour makes of it in direct sun."""
+    e = ENVIRONMENTS[env]
+    if col is None or e["sun"] != "yes":
+        return e["max"]
+    c = COLOURS[col]
+    return Cited(float(round(sun_temperature(c.value))), c.cites + SUN_MODEL)
 
 
 def moulded(name: str) -> str:
@@ -309,16 +357,17 @@ def water_class(pct: float | None) -> str | None:
     return "low" if pct < 1 else "medium" if pct <= 2 else "high"
 
 
-def flags(material: str, env: str, held: bool = False) -> tuple[list[str], list[str]]:
+def flags(material: str, env: str, held: bool = False, colour: str | None = None) -> tuple[list[str], list[str]]:
     """(flags, notes) for a printed material (a PRINTED name) in an environment (0011 §3.4, 0014):
     heat (its maximum at or above the softening temperature), near softening (within HEAT_MARGIN
     below it), cold (below 0 C and the material loses its toughness), water (wet and high uptake),
     UV (sun and poor UV), creep (a held block and high creep: in every environment, "creep, worse
     in heat" with heat or near softening). CAUTIONS are the flags that limit use rather than rule a
-    plastic out. Notes say where the table has no data ("no cold data", "UV not stated")."""
+    plastic out. Notes say where the table has no data ("no cold data", "UV not stated"). In direct sun a
+    colour (a COLOURS name) sets the maximum (0035)."""
     row, e = PRINTED[material], ENVIRONMENTS[environment(env)]
     out, notes = [], []
-    hi, lo = e["max"].value, e["min"].value
+    hi, lo = _env_max(environment(env), colour).value, e["min"].value
     if hi is not None and hi >= row["softening"].value:
         out.append("heat")
     elif hi is not None and hi >= row["softening"].value - HEAT_MARGIN:
@@ -490,7 +539,7 @@ def _flex_rows(entry: dict, table: dict) -> dict:
 # ---------------------------------------------------------------- one part's report
 def _service(record: dict, part: str) -> dict:
     s = record.get("service") or {}
-    out = {"environment": s.get("environment"), "moulded_as": s.get("moulded_as")}
+    out = {"environment": s.get("environment"), "moulded_as": s.get("moulded_as"), "colour": s.get("colour")}
     out.update({k: v for k, v in ((s.get("parts") or {}).get(part) or {}).items() if v is not None})
     return out
 
@@ -508,6 +557,7 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
     svc = _service(record, part)
     env = environment(svc["environment"]) if svc.get("environment") else None
     mould = moulded(svc["moulded_as"]) if svc.get("moulded_as") else None
+    col = colour(svc["colour"]) if svc.get("colour") and env and ENVIRONMENTS[env]["sun"] == "yes" else None
     entries = [e for e in record.get("flex") or [] if part in (e.get("parts") or [e.get("part")])]
     flex = [_flex_rows(e, table) for e in entries]
     held = any(e.get("held") for e in entries)
@@ -521,14 +571,13 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
     if env is not None or held:
         e = env or "indoors"
         for name, row in PRINTED.items():
-            fl, notes = flags(name, e, held)
+            fl, notes = flags(name, e, held, col)
             used = row["softening"].slugs + row["cold"].slugs + row["water"].slugs + row["uv"].slugs
             if held:
                 used += row["creep"].slugs
             env_rows.append({"material": name, "flags": fl, "notes": notes, "sources": list(dict.fromkeys(used))})
             sources += used
-        for k in ("max", "min"):
-            sources += ENVIRONMENTS[e][k].slugs
+        sources += _env_max(e, col).slugs + ENVIRONMENTS[e]["min"].slugs
     rec = _recommend(flex, env_rows)
     against = _against(flex, rec, mould)
     def note(text, slugs=()):
@@ -551,7 +600,12 @@ def _part_report(record: dict, part: str, table: dict) -> dict:
     if env_rows:
         notes.append(note("Nylon's softening figure: " + PRINTED["nylon"]["softening"].note + ".",
                           PRINTED["nylon"]["softening"].slugs))
-    return {"part": part, "environment": env, "moulded_as": mould, "flex": flex, "environment_rows": env_rows,
+    if col:
+        notes.append(note(f"The maximum is for a {col} part mounted against something, on a hot, sunny day with a moderate wind: "
+                          f"about {sun_temperature(COLOURS[col].value, open_back=True):.0f} °C with its back open to the air, "
+                          f"{sun_temperature(COLOURS[col].value, wind=6):.0f} °C with no wind. Good to about 10 °C, and heat made inside the part comes on top.",
+                          COLOURS[col].slugs + [s for s, _ in SUN_MODEL]))
+    return {"part": part, "environment": env, **({"colour": col} if col else {}), "moulded_as": mould, "flex": flex, "environment_rows": env_rows,
             "recommendation": rec, "against_moulded": against, "notes": notes,
             "sources": list(dict.fromkeys(sources))}
 
@@ -731,8 +785,10 @@ def markdown(part_report: dict, record: dict | None = None) -> str:
         e = r["environment"] or "indoors"
         lines += [f"## Environment: {e}" + ("" if r["environment"] else " (none declared; a held block creeps anywhere)"), ""]
         env = ENVIRONMENTS[e]
-        lines.append(f"Max {_deg(env['max'])}, min {_deg(env['min'])}; wet: {'yes' if env['wet'] else 'no'}; "
-                     f"sun: {env['sun']}. {_fn(env['max'].slugs + env['min'].slugs, order)}")
+        top = _env_max(e, r.get("colour"))
+        lines.append(f"Max {_deg(top)}" + (f" ({r['colour']})" if r.get("colour") else "")
+                     + f", min {_deg(env['min'])}; wet: {'yes' if env['wet'] else 'no'}; "
+                     f"sun: {env['sun']}. {_fn(top.slugs + env['min'].slugs, order)}")
         lines += ["", "| Material | Flags | Notes | Sources |", "| --- | --- | --- | --- |"]
         for row in r["environment_rows"]:
             lines.append(f"| {row['material']} | {', '.join(row['flags']) or 'none'} | {', '.join(row['notes'])} | "
@@ -908,6 +964,14 @@ def doc() -> str:
         src = "; ".join(x for x in (_cite_md(e["max"]), _cite_md(e["min"])) if x)
         L.append(f"| {name} | {_deg(e['max'])} | {_deg(e['min'])} | {'yes' if e['wet'] else 'no'} | {e['sun']} | "
                  + "; ".join(x for x in (src, notes) if x) + " |")
+    L += ["", "In direct sun, `r.service(colour=...)` sets the maximum (design [0035](design/0035-sun-by-colour.md)): the sum "
+          "of what the surface takes up and what it loses, on a hot, sunny day (37 °C air, a moderate wind). Without a "
+          "colour the maximum is the dark panel's above.", "",
+          "| `colour` | Takes up | Mounted, °C | Open at the back, °C | Sources |", "| --- | --- | --- | --- | --- |"]
+    for name, c in COLOURS.items():
+        use(c, f"colour: {name}")
+        L.append(f"| {name} | {_pct(c.value)} | {sun_temperature(c.value):.0f} | {sun_temperature(c.value, open_back=True):.0f} | "
+                 f"{_cite_md(c)}; {_cite_md(use(Cited(None, SUN_MODEL), 'sun temperature'))} |")
     L += ["", "Flags each printed plastic raises:", "",
           "| Material | " + " | ".join(n for n in ENVIRONMENTS if n != "indoors") + " |",
           "| --- |" + " --- |" * (len(ENVIRONMENTS) - 1)]

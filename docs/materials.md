@@ -180,6 +180,14 @@ A recipe declares one with `r.service(environment=...)`. Flags: heat (the maximu
 | printer chamber | 65 °C | room | no | no | [ENV-PC1](https://blog.bambulab.com/bambu-lab-h2c-where-multi-material-vortek-system-meets-engineering-precision) active chamber heating: 65 °C; room temperature |
 | freezer | room | -18 °C | no | no | [ENV-FRZ1](https://www.fda.gov/food/buy-store-serve-safe-food/refrigerator-thermometers-cold-facts-about-food-safety) 0 °F; [ENV-FRZ3](https://legislation.gov.uk/eur/2009/643/annex/I/2020-01-31?view=plain) three-star: -18 °C or below; room temperature |
 
+In direct sun, `r.service(colour=...)` sets the maximum (design [0035](design/0035-sun-by-colour.md)): the sum of what the surface takes up and what it loses, on a hot, sunny day (37 °C air, a moderate wind). Without a colour the maximum is the dark panel's above.
+
+| `colour` | Takes up | Mounted, °C | Open at the back, °C | Sources |
+| --- | --- | --- | --- | --- |
+| black | 90 % | 80 | 59 | [nrc-cbd-47](https://web.mit.edu/parmstr/Public/NRCan/CanBldgDigests/cbd047_e.html) dark green, brown and black about 90 %; [akbari-1996-solar-reflectance](https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf) eq. 1 and its standard conditions: 1000 W/m2, air 37 °C, sky 27 °C, 12 W/m2K |
+| mid | 65 % | 68 | 53 | [nrc-cbd-47](https://web.mit.edu/parmstr/Public/NRCan/CanBldgDigests/cbd047_e.html) halfway between its white and its black; [akbari-1996-solar-reflectance](https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf) eq. 1 and its standard conditions: 1000 W/m2, air 37 °C, sky 27 °C, 12 W/m2K |
+| white | 40 % | 55 | 46 | [nrc-cbd-47](https://web.mit.edu/parmstr/Public/NRCan/CanBldgDigests/cbd047_e.html) white about 40 %; [akbari-1996-solar-reflectance](https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf) eq. 1 and its standard conditions: 1000 W/m2, air 37 °C, sky 27 °C, 12 W/m2K |
+
 Flags each printed plastic raises:
 
 | Material | car interior | outdoors | dishwasher | bathroom | aquarium | printer chamber | freezer |
@@ -292,3 +300,5 @@ Every source a value above cites, with what it backs. IDs are design 0011's (§1
 - **bambu-h2c-launch** (ENV-PC1): Bambu Lab, [Bambu Lab H2C: where Multi-Material Vortek System meets engineering precision](https://blog.bambulab.com/bambu-lab-h2c-where-multi-material-vortek-system-meets-engineering-precision), 2025-11-14; the H2 series' heated chamber; Bambu support calls the 70 °C some H2C printers reach a defect; read 2026-12-13. Backs: environment: printer chamber max.
 - **amesweb-flat-bar-fillet**: AMES Web, [Opposite shoulder fillets in a stepped flat bar (Peterson's formula)](https://amesweb.info/stress-concentration-factor-calculator/shoulder-fillets-in-flat-bar.aspx); after Pilkey, Peterson's Stress Concentration Factors (2005), which wasn't read; read 2026-12-29. Backs: flex: fillet_factor.
 - **santana-2020-static-friction**: Santana, Alves and Netto, [Effect of the angle of the laid-up filaments on the coefficient of static friction between parts manufactured by extrusion-based 3D printing, Proc. IMechE Part L 235 (2020)](https://doi.org/10.1177/1464420720978997); only its abstract was read; read 2026-12-29. Backs: fit: PETG friction, fit: PLA friction.
+- **akbari-1996-solar-reflectance**: Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory), [ASTM Standards for Measuring Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)](https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf); read 2026-12-29. Backs: sun temperature.
+- **nrc-cbd-47**: National Research Council Canada, [Canadian Building Digest 47: Extreme Temperatures at the Outer Surfaces of Buildings (1963)](https://web.mit.edu/parmstr/Public/NRCan/CanBldgDigests/cbd047_e.html); a copy hosted by someone other than the issuer; building surfaces, not plastic; read 2026-12-29. Backs: colour: black, colour: mid, colour: white.

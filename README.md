@@ -181,7 +181,8 @@ the part's flexing features would fare in every printed plastic (along and acros
 the moulded plastics an original was likely made of and in filled filaments, and how far each may
 safely move. With `r.service(environment="car interior", moulded_as="acetal")` it also flags what
 heat, cold, water, sunlight and creep would do, recommends a plastic and compares it with the
-moulded original. Every number links to the datasheet or design guide it came from: they are all in
+moulded original. `r.service(environment="outdoors", colour="white")` works out how hot the part gets
+in the sun from its colour: about 55 °C for white, 80 for black. Every number links to the datasheet or design guide it came from: they are all in
 [docs/materials.md](docs/materials.md). `python -m makerlib.plastics stl/*.build.json` writes the
 reports for builds that already exist ([0011](docs/design/0011-material-reports.md)).
 

@@ -359,6 +359,11 @@ _LIST = [
     _s("santana-2020-static-friction", [], "Santana, Alves and Netto", "Effect of the angle of the laid-up filaments on the coefficient of "
        "static friction between parts manufactured by extrusion-based 3D printing, Proc. IMechE Part L 235 (2020)",
        "https://doi.org/10.1177/1464420720978997", note="only its abstract was read", read=READ_LOADS),
+    _s("akbari-1996-solar-reflectance", [], "Akbari, Levinson and Berdahl (Lawrence Berkeley National Laboratory)", "ASTM Standards for Measuring "
+       "Solar Reflectance and Infrared Emittance of Construction Materials and Comparing Their Steady-State Surface Temperatures (ACEEE Summer Study 1996)",
+       "https://www.aceee.org/files/proceedings/1996/data/papers/SS96_Panel1_Paper01.pdf", read=READ_LOADS),
+    _s("nrc-cbd-47", [], "National Research Council Canada", "Canadian Building Digest 47: Extreme Temperatures at the Outer Surfaces of Buildings (1963)",
+       "https://web.mit.edu/parmstr/Public/NRCan/CanBldgDigests/cbd047_e.html", copy=True, note="building surfaces, not plastic", read=READ_LOADS),
 ]
 
 SOURCES: dict[str, Source] = {s.slug: s for s in _LIST}
