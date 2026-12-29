@@ -126,6 +126,15 @@ What is left at a temperature (`fit.warm`, `flex.check_load(at_c=)`, design [003
 | --- | --- | --- | --- | --- | --- |
 | PLA | 100 % | 82 % | 69 % | 25 % | [grasso-2018-pla-temperature](https://uhra.herts.ac.uk/id/eprint/7027/1/PDF_Proof.PDF) Table 3: a printed line's modulus, 1400 MPa at 30 °C, 1143 at 40, 961 at 50, 350 at 60 |
 
+## Stiffness under a load that stays on (makerlib.fit)
+
+What is left after 1000 hours, six weeks (`fit.modulus(held=True)`, design [0038](design/0038-loads-that-stay-on.md)): the moulded resin's creep modulus over its tensile one. Nobody has published it for printed PLA, PETG or nylon; a fit profile's `modulus_held` sets your own.
+
+| Material | Left | Sources |
+| --- | --- | --- |
+| ABS/ASA | 61 % | [S2](https://protolabs.com/media/43bexs4t/luran-s-777k.pdf) ASA: creep modulus 1400 MPa at 1000 h, of a tensile modulus of 2300 |
+| PC | 79 % | [C1](https://www.okw.ch/it/PC/RW_Makrolon_2405_en.pdf) creep modulus 1900 MPa at 1000 h, of a tensile modulus of 2400 |
+
 ## Growth with heat (makerlib.fit)
 
 Millionths of its length a degree C (`fit.growth`, design [0036](design/0036-growth-with-heat.md)). Printed figures are along the bed. Good to about 20 %.
@@ -273,9 +282,9 @@ Every source a value above cites, with what it backs. IDs are design 0011's (§1
 - **eastman-eastar-6763** (E1): Eastman, [Eastar copolyester 6763 TDS (PETG)](https://irp.cdn-website.com/111de763/files/uploaded/Eastman+Eastar-6763-copolyester+TDS.pdf), printed 2/18/2021 (third-party-hosted copy); a copy hosted by someone other than the issuer; read 2026-12-13. Backs: fit: PETG modulus, fit: PETG once, printed: PETG cold.
 - **eastman-eastar-6763-brochure** (E2): Eastman, [Eastar copolyester 6763 brochure MBS-80](https://eastman.com/content/dam/eastman/corporate/en/literature/m/mbs80.pdf), ©2012; read 2026-12-13. Backs: fit: PETG growth, printed: PETG uv.
 - **eastman-eastar-dn011** (E3): Eastman, [Eastar copolyester DN011 TDS (Eastman's PCTG family, though this sheet does not say "PCTG")](https://plasticker.de/docs/recybase/27543_1764772872.pdf), undated (plasticker.de-hosted copy); a copy hosted by someone other than the issuer; read 2026-12-13. Backs no value.
-- **covestro-makrolon-2405** (C1): Covestro, [Makrolon 2405 ISO datasheet (PC)](https://www.okw.ch/it/PC/RW_Makrolon_2405_en.pdf), Edition 01.09.2015 (OKW-hosted copy); a copy hosted by someone other than the issuer; read 2026-12-13. Backs: fit: PC once, printed: PC cold, printed: PC creep.
+- **covestro-makrolon-2405** (C1): Covestro, [Makrolon 2405 ISO datasheet (PC)](https://www.okw.ch/it/PC/RW_Makrolon_2405_en.pdf), Edition 01.09.2015 (OKW-hosted copy); a copy hosted by someone other than the issuer; read 2026-12-13. Backs: fit: PC modulus held, fit: PC once, printed: PC cold, printed: PC creep.
 - **ineos-terluran-gp-22** (S1): INEOS Styrolution, [Terluran GP-22 datasheet (ABS)](https://quickparts.com/wp-content/uploads/2023/04/Terluran-GP-22.pdf), Revision 2016-05-30 (Quickparts-hosted copy); a copy hosted by someone other than the issuer; read 2026-12-13. Backs: fit: ABS/ASA growth, fit: ABS/ASA once, printed: ABS cold.
-- **ineos-luran-s-777k** (S2): INEOS Styrolution, [Luran S 777K datasheet (ASA)](https://protolabs.com/media/43bexs4t/luran-s-777k.pdf), last updated 2023-09-29 (Protolabs-hosted); a copy hosted by someone other than the issuer; read 2026-12-13. Backs: fit: ABS/ASA once, printed: ASA cold, printed: ASA creep, printed: ASA uv.
+- **ineos-luran-s-777k** (S2): INEOS Styrolution, [Luran S 777K datasheet (ASA)](https://protolabs.com/media/43bexs4t/luran-s-777k.pdf), last updated 2023-09-29 (Protolabs-hosted); a copy hosted by someone other than the issuer; read 2026-12-13. Backs: fit: ABS/ASA modulus held, fit: ABS/ASA once, printed: ASA cold, printed: ASA creep, printed: ASA uv.
 - **basf-ultramid-b3s** (BA1): BASF, [Ultramid B3S HP R01 preliminary datasheet (PA6)](https://download.basf.com/p1/8a80825f8ec1f32b018ee0f5a5bf6e14/en/Ultramid%25C2%25AE_B3S_HP_R01_UNCOLORED), 09/2026, preliminary; read 2026-12-13. Backs: printed: nylon water.
 - **dogan-2022-printed-creep** (L1): Strojniški vestnik – Journal of Mechanical Engineering, [Dogan O. "Short-term creep behaviour of different polymers used in additive manufacturing under different thermal and loading conditions." Strojniški vestnik – J. Mech. Eng. 68(7-8):451-460, 2022. doi:10.5545/sv-jme.2022.191 (CC BY 4.0)](https://www.sv-jme.eu?ns_articles_pdf=/ns_articles/files/ojs30/191/63073da9a438a.pdf&id=6869); read 2026-12-13. Backs: printed: ABS creep, printed: PC creep, printed: PETG creep, printed: PLA creep, printed: nylon creep.
 - **waseem-2020-pla-creep** (L2): Polymers (MDPI), [Waseem M. et al. "Multi-Response Optimization of Tensile Creep Behavior of PLA 3D Printed Parts Using Categorical Response Surface Methodology." Polymers 12(12):2962, 2020. doi:10.3390/polym12122962](https://pmc.ncbi.nlm.nih.gov/articles/PMC7764475/); read 2026-12-13. Backs: printed: PLA creep.

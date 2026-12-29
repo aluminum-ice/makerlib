@@ -936,6 +936,12 @@ def doc() -> str:
     for name, (points, cites) in _fit._WARM.items():
         L.append(f"| {name} | " + " | ".join(_pct(e / points[0][1]) for _, e in points)
                  + f" | {_cite_md(use(Cited(None, cites), f'fit: {name} warm'))} |")
+    L += ["", "## Stiffness under a load that stays on (makerlib.fit)", "",
+          "What is left after 1000 hours, six weeks (`fit.modulus(held=True)`, design [0038](design/0038-loads-that-stay-on.md)): "
+          "the moulded resin's creep modulus over its tensile one. Nobody has published it for printed PLA, PETG or nylon; a fit "
+          "profile's `modulus_held` sets your own.", "", "| Material | Left | Sources |", "| --- | --- | --- |"]
+    for name, (v, cites) in _fit._HELD.items():
+        L.append(f"| {name} | {_pct(v)} | {_cite_md(use(Cited(None, cites), f'fit: {name} modulus held'))} |")
     L += ["", "## Growth with heat (makerlib.fit)", "",
           "Millionths of its length a degree C (`fit.growth`, design [0036](design/0036-growth-with-heat.md)). Printed figures are "
           "along the bed. Good to about 20 %.", "", "| Material | Grows by | Sources |", "| --- | --- | --- |"]

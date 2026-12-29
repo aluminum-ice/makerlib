@@ -319,14 +319,20 @@ def cantilever_load(force: float, length: float, t: float, w: float, modulus: fl
 
 
 def cantilever_force(deflection: float, length: float, t: float, w: float, modulus: float | None = None,
-                     material: str | None = None) -> float:
+                     material: str | None = None, held: bool = False) -> float:
     """The force (N) that pushes the end of a cantilever t thick and w wide `deflection` sideways at
     `length` from its root (mm): 3 E I d / L^3. What a snap's hook presses with, for hold().
+    held=True: what it still presses with after six weeks held there (0038; ABS/ASA and PC). It gives how far
+    an arm sags too: the load over the force for 1 mm.
 
-        cantilever_force(0.8, 12, t=1.5, w=6, material="PETG")      # 4.7 N
+        cantilever_force(0.8, 12, t=1.5, w=6, material="PETG")                  # 4.7 N
+        cantilever_force(0.8, 12, t=1.5, w=6, material="ASA", held=True)        # 3.0 N, of 4.9
+        20 / cantilever_force(1, 60, t=6, w=12, material="ASA", held=True)      # 5.2 mm of sag, 3.2 at first
     """
     _positive(length=length, t=t, w=w)
-    return _stiffness(modulus, material) * w * t ** 3 * deflection / (4 * length ** 3)
+    if held and modulus is not None:
+        raise ValueError("held=True lowers the material's own modulus: give one or the other")
+    return (_modulus(material, held=True) if held else _stiffness(modulus, material)) * w * t ** 3 * deflection / (4 * length ** 3)
 
 
 def _mus(material, mu) -> tuple[float, float]:
