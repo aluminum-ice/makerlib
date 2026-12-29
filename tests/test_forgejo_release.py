@@ -58,8 +58,8 @@ def test_release_notes_frame_the_body():
     body = "**A faster clip.** Keeps every STL identical.\n\n### Clips\n\n- **Faster.** 3x."
     out = fr.release_notes("v0.26.3", body, "0123456789abcdef")
     assert out.startswith("## makerlib 0.26.3\n\n**A faster clip.**")
-    assert "### Clips\n\n- **Faster.** 3x.\n\n_Install: pin `makerlib @ git+" in out
-    assert "aluminum-ice/makerlib.git@v0.26.3` and relock._" in out
+    assert '### Clips\n\n- **Faster.** 3x.\n\n_Install: `pip install "makerlib[mesh]==0.26.3"`, or pin' in out
+    assert "aluminum-ice/makerlib.git@v0.26.3`._" in out
     assert out.endswith("\n\n---\n_Built from 0123456._")
 
 
@@ -68,11 +68,13 @@ def test_release_notes_keep_a_heading_of_their_own_and_mark_a_beta():
     assert out.count("## makerlib") == 1
     assert "pin `makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.27.0-beta.1` on purpose" in out
     assert "move to v0.27.0 when it ships._" in out
+    assert "pip install" not in out             # betas aren't on PyPI (0028)
 
 
 def test_release_notes_without_a_body():
     assert fr.release_notes("v0.26.3", "", "abcdef0123").split("\n\n")[:2] == [
-        "## makerlib 0.26.3", "_Install: pin `makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.3` and relock._"]
+        "## makerlib 0.26.3", '_Install: `pip install "makerlib[mesh]==0.26.3"`, or pin `makerlib == 0.26.3` and relock. From this repository '
+        "instead: `makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.26.3`._"]
 
 
 def test_a_stable_release_is_followed_by_the_guide():

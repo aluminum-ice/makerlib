@@ -1,7 +1,7 @@
 # 0029: Three more refusals: a shelled body's two insides, an insert's record, a flat keepout
 
-- **Status:** Proposed
-- **Implemented:** –
+- **Status:** Implemented
+- **Implemented:** v0.34.2
 - **Supersedes:** –
 
 ## 1. Problem

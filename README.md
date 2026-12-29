@@ -50,7 +50,7 @@ python3 -m venv .venv
 ```
 
 To install a tagged release from this repository instead (you need git, and it's the only way to get a
-beta): `pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.34.1"`.
+beta): `pip install "makerlib[mesh] @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.34.2"`.
 The repository is mirrored on GitHub (`https://github.com/aluminum-ice/makerlib`).
 
 ## Your first design
@@ -70,7 +70,7 @@ rod_bracket/
 ```bash
 cp -r examples/rod_bracket ~/my-bracket && cd ~/my-bracket
 python3 -m venv .venv
-.venv/bin/pip install "makerlib[mesh]==0.34.1" pytest
+.venv/bin/pip install "makerlib[mesh]==0.34.2" pytest
 
 .venv/bin/python bracket.py --stl                 # stl/bracket.stl and stl/bracket.build.json
 .venv/bin/python bracket.py --rod-d 16 --rod-z 18 --wall 3.5 --stl   # a bigger rod
@@ -699,11 +699,11 @@ strain refusal, mating parts, calibration, a review) and how to supervise agents
 ```toml
 [project]
 dependencies = [
-    "makerlib == 0.34.1",
+    "makerlib == 0.34.2",
 ]
 ```
 
-or pin its tag in this repository, `"makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.34.1"`. Pinning
+or pin its tag in this repository, `"makerlib @ git+https://git.3ntropy.io/aluminum-ice/makerlib.git@v0.34.2"`. Pinning
 one release means a design always rebuilds the same STL, and its build record names the version. To
 move a design to a new release, change the pin, reinstall, rebuild, and look at what changed:
 the geometry hash in each build record says whether the part's shape did.
@@ -720,15 +720,15 @@ is released.
 #   2. README.md: the install lines (and the pins in examples/*/pyproject.toml), and the module table for anything new
 make lint && make test
 git commit -a -F release.txt   # subject "makerlib X.Y.Z: what's new"; the body is the release notes (0012)
-git tag -a v0.34.1 -m "makerlib 0.34.1: what's new"
-git push origin main v0.34.1
-make forgejo-release TAG=v0.34.1                  # the Forgejo release, its notes from the commit
+git tag -a v0.34.2 -m "makerlib 0.34.2: what's new"
+git push origin main v0.34.2
+make forgejo-release TAG=v0.34.2                  # the Forgejo release, its notes from the commit
 # then publish the AI-agent guide at the release: tools/ghost-guide/README.md, section 5 (0015)
-make dist TAG=v0.34.1                             # the files for PyPI, from the tag; needs build and twine (0028)
+make dist TAG=v0.34.2                             # the files for PyPI, from the tag; needs build and twine (0028)
 python3 -m twine upload dist/*                    # a stable release only, and it can't be taken back
 ```
 
-Every version gets a Forgejo release; a beta (`v0.34.1-beta.1`) is marked pre-release, and
+Every version gets a Forgejo release; a beta (`v0.34.2-beta.1`) is marked pre-release, and
 whatever follows releases skips it ([0010](docs/design/0010-forgejo-releases.md)). Changes go
 through pull requests, so the tag usually goes on `main` after the merge; the release notes still
 come from the release commit, whose body is written for the people who upgrade: a summary, an
