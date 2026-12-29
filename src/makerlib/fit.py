@@ -266,13 +266,13 @@ def strain_overrides(section: dict | None) -> dict:
 
 
 _STRAIN_KEYS = ("once", "repeated", "across", "modulus")
-_MPA_KEYS = ("modulus", "strength", "strength_across")            # a strain section's values in MPa
-_PROFILE_KEYS = _STRAIN_KEYS + ("strength", "strength_across")
+_MPA_KEYS = ("modulus", "modulus_held", "strength", "strength_across")            # a strain section's values in MPa
+_PROFILE_KEYS = _STRAIN_KEYS + ("modulus_held", "strength", "strength_across")
 
 
 def _check_strain_section(s, where) -> None:
     if not isinstance(s, dict):
-        raise ValueError(f"{where}: strain must be a mapping (material, once, repeated, across, modulus, strength, strength_across)")
+        raise ValueError(f"{where}: strain must be a mapping (material, once, repeated, across, modulus, modulus_held, strength, strength_across)")
     if any(k in s for k in _PROFILE_KEYS) and s.get("material") is None:
         raise ValueError(f"{where}: strain: once/repeated/across/modulus/strength need the material they were measured for "
                          "(strain: {material: PLA, once: 0.03, ...})")
@@ -285,7 +285,7 @@ def _check_strain_section(s, where) -> None:
         except ValueError as e:
             raise ValueError(f"{where}: strain: {e}") from None
         if not isinstance(v, dict) or set(v) - set(_PROFILE_KEYS):
-            raise ValueError(f"{where}: strain: {k} takes once, repeated and across (and modulus, strength and strength_across, MPa), e.g. {k}: {{once: 0.05}}")
+            raise ValueError(f"{where}: strain: {k} takes once, repeated and across (and modulus, modulus_held, strength and strength_across, MPa), e.g. {k}: {{once: 0.05}}")
         groups.append((k, v))
     if s.get("material") is not None:
         try:
@@ -296,7 +296,7 @@ def _check_strain_section(s, where) -> None:
         for k, v in g.items():
             if k in _MPA_KEYS:
                 if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v < 1e6:
-                    what = "Young's modulus in MPa (3500 for PLA)" if k == "modulus" else "the stress a test bar broke at, in MPa"
+                    what = "Young's modulus in MPa (3500 for PLA)" if k.startswith("modulus") else "the stress a test bar broke at, in MPa"
                     raise ValueError(f"{where}: strain: {name} {k} = {v!r}: {what}, more than 0")
                 continue
             if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 < v <= 1:
@@ -325,16 +325,32 @@ def materials() -> dict:
     return out
 
 
-def modulus(material: str | None = None) -> float:
+def modulus(material: str | None = None, held: bool = False) -> float:
     """Young's modulus (MPa) of `material` (None: the fit profile's, else PLA), printed along the
     layers: what makerlib.flex's load-taking formulas divide a stress by to give a strain. A
     STARTING POINT from filament datasheets (see the table in this module), set by a fit profile's
     strain section (strain: {material: PLA, modulus: 3300}).
 
-        modulus()            # 3500.0: PLA
-        modulus("PETG")      # 2000.0
+    held=True: what it acts like after six weeks under a load (0038), so a shelf sags further and a spring held
+    bent presses less. Known for ABS/ASA and PC (the moulded resin) and refused for the others, until a fit profile
+    gives it (modulus_held): hang a weight on a printed strip, and modulus x its sag at once / its sag after six weeks.
+
+        modulus()                      # 3500.0: PLA
+        modulus("PETG")                # 2000.0
+        modulus("ASA", held=True)      # 1281.0, of 2100
     """
-    return materials()[material_name(material)]["modulus_mpa"]
+    name = material_name(material)
+    E = materials()[name]["modulus_mpa"]
+    if not held:
+        return E
+    own = _strain_profile().get(name, {}).get("modulus_held")
+    if own is not None:
+        return float(own)
+    if name not in _HELD:
+        raise ValueError(f"nobody has published how much {name} gives over weeks under a load: hang a weight on a printed strip, and put "
+                         "modulus x its sag at once / its sag after six weeks in a fit profile (strain: {material: "
+                         f"{name}, modulus_held: ...}})")
+    return E * _HELD[name][0]
 
 
 def strength(material: str | None = None, layers: str = "along", how: str = "bent") -> float | None:
@@ -386,6 +402,13 @@ def friction(material: str | None = None) -> tuple[float, float]:
     if name not in _FRICTION:
         raise ValueError(f"makerlib has no friction for {name}: measure it (tilt two printed plates until one slides) and give mu=")
     return _FRICTION[name][0]
+
+
+# The share of its stiffness a plastic still has under a load after 1000 hours, six weeks (0038): moulded resin.
+_HELD = {
+    "ABS/ASA": (0.61, (("ineos-luran-s-777k", "ASA: creep modulus 1400 MPa at 1000 h, of a tensile modulus of 2300"),)),
+    "PC": (0.79, (("covestro-makrolon-2405", "creep modulus 1900 MPa at 1000 h, of a tensile modulus of 2400"),)),
+}
 
 
 # Printed PLA's stiffness against the heat, MPa at C (0037). Its strength is taken to fall by the same share.
