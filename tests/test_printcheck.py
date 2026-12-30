@@ -24,7 +24,7 @@ def plate(hole=None, t=T):
 
 def section(m, z, r=6.0):
     """What the hole leaves open at a height: the area, and its size along x and y."""
-    s = Manifold.cylinder(0.02, r, circular_segments=128).translate([0, 0, z - 0.01]) - manifold(m)
+    s = Manifold.cylinder(0.02, r, -1.0, 128).translate([0, 0, z - 0.01]) - manifold(m)
     b = s.bounding_box()
     return s.volume() / 0.02, b[3] - b[0], b[4] - b[1]
 
