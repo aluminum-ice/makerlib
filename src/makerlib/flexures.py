@@ -476,8 +476,18 @@ class FlexStrip(flex.Flexing):
                       `land` long (default 0), then a square catch face at x = land that stops
                       the part coming back. Mirror it in x for a part going in along -x.
 
+    block, catches: for a push button whose catches let go. Only the middle moves by `travel`: a
+    quarter of the way along, a plain strip moves half as far, and near its ends hardly at all
+    (travel_at(x)). block leaves the middle `block` mm at the plate's full thickness, under a
+    thinner strip_t (at most half the plate): it stays straight, so everything on it moves the whole
+    travel, and only the two legs beside it bend. catches = ((x, bite), ...) are the places of the
+    catches on the strip and how far each must move to let go: one that wouldn't is refused.
+
+        door = FlexStrip(span=66, width=6, plate_t=4, strip_t=1.2, block=24, travel=1.4,
+                         nub=None, catches=((-10, 0.8), (10, 0.8)))
+
     Pushing the middle `travel` mm bends the strip; that strain, fixed at both ends, is 12 *
-    strip_t * travel / span^2 (flex.fixed_beam), checked against the limit for material, use
+    strip_t * travel / span^2 (with a block, span less the block) (flex.fixed_beam), checked against the limit for material, use
     and layers (PLA flexed again and again: 2 %; max_strain sets it outright). The Pi rack
     cradle's floor latch: on ribs 60 apart (58 between their faces), 8 wide along the 2.0 floor's
     front edge, its 3 mm catch pushed down level with the floor once, as the switch goes in:
@@ -498,6 +508,8 @@ class FlexStrip(flex.Flexing):
     _: KW_ONLY
     strip_t: float | None = None
     ramp: tuple | None = None
+    block: float = 0.0
+    catches: tuple = ()
     KIND = "flex-strip"
     WHAT = "the strip"
     FIX = "make it longer (span), thinner (plate_t, or strip_t under it) or the travel smaller"
@@ -516,15 +528,38 @@ class FlexStrip(flex.Flexing):
             d0, d1, h = self.nub
             if not (0 <= d1 <= d0 <= self.width and h > 0):
                 raise ValueError("nub = (d at the plate, d at the tip, height): width >= d0 >= d1 >= 0, h > 0")
+        if self.block:
+            if not 0 < self.block < self.span:
+                raise ValueError(f"the block ({self.block:g}) is the strip's stiff middle: more than 0, less than the span ({self.span:g})")
+            if self.t > self.plate_t / 2 + 1e-9:
+                raise ValueError(f"the block is the plate's thickness ({self.plate_t:g}) and must be at least twice the strip's ({self.t:g}), "
+                                 "or it bends with it: give a thinner strip_t")
         self.check_strain()
+        for x, bite in self.catches:
+            if abs(x) >= self.span / 2 or bite <= 0:
+                raise ValueError("catches = ((x, bite), ...): x along the strip from its middle, inside the span, and bite > 0")
+            if self.travel_at(x) < bite:
+                raise ValueError(f"the catch at x = {x:g} moves {self.travel_at(x):.2f} when the middle is pushed {self.travel:g}, and must move "
+                                 f"{bite:g} to let go: put it nearer the middle, or on a block (block=)")
 
     @property
     def t(self) -> float:
         """The strip's thickness: strip_t, or the plate's."""
         return self.plate_t if self.strip_t is None else self.strip_t
 
+    @property
+    def _under(self) -> float:
+        """How far below the plate's top the strip's middle ends: a nub that hangs under it starts here."""
+        return self.plate_t if self.block else self.t
+
+    def travel_at(self, x: float) -> float:
+        """How far the strip moves at x (from its middle) when the middle is pushed `travel`: all of it on the block, then as a beam with
+        clamped ends bends, 3 q^2 - 2 q^3 with q from 0 at the end to 1 at the block."""
+        q = min(1.0, max(0.0, (self.span / 2 - abs(x)) / ((self.span - self.block) / 2)))
+        return self.travel * (3 * q ** 2 - 2 * q ** 3)
+
     def strain(self) -> float:
-        return flex.fixed_beam(self.t, self.travel, self.span)
+        return flex.fixed_beam(self.t, self.travel, self.span - self.block)
 
     def motion(self) -> dict | None:
         """The strip pushed in at its middle (`travel`)."""
@@ -545,6 +580,8 @@ class FlexStrip(flex.Flexing):
         y0 = -self.width / 2 - (OVERSHOOT if self.edge else EPS)       # out of the plate's edge, or into the slot
         under = translate([-self.span / 2, y0, -t - OVERSHOOT])(
             cube([self.span, self.width / 2 + EPS - y0, t - self.strip_t + OVERSHOOT]))
+        if self.block:
+            under -= translate([-self.block / 2, -self.width, -t - 2 * OVERSHOOT])(cube([self.block, 2 * self.width, t + 3 * OVERSHOOT]))
         return cut + under
 
     def _ramp_solid(self):
@@ -556,7 +593,7 @@ class FlexStrip(flex.Flexing):
         solid = translate([0, w / 2, 0])(rotate([90, 0, 0])(linear_extrude(w)(prof)))
         if self.nub_up:
             return solid
-        return translate([0, 0, -self.t])(mirror([0, 0, 1])(solid))
+        return translate([0, 0, -self._under])(mirror([0, 0, 1])(solid))
 
     def nub_solid(self):
         """The nub (or the ramp-and-catch) on the strip (add it to the part), or an empty solid
@@ -565,7 +602,7 @@ class FlexStrip(flex.Flexing):
             return self._ramp_solid()
         if self.nub is None:
             return union()
-        return _cone_nub(self.nub, 0.0 if self.nub_up else -self.t, up=self.nub_up)
+        return _cone_nub(self.nub, 0.0 if self.nub_up else -self._under, up=self.nub_up)
 
     def interface(self, id: str = "flex-strip") -> dict:
         rec = {"id": id, "type": "flex-strip", "span_mm": self.span, "width_mm": self.width,
@@ -576,6 +613,10 @@ class FlexStrip(flex.Flexing):
         if self.ramp is not None:
             rec["nub_mm"] = None
             rec["ramp_mm"] = list(self.ramp)
+        if self.block:
+            rec["block_mm"] = self.block
+        if self.catches:
+            rec["catches"] = [{"x_mm": x, "bite_mm": bite, "moves_mm": round(self.travel_at(x), 3)} for x, bite in self.catches]
         return {**rec, **self.strain_report()}
 
 
