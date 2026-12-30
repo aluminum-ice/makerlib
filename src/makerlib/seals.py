@@ -258,10 +258,14 @@ class ORingGland:
               at most stretch_max; .stretch and report() give it. Default None: 0, the groove's
               inside is the ring's (0.23's). "piston" and "rod" glands work out their stretch
               from the diameters.
+    mouth_d   "face": the groove is in the floor of a bore this wide (mm): a screw cap's end, a plug's seat (0043).
+              Where the groove is wider than the bore, it gets a 45 degree roof under the bore's wall, instead of
+              cutting on up into the wall, and a ring that doesn't go down the bore is refused
 
         g = ORingGland("18x2.5", kind="face")                    # EDC capsule's cap
         g = ORingGland("20x2.5", kind="piston", bore=26.0)       # a plug in a 26 bore
         g = ORingGland("18x2.5", kind="face", seat_stretch=0.02)   # held on a 18.36 inside wall
+        g = ORingGland("18x2", kind="face", mouth_d=22.12)       # in the floor of a 22.12 bore
     """
     ring: object
     kind: str = "face"
@@ -275,6 +279,7 @@ class ORingGland:
     stretch_max: float = _STRETCH_MAX
     squeeze_range: tuple = SQUEEZE_RANGE
     seat_stretch: float | None = None
+    mouth_d: float | None = None
     o: ORing = field(init=False, repr=False)
 
     def __post_init__(self):
@@ -358,15 +363,32 @@ class ORingGland:
                              "ORD 5700 3.6): take a thicker ring or more squeeze")
         if self.kind != "face" and self.gap:
             raise ValueError("gap is for a face gland")
+        if self.mouth_d is not None:
+            if self.kind != "face":
+                raise ValueError("mouth_d is for a face gland, in the floor of a bore")
+            od = self.groove_id + 2 * self.cs_eff if self.pressure == "external" else o.od     # as it sits
+            if od > self.mouth_d + 1e-9:
+                raise ValueError(f"{o.name} is {od:.2f} across and doesn't go down a {self.mouth_d:g} bore: take a "
+                                 "smaller or thinner ring, or a wider bore")
+
+    @property
+    def undercut(self) -> float:
+        """How far the groove runs under the wall of the bore it is in the floor of (mm; 0 without mouth_d)."""
+        return max(0.0, (self.groove_od - self.mouth_d) / 2) if self.mouth_d is not None else 0.0
 
     # ---------------------------------------------------------------- geometry
     def cutter(self):
         """The groove's cutting tool. "face": an annulus from the face (z = 0) down to -depth, running
-        OVERSHOOT up out of it. "piston": a ring round the plug from the groove floor out past the
-        bore, z = 0 to width. "rod": a ring in the bore from inside the rod out to the groove's
-        outside, z = 0 to width."""
+        OVERSHOOT up out of it (with mouth_d, a 45 degree roof over what runs under the bore's wall).
+        "piston": a ring round the plug from the groove floor out past the bore, z = 0 to width.
+        "rod": a ring in the bore from inside the rod out to the groove's outside, z = 0 to width."""
         ri, ro = self.groove_id / 2, self.groove_od / 2
         if self.kind == "face":
+            u = self.undercut
+            if u > 0:                                   # up to the bore's wall, u higher and u further in
+                rm, top = ro - u, max(OVERSHOOT, u)
+                roof = [(ro, 0), (rm, u)] + ([(rm, top)] if top > u else [])
+                return lathe([(ri, -self.depth), (ro, -self.depth), *roof, (ri, top)])
             return lathe([(ri, -self.depth), (ro, -self.depth), (ro, OVERSHOOT), (ri, OVERSHOOT)])
         if self.kind == "piston":
             return lathe([(ri, 0), (ro + OVERSHOOT, 0), (ro + OVERSHOOT, self.width), (ri, self.width)])
@@ -396,9 +418,11 @@ class ORingGland:
 
     def land_d(self, land: float = 1.5) -> tuple[float, float]:
         """"face": the (inside, outside) diameters of the flat round the groove where the two faces
-        meet (the hard stop), `land` mm wide each side. The part must have it: the gland can't check."""
+        meet (the hard stop), `land` mm wide each side. The part must have it: the gland can't check.
+        With mouth_d the floor ends at the bore's wall, so the outside is never more than mouth_d."""
         self._check_land(land)
-        return self.groove_id - 2 * land, self.groove_od + 2 * land
+        out = self.groove_od + 2 * land
+        return self.groove_id - 2 * land, out if self.mouth_d is None else min(out, self.mouth_d)
 
     def _check_land(self, land):
         if self.kind != "face":
@@ -421,6 +445,8 @@ class ORingGland:
                              "width": round(self.width, 3), "depth": round(self.depth, 3)}}
         if self.kind == "face":
             rec.update(pressure=self.pressure, stop_gap_mm=self.gap, **({} if land is None else {"land_mm": land}))
+            if self.mouth_d is not None:
+                rec.update(mouth_mm=self.mouth_d, undercut_mm=round(self.undercut, 3))
         elif self.kind == "piston":
             rec["bore_mm"] = self.bore
         else:
