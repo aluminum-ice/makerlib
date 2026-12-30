@@ -32,6 +32,13 @@ drive, so the pocket is the same; security is recorded in screw_interface().
 
     mount - screw_hole("M5", 6, head="button", sink=0.5, security="pin-torx").translate([x, y, 6])
 
+bridge=<layer height> is for a part that prints with the pocket face down, on the bed. The ceiling over the head would be a ring
+round the hole, and the hole's edge would print on nothing: it sags, and supports leave it rough. With bridge, each layer has straight
+edges that end on the one below: a strip as wide as the hole from wall to wall, then a square, then the round hole. The build warns
+of a pocket that needs it (printcheck).
+
+    base -= screw_hole("M2.5", 5.2, head="socket", bridge=0.2).mirror([0, 0, 1])      # the head on the underside
+
 fit chooses the shank hole:
     "free"   the screw enters without resistance or grip   (your 1.50 mm radius for M3)
     "grip"   self-tapping into the plastic, it holds          (your 1.35 mm radius for M3)
@@ -42,7 +49,7 @@ fit chooses the shank hole:
 from __future__ import annotations
 import copy
 import math
-from solid2 import cylinder, translate, hull, union
+from solid2 import cube, cylinder, translate, hull, union
 
 from .fit import EPS, OVERSHOOT, clearance
 from .shapes import TEARDROP_POINTS, _teardrop_rod
@@ -220,7 +227,7 @@ def _bore_d(size, fit, d=None) -> float:
     return d if d is not None else shank_d(size, "free" if fit == "insert" else fit)
 
 
-def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=None, sink=0.0, hex_fit="slide"):
+def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=None, sink=0.0, hex_fit="slide", bridge=0.0):
     s = screw(size)
     if teardrop is not None and teardrop not in TEARDROP_POINTS:
         raise ValueError(f"teardrop must be None or one of {tuple(TEARDROP_POINTS)}")
@@ -246,13 +253,37 @@ def _parts(size, depth, fit, head, head_d, head_h, through, d=None, teardrop=Non
         pocket.append(translate([0, 0, -EPS])(cylinder(d=hd, h=OVERSHOOT + EPS)))
     elif head == "hex":
         pocket.append(translate([0, 0, -hh])(cylinder(r=hd / math.sqrt(3), h=hh + OVERSHOOT, _fn=6)))
+    if bridge:
+        pocket += _bridge(bridge, depth, head, teardrop, d, hd, hh)
     return shank, pocket
+
+
+BRIDGED = ("counterbore", "button", "socket", "hex")
+
+
+def _bridge(layer: float, depth: float, head: str, teardrop, d: float, hd: float, hh: float) -> list:
+    """What screw_hole(bridge=) cuts over the pocket, seen as it prints (head down): one layer as a strip as wide as the hole, from wall
+    to wall, and one as a square. Each layer then has only straight edges that end on the one below."""
+    if layer < 0:
+        raise ValueError("bridge is the layer height the part prints at (0: no bridge)")
+    if head not in BRIDGED:
+        raise ValueError(f"bridge is for a pocket with a flat ceiling ({', '.join(BRIDGED)}): a {head!r} head has none")
+    if teardrop is not None:
+        raise ValueError("bridge is for a hole printed head down, a teardrop for one printed lying down: give one of them")
+    if hd <= d:
+        raise ValueError(f"bridge needs a pocket ({hd:g}) wider than the hole ({d:g})")
+    if depth - hh < 3 * layer - 1e-9:
+        raise ValueError(f"only {depth - hh:.2f} mm is left under the head: the bridge takes two layers of {layer:g}, and the round hole needs one more")
+    across = cylinder(d=hd, h=layer + 2 * EPS) if head != "hex" else cylinder(r=hd / math.sqrt(3), h=layer + 2 * EPS, _fn=6)
+    strip = translate([0, 0, -hh - layer - EPS])(across * translate([-d / 2, -hd, 0])(cube([d, 2 * hd, layer + 2 * EPS])))
+    return [strip, translate([-d / 2, -d / 2, -hh - 2 * layer])(cube([d, d, 2 * layer + EPS]))]
 
 
 def screw_hole(size: str = "M3", depth: float = 10.0, fit: str = "free", head: str = "counterbore",
                head_d: float | None = None, head_h: float | None = None, through: bool = True,
                d: float | None = None, teardrop: str | None = None, sink: float = 0.0,
-               hex_fit: str | float = "slide", security: str | None = None, slot_to: float = 0.0):
+               hex_fit: str | float = "slide", security: str | None = None, slot_to: float = 0.0,
+               bridge: float = 0.0):
     """Cutting tool for one screw. depth = material thickness the shank passes through (from z = 0
     down). through=False stops the shank at -depth (blind hole for a self-tapping screw, or for a
     heat-set insert, which needs at least its own length). fit="insert" needs head="none".
@@ -263,13 +294,15 @@ def screw_hole(size: str = "M3", depth: float = 10.0, fit: str = "free", head: s
     "socket" head's top sits below the face. security ("pin-hex", "pin-torx") only checks that the
     head can take one: see the module docstring. slot_to > 0 makes it a slot along +x, for an
     adjustable screw: from the hole at the origin to the same hole slot_to further on (between
-    their centres), its head's pocket too."""
+    their centres), its head's pocket too. bridge: for a flat pocket that prints face down, the
+    layer height: its ceiling closes in two bridged layers, a strip and then a square, before the
+    round hole starts, so it needs no supports. The head still sits at the same depth."""
     if fit not in FITS:
         raise ValueError(f"fit must be one of {FITS}")
     _check_security(head, security)
     if slot_to < 0:
         raise ValueError(f"slot_to ({slot_to:g}) must be >= 0: the slot runs along +x")
-    shank, pocket = _parts(size, depth, fit, head, head_d, head_h, through, d, teardrop, sink, hex_fit)
+    shank, pocket = _parts(size, depth, fit, head, head_d, head_h, through, d, teardrop, sink, hex_fit, bridge)
     pieces = [*shank, *pocket]
     if slot_to:
         pieces = [hull()(a, translate([slot_to, 0, 0])(a)) for a in pieces]

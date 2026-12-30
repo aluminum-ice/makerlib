@@ -783,6 +783,8 @@ def _render_part(scad, stl_dir, stem: str, fmts, allow_errors: bool = False, bas
         print(f)
     if "stl" in out:
         out.update(mesh_report(base / out["stl"]))
+        for line in out.get("print_warnings", ()):
+            print(f"WARNING: {stem}: {line}", file=sys.stderr)
     return out
 
 
@@ -930,7 +932,7 @@ def render(scad, out, allow_errors: bool = False):
 
 
 def mesh_report(stl) -> dict:
-    """Size, volume and printability of a rendered mesh (needs trimesh; skipped if absent)."""
+    """Size, volume and printability of a rendered mesh, with printcheck's warnings if it has any (needs trimesh; skipped if absent)."""
     try:
         import trimesh
     except ImportError:
@@ -940,7 +942,14 @@ def mesh_report(stl) -> dict:
     lo, hi = m.bounds
     return {"bbox_mm": [round(float(v), 3) for v in (hi - lo)], "bbox_min_mm": [round(float(v), 3) for v in lo],
             "volume_mm3": round(float(m.volume), 2), "triangles": int(len(m.faces)),
-            "watertight": bool(m.is_watertight), "bodies": _bodies(m)}
+            "watertight": bool(m.is_watertight), "bodies": _bodies(m), **_print_warnings(m)}
+
+
+def _print_warnings(m) -> dict:
+    """{"print_warnings": [...]} for a mesh with a fault printcheck knows, {} for one without."""
+    from .printcheck import print_warnings
+    found = print_warnings(m)
+    return {"print_warnings": found} if found else {}
 
 
 def _bodies(m) -> int:

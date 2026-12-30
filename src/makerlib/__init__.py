@@ -77,6 +77,8 @@ Modules
             locked by a bolt in an arc slot), PipJoint (a print-in-place pivot, "pip" fit)
   slices    slice_z, arrange, cut: print a part in layers, keep one side of a plane
   interfaces  check_mate: do two parts' interface records agree?
+  printcheck  what a build warns of: a screw head's pocket printed face down with nothing under its ceiling's edge, and
+            sheets of no thickness (not a top-level name: from makerlib.printcheck import print_warnings)
   recipe    Recipe: CLI flags, --schema, --stl, build.json provenance; facets, current_fn (how many sides
             OpenSCAD gives a circle at the part's $fn)
 """

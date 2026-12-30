@@ -111,3 +111,5 @@ commit lists the docs it implements.
 | 0041 | [The force that shuts a seal](0041-seal-force.md) | Proposed | – | What it takes to squeeze a soft silicone foam cord by a quarter, as a range to share among a lid's latches |
 | 0042 | [A rounded root for snap hooks](0042-snap-hook-root.md) | Proposed | – | `SnapHook(root_r=)` rounds the corners where the tab stands, on the face that opens; optional, and no strain limit changes |
 | 0043 | [An O-ring groove in the floor of a bore](0043-gland-in-a-bore.md) | Proposed | – | `ORingGland(mouth_d=)` roofs the groove at 45° where it runs under the bore's wall and refuses a ring that doesn't go down it; optional |
+| 0044 | [Screw pockets that print face down, and two build warnings](0044-pockets-face-down.md) | Proposed | – | `screw_hole(bridge=)` bridges a pocket's ceiling; builds warn of pockets that need it and of sheets of no thickness |
+| 0045 | [A stiff block on the flex strip](0045-a-block-on-the-flex-strip.md) | Proposed | – | `FlexStrip(block=, catches=)`: a push catch whose catches move with its pad, and a refusal of one that wouldn't let go |
