@@ -110,3 +110,4 @@ commit lists the docs it implements.
 | 0040 | [Loads carried many times](0040-loads-carried-many-times.md) | Proposed | – | The margin a load on PLA needs grows with how often it is carried: 2.5 at 1,000 times, 5.8 at 100,000, 10 at 2 million |
 | 0041 | [The force that shuts a seal](0041-seal-force.md) | Proposed | – | What it takes to squeeze a soft silicone foam cord by a quarter, as a range to share among a lid's latches |
 | 0042 | [A rounded root for snap hooks](0042-snap-hook-root.md) | Proposed | – | `SnapHook(root_r=)` rounds the corners where the tab stands, on the face that opens; optional, and no strain limit changes |
+| 0043 | [An O-ring groove in the floor of a bore](0043-gland-in-a-bore.md) | Proposed | – | `ORingGland(mouth_d=)` roofs the groove at 45° where it runs under the bore's wall and refuses a ring that doesn't go down it; optional |
